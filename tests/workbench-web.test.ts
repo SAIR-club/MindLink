@@ -203,7 +203,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await page.locator('.sourced', { hasText: '位置编码把序列' }).waitFor()
 
     await ask('光合作用的暗反应在哪里发生')
-    await page.getByText('材料没有讲暗反应').waitFor()
+    await page.getByRole('main').getByText('材料没有讲暗反应').waitFor()
     expect(await page.locator('.answer-block').last().locator('.cite').count()).toBe(0)
   }, 60_000)
 

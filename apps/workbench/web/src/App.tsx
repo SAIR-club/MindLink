@@ -38,6 +38,7 @@ import { ConnectPage } from './Connect.js'
 import { ConversationsPage } from './Conversations.js'
 import { UnfiledPage } from './Unfiled.js'
 import { ModelPage } from './Model.js'
+import { mergeOutlines, outlineFromRecord } from './outlineFromRecord.js'
 import { Welcome } from './Welcome.js'
 import { PlanShelf, PlanView } from './Learning.js'
 import { MaterialsPage } from './Materials.js'
@@ -289,6 +290,15 @@ function Desk({
   const spaceKnown = space !== undefined
   const planInView = plans.find((plan) => plan.id === planId)
   const threadInView = planId === undefined ? threadId : planInView?.thread
+  const shownOutline = useMemo(() => {
+    const local = outlineFromRecord(
+      turnsOf === threadInView ? turns : [],
+      sessions,
+      understanding,
+      threadInView,
+    )
+    return mergeOutlines(local, outline)
+  }, [turnsOf, turns, sessions, understanding, threadInView, outline])
   const planLoaded = loadedFor === spaceId
   /** An address can name a space that is gone, or one this person cannot see. */
   const lostSpace = listed && typeof namedSpace === 'string' && !spaceKnown
@@ -1292,7 +1302,7 @@ function Desk({
             onJump={jumpTo}
             onOpenThread={(id) => moveTo({ kind: 'thread', space: spaceId, thread: id })}
             onTidy={tidyThread}
-            outline={outline}
+            outline={shownOutline}
           />
         )}
         <nav className="switcher" aria-label="切换页面">
@@ -1623,10 +1633,16 @@ function Shelf(props: {
   )
 }
 
+interface ThreadRow {
+  readonly session: Session
+  readonly lane: number
+  readonly parent?: string
+}
+
 /**
- * A space's conversations as their branches make them: each branch under the line it left, oldest first. Folding a
- * line hides its branches, not itself; opening a conversation unfolds the lines above it, so it shows where it came
- * from. A list with no branches looks as it always did.
+ * A space's conversations drawn as git lines. Every branch leaves the row it forked from, with a real rail and a
+ * fork marker; folding hides descendants while keeping the row itself. The line carrying the open conversation is
+ * marked, and its ancestors stay visible so the path back is always obvious.
  */
 function ThreadTree(props: {
   sessions: readonly Session[]
@@ -1634,19 +1650,20 @@ function ThreadTree(props: {
   onSelect: (id: string) => void
 }) {
   const { sessions, current } = props
-  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set())
+  const box = useRef<HTMLDivElement>(null)
+  const rails = useRef<SVGSVGElement>(null)
   const byId = new Map(sessions.map((session) => [session.id, session]))
   const below = new Map<string, Session[]>()
   const roots: Session[] = []
   for (const session of sessions) {
     const parent = session.parent?.thread
-    // A branch whose line is not listed here (archived, or a plan's) stands on its own.
     if (parent === undefined || parent === session.id || !byId.has(parent)) roots.push(session)
     else below.set(parent, [...(below.get(parent) ?? []), session])
   }
   for (const branches of below.values()) branches.sort((a, b) => a.createdAt - b.createdAt)
+  roots.sort((a, b) => a.createdAt - b.createdAt)
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set(below.keys()))
 
-  /** The lines the conversation on show came from, nearest first. */
   const above: string[] = []
   for (
     let line = byId.get(current ?? '')?.parent?.thread;
@@ -1655,78 +1672,154 @@ function ThreadTree(props: {
   ) {
     above.push(line)
   }
-  const aboveKey = above.join(' ')
   useEffect(() => {
-    if (aboveKey === '') return
+    if (above.length === 0) return
     setFolded((held) => {
-      const lines = aboveKey.split(' ')
-      if (!lines.some((line) => held.has(line))) return held
-      return new Set([...held].filter((line) => !lines.includes(line)))
+      const next = new Set(held)
+      let changed = false
+      for (const line of above) {
+        if (next.delete(line)) changed = true
+      }
+      return changed ? next : held
     })
-  }, [aboveKey])
+  }, [above.join(' ')])
 
   const branchCount = (id: string): number =>
     (below.get(id) ?? []).reduce((sum, branch) => sum + 1 + branchCount(branch.id), 0)
-  const branched = below.size > 0
 
-  const lines = (list: readonly Session[], nested: boolean, depth = 0): ReactNode => (
-    <ul className={nested ? 'thread-tree thread-branches' : 'list thread-tree'}>
-      {list.map((session) => {
-        const branches = below.get(session.id) ?? []
-        const canShow = depth === 0 || above.includes(session.id)
-        const open = canShow && branches.length > 0 && !folded.has(session.id)
-        return (
-          <li key={session.id}>
-            <div className="tree-item">
-              {canShow && branches.length > 0 ? (
+  const rows: ThreadRow[] = []
+  const walk = (session: Session, lane: number, parent: string | undefined): void => {
+    rows.push({ session, lane, ...(parent === undefined ? {} : { parent }) })
+    if (folded.has(session.id)) return
+    for (const child of below.get(session.id) ?? []) {
+      walk(child, Math.min(lane + 1, 3), session.id)
+    }
+  }
+  for (const root of roots) walk(root, 0, undefined)
+
+  useEffect(() => {
+    const panel = box.current
+    const svg = rails.current
+    if (panel === null || svg === null) return
+    const draw = (): void => {
+      const svgBox = svg.getBoundingClientRect()
+      const center = (id: string | undefined): { x: number; y: number } | undefined => {
+        const element = panel.querySelector<HTMLElement>(`[data-key="${id ?? ''}"] .thread-dot`)
+        if (element === null) return undefined
+        const dot = element.getBoundingClientRect()
+        return {
+          x: dot.left + dot.width / 2 - svgBox.left,
+          y: dot.top + dot.height / 2 - svgBox.top,
+        }
+      }
+      const paths: string[] = []
+      const main = rows.filter((row) => row.lane === 0)
+      const first = center(main[0]?.session.id)
+      const last = center(main[main.length - 1]?.session.id)
+      if (first !== undefined && last !== undefined && first !== last) {
+        paths.push(`M${first.x} ${first.y} L${last.x} ${last.y}`)
+      }
+      for (const row of rows) {
+        if (row.parent === undefined) continue
+        const from = center(row.parent)
+        const to = center(row.session.id)
+        if (from === undefined || to === undefined) continue
+        paths.push(
+          `M${from.x} ${from.y} C${from.x} ${from.y + 18} ${to.x} ${to.y - 16} ${to.x} ${to.y}`,
+        )
+      }
+      svg.replaceChildren(
+        ...paths.map((d) => {
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+          path.setAttribute('d', d)
+          path.setAttribute('class', 'thread-rail')
+          return path
+        }),
+      )
+      svg.setAttribute('height', String(panel.offsetHeight))
+    }
+    draw()
+    const observer = new ResizeObserver(draw)
+    observer.observe(panel)
+    return () => observer.disconnect()
+  }, [rows.length, folded.size])
+
+  return (
+    <div className="thread-graph" ref={box}>
+      <svg className="thread-rails" ref={rails} aria-hidden="true" />
+      <ul className="list thread-tree graph">
+        {rows.map((row) => {
+          const branches = below.get(row.session.id) ?? []
+          const isOpen = branches.length > 0 && !folded.has(row.session.id)
+          return (
+            <li
+              key={row.session.id}
+              data-key={row.session.id}
+              data-lane={row.lane}
+              data-current={row.session.id === current ? 'true' : undefined}
+              style={{ '--lane': row.lane } as CSSProperties}
+            >
+              <div className="tree-item">
+                {branches.length > 0 ? (
+                  <button
+                    type="button"
+                    className="tree-toggle"
+                    aria-expanded={isOpen}
+                    aria-label={`${isOpen ? '收起' : '展开'}《${row.session.title}》的分支`}
+                    onClick={() =>
+                      setFolded((held) => {
+                        const next = new Set(held)
+                        if (next.has(row.session.id)) next.delete(row.session.id)
+                        else next.add(row.session.id)
+                        return next
+                      })
+                    }
+                  >
+                    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                      <path
+                        d="M3 1.5 6.5 5 3 8.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                ) : (
+                  <span className="tree-spacer" aria-hidden="true" />
+                )}
+                <span className="thread-dot" aria-hidden="true" />
                 <button
                   type="button"
-                  className="tree-toggle"
-                  aria-expanded={open}
-                  aria-label={`${open ? '收起' : '展开'}《${session.title}》的分支`}
-                  onClick={() =>
-                    setFolded((held) => {
-                      const next = new Set(held)
-                      if (next.has(session.id)) next.delete(session.id)
-                      else next.add(session.id)
-                      return next
-                    })
-                  }
+                  className="row"
+                  aria-current={row.session.id === current}
+                  data-above={above.includes(row.session.id) ? 'true' : undefined}
+                  onClick={() => props.onSelect(row.session.id)}
                 >
-                  <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-                    <path
-                      d="M3 1.5 6.5 5 3 8.5"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
+                  {row.parent !== undefined && (
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path
+                        d="M4 13V8.5A2.5 2.5 0 0 1 6.5 6H13m-2.6-2.5L13 6l-2.6 2.5"
+                        stroke="currentColor"
+                        strokeWidth="1.3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  )}
+                  <span className="tree-title">{row.session.title}</span>
+                  {branches.length > 0 && !isOpen && (
+                    <span className="row-note">{branchCount(row.session.id)} 个分支</span>
+                  )}
                 </button>
-              ) : (
-                branched && <span className="tree-spacer" aria-hidden="true" />
-              )}
-              <button
-                type="button"
-                className="row"
-                aria-current={session.id === current}
-                data-above={above.includes(session.id) ? 'true' : undefined}
-                onClick={() => props.onSelect(session.id)}
-              >
-                <span className="tree-title">{session.title}</span>
-                {branches.length > 0 && !open && (
-                  <span className="row-note">{branchCount(session.id)} 个分支</span>
-                )}
-              </button>
-            </div>
-            {open && lines(branches, true, depth + 1)}
-          </li>
-        )
-      })}
-    </ul>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
-  return lines(roots, false)
 }
 
 /** Where a branch left the conversation it came from, and what that conversation is called. */

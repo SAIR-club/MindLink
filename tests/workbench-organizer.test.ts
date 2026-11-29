@@ -2,7 +2,13 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
-import { SimulatedModel, workbenchProfile, type ModelClient, type Space } from '@mindlink/workbench'
+import {
+  parseBlocks,
+  SimulatedModel,
+  workbenchProfile,
+  type ModelClient,
+  type Space,
+} from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rest as restOf } from './rest.js'
 
@@ -60,11 +66,35 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  await service.close()
+  if (service !== undefined) await service.close()
   await rm(directory, { recursive: true, force: true, maxRetries: 5 })
 })
 
 describe('the conversation organizer', () => {
+  it('keeps only renderable summary blocks', () => {
+    const blocks = parseBlocks([
+      {
+        type: 'table',
+        label: '对照',
+        columns: ['端到端', 'ADARSI'],
+        rows: [
+          ['改什么', '策略', '流程'],
+          ['反馈', '慢', '可测'],
+        ],
+      },
+      {
+        type: 'chart',
+        label: '消融',
+        rows: [{ label: '仅预训练', value: 4.6, pct: 33 }],
+      },
+      { type: 'unknown', rows: [] },
+    ])
+    expect(blocks).toMatchObject([
+      { type: 'table', label: '对照', columns: ['端到端', 'ADARSI'] },
+      { type: 'chart', label: '消融', rows: [{ label: '仅预训练', value: 4.6, pct: 33 }] },
+    ])
+  })
+
   it('opens a branch at a genuine topic change and keeps it idempotent', async () => {
     const model = scripted('{}')
     await start(model)

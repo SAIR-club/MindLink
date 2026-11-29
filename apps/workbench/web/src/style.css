@@ -2856,22 +2856,40 @@ li[data-status="skipped"] > span:first-child {
   white-space: nowrap;
 }
 
-/* Conversations as their branches make them: a hairline down from the line a branch left. */
-.thread-tree {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* Conversations as git lines: a trunk, lanes for branches, and a curve from the row where each one left. */
+.thread-graph {
+  position: relative;
 }
 
-.thread-branches {
-  margin-left: 17px;
-  padding-left: 4px;
-  border-left: 1px solid var(--rule-strong);
+.thread-rails {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.thread-rail {
+  fill: none;
+  stroke: var(--rule-strong);
+  stroke-width: 1.2;
+}
+
+.thread-tree.graph {
+  position: relative;
+  z-index: 1;
+}
+
+.thread-tree.graph li {
+  position: relative;
+  min-height: 30px;
 }
 
 .tree-item {
   display: flex;
   align-items: center;
+  min-height: 30px;
   min-width: 0;
 }
 
@@ -2903,6 +2921,28 @@ li[data-status="skipped"] > span:first-child {
 
 .tree-toggle[aria-expanded="true"] svg {
   transform: rotate(90deg);
+}
+
+.thread-dot {
+  position: absolute;
+  top: 12px;
+  left: calc(18px + var(--lane, 0) * 12px);
+  width: 7px;
+  height: 7px;
+  border: 1.3px solid var(--ink-soft);
+  border-radius: 50%;
+  background: var(--canvas);
+}
+
+.thread-tree.graph .row {
+  flex: 1;
+  min-width: 0;
+  padding-left: calc(14px + var(--lane, 0) * 12px);
+}
+
+.thread-tree.graph li[data-current="true"] .thread-dot {
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
 .tree-title {
@@ -3339,6 +3379,138 @@ li[data-status="skipped"] > span:first-child {
 
 .conversation-tree.compact .conversation-points button {
   font-size: 12px;
+}
+
+.sum-blocks {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.sum-block {
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.sum-head {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+
+.sum-note {
+  color: var(--ink-faint);
+}
+
+.sum-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.sum-table th,
+.sum-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+}
+
+.sum-chart-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px 42px;
+  gap: 8px;
+  align-items: center;
+  font-size: 11.5px;
+}
+
+.sum-chart-track {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--rule);
+}
+
+.sum-chart-track span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.sum-chart-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sum-decision div {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+
+.sum-decision dt {
+  color: var(--ink-soft);
+}
+
+.sum-decision dd {
+  margin: 0;
+}
+
+.sum-ladder {
+  margin: 0;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+  list-style: none;
+}
+
+.sum-ladder li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+
+.sum-code {
+  color: var(--accent);
+}
+
+.sum-stats {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 6px;
+  color: var(--ink-soft);
+  font-size: 11px;
+}
+
+.sum-stats b {
+  margin-right: 4px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.sum-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+}
+
+.sum-columns h5 {
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+
+.sum-columns ul {
+  margin: 0;
+  padding-left: 14px;
+  font-size: 12px;
+}
+
+.conversation-tree.compact .sum-blocks {
+  gap: 7px;
 }
 
 .conversation-title {

@@ -84,12 +84,61 @@ export interface Asked {
   readonly failure?: Failure
 }
 
+export type SummaryBlock =
+  | {
+      readonly type: 'table'
+      readonly label?: string
+      readonly note?: string
+      readonly columns: readonly string[]
+      readonly rows: readonly (readonly string[])[]
+    }
+  | {
+      readonly type: 'chart'
+      readonly label?: string
+      readonly note?: string
+      readonly rows: readonly {
+        readonly label: string
+        readonly value: number
+        readonly pct: number
+      }[]
+    }
+  | {
+      readonly type: 'decision'
+      readonly label?: string
+      readonly note?: string
+      readonly rows: readonly (readonly [string, string])[]
+    }
+  | {
+      readonly type: 'ladder'
+      readonly label?: string
+      readonly note?: string
+      readonly rows: readonly {
+        readonly code: string
+        readonly name: string
+        readonly note?: string
+      }[]
+    }
+  | {
+      readonly type: 'note'
+      readonly label?: string
+      readonly note?: string
+      readonly text: string
+      readonly stats?: readonly (readonly [string, string])[]
+    }
+  | {
+      readonly type: 'columns'
+      readonly label?: string
+      readonly note?: string
+      readonly columns: readonly { readonly title: string; readonly items: readonly string[] }[]
+    }
+
 export interface Outline {
   readonly topics: readonly {
     readonly id: string
     readonly title: string
     readonly gist: string
     readonly points: readonly { readonly text: string; readonly turn: string }[]
+    readonly blocks?: readonly SummaryBlock[]
     readonly branch?: { readonly title: string; readonly turn: string }
   }[]
   readonly branches?: readonly {

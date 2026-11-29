@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Citation, Evidence, Outline, Turn } from './api.js'
+import { SummaryBlocks } from './SummaryBlocks.js'
 import { AgentTurn, LearnerTurn } from './Turns.js'
 
 /**
@@ -110,6 +111,7 @@ export function ConversationTree(props: ConversationTreeProps) {
                 </li>
               ))}
             </ul>
+            {topic.blocks !== undefined && <SummaryBlocks blocks={topic.blocks} />}
             {branch !== undefined && (
               <button
                 type="button"
