@@ -199,6 +199,11 @@ function childContextOf(view: SceneView, children: readonly Thread[]): string {
     .join('\n')
 }
 
+/** Turns said on this line. Words carried from the line it left cannot start another branch here. */
+export function ownTurns(turns: readonly Turn[], thread: string): readonly Turn[] {
+  return turns.filter((turn) => turn.thread === thread)
+}
+
 async function runOrganizer(
   view: SceneView,
   writes: SceneWrites,
@@ -211,7 +216,7 @@ async function runOrganizer(
   if (current === undefined || current.thread.scope !== scopeOf(space)) {
     refuse('unknown_thread', '这个空间里没有这段对话。')
   }
-  const turns = current.turns
+  const turns = ownTurns(current.turns, thread)
   const state = organizerState(view, thread)
   const topics = latestSummaries(view, thread)
   if (turns.length < MIN_TURNS || model.simulated) return { topics, ...state }
@@ -236,10 +241,13 @@ async function runOrganizer(
     new Set(children.map((child) => child.id)),
   )
   const created: OrganizerBranch[] = []
-  const branchTurns = new Set([
-    ...state.branches.map((branch) => branch.turn),
-    ...children.map((child) => child.parent?.turn ?? ''),
-  ])
+  // A turn already used as a fork anywhere in this space is never forked again automatically.
+  const branchTurns = new Set(
+    view
+      .threads()
+      .filter((candidate) => candidate.parent?.thread !== undefined)
+      .map((candidate) => candidate.parent?.turn ?? ''),
+  )
   const learner = new Map(recentLearnerTurns(turns).map((turn) => [turn.id, turn]))
 
   const openBranch = async (turnId: string, title: string): Promise<void> => {

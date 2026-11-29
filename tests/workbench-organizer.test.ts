@@ -119,6 +119,58 @@ describe('the conversation organizer', () => {
     expect(again.body.branches).toHaveLength(1)
   })
 
+  it('never forks from words a branch only inherited', async () => {
+    const model = scripted('{}')
+    await start(model)
+    const space = await newSpace()
+    const questions = [
+      '位置编码有什么用',
+      '请解释注意力机制',
+      '梯度消失怎么处理',
+      '番茄炒蛋怎么做',
+      '量子纠缠是什么',
+      '今天天气如何',
+    ]
+    let main = ''
+    const turns: string[] = []
+    for (const [index, question] of questions.entries()) {
+      main = await ask(space.id, question, index === 0 ? undefined : main)
+      const read = await call<{ turns: readonly { id: string }[] }>(
+        `${scene}/session?thread=${main}`,
+      )
+      turns.push(read.body.turns.at(-2)?.id ?? '')
+    }
+    model.text = JSON.stringify({
+      topics: [],
+      branches: [{ turn: turns[3], title: '烹饪', confidence: 0.95 }],
+      merges: [],
+    })
+    await call(`${scene}/organize`, { space: space.id, thread: main })
+    const before = await call<{ sessions: readonly unknown[] }>(
+      `${scene}/sessions?space=${space.id}`,
+    )
+    const branch = before.body.sessions.find(
+      (session) => (session as { parent?: unknown }).parent !== undefined,
+    ) as { id: string } | undefined
+    expect(branch).toBeDefined()
+
+    model.text = JSON.stringify({
+      topics: [],
+      branches: [{ turn: turns[3], title: '再来一次', confidence: 0.99 }],
+      merges: [],
+    })
+    const onBranch = await call<{
+      branches: readonly unknown[]
+      topics: readonly unknown[]
+    }>(`${scene}/organize`, { space: space.id, thread: branch?.id ?? '' })
+    expect(onBranch.body.branches).toEqual([])
+    expect(onBranch.body.topics).toEqual([])
+    const after = await call<{ sessions: readonly unknown[] }>(
+      `${scene}/sessions?space=${space.id}`,
+    )
+    expect(after.body.sessions).toHaveLength(before.body.sessions.length)
+  })
+
   it('merges a useful branch conclusion back once', async () => {
     const model = scripted('{}')
     await start(model)

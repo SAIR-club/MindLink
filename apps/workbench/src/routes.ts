@@ -17,7 +17,7 @@ import {
 import { learningRoutes } from './learning.js'
 import { MaterialStore } from './materials.js'
 import { ModelFailure, type ModelClient, type ModelMessage } from './model.js'
-import { organizerRoutes } from './organizer.js'
+import { organizerRoutes, ownTurns } from './organizer.js'
 import type { ModelSettings } from './model-settings.js'
 import { MAX_MATERIAL_BYTES, MaterialRefusal, parseMaterial } from './parse.js'
 import { sharingRoutes } from './sharing.js'
@@ -562,7 +562,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       if (thread === undefined || thread.thread.scope !== scopeOf(space.id)) {
         refuse('unknown_thread', '这个空间里没有这段对话。')
       }
-      const turns = thread.turns.slice(-60)
+      const turns = ownTurns(thread.turns, thread.thread.id).slice(-60)
       const state = organizer.organizerState(view, thread.thread.id)
       if (turns.length === 0) return { topics: [], ...state }
       if (model.simulated)
