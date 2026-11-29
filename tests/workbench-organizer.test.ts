@@ -66,11 +66,51 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  if (service !== undefined) await service.close()
+  if (service !== undefined) {
+    try {
+      await service.close()
+    } catch {
+      // A test that never started a service leaves the previous, already closed one here.
+    }
+  }
   await rm(directory, { recursive: true, force: true, maxRetries: 5 })
 })
 
+function branchingModel(): ModelClient {
+  return {
+    name: 'branching-script',
+    simulated: false,
+    complete(messages) {
+      const system = messages.find((message) => message.role === 'system')?.content ?? ''
+      if (system.includes('判断学习者的新问题')) {
+        return Promise.resolve({ text: '{"branch":true,"title":"注意力机制","confidence":0.95}' })
+      }
+      if (system.includes('学习对话的组织者')) return Promise.resolve({ text: '{}' })
+      return Promise.resolve({ text: '编造的答案[推断]' })
+    },
+  }
+}
+
 describe('the conversation organizer', () => {
+  it('writes a topic change on a new line before answering', async () => {
+    await start(branchingModel())
+    const space = await newSpace()
+    const first = await ask(space.id, '位置编码有什么用')
+    const second = await ask(space.id, '请解释注意力机制', first)
+    expect(second).not.toBe(first)
+
+    const threads = await call<{
+      sessions: readonly { id: string; parent?: { thread: string; turn: string } }[]
+    }>(`${scene}/sessions?space=${space.id}`)
+    const branch = threads.body.sessions.find((session) => session.id === second)
+    expect(branch?.parent?.thread).toBe(first)
+
+    const original = await call<{ turns: readonly { text: string }[] }>(
+      `${scene}/session?thread=${first}`,
+    )
+    expect(original.body.turns.map((turn) => turn.text)).not.toContain('请解释注意力机制')
+  })
+
   it('keeps only renderable summary blocks', () => {
     const blocks = parseBlocks([
       {

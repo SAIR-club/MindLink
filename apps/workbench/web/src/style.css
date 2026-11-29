@@ -548,9 +548,9 @@ button:not(
   .tree-toggle,
   .plain,
   .rail-line,
-  .conversation-node-title,
-  .conversation-points button,
-  .conversation-merge,
+  .line-points button,
+  .line-branch button,
+  .line-merge button,
   .rail-line-list button,
   [role="tab"]
 ),
@@ -581,9 +581,9 @@ button:not(
   .tree-toggle,
   .plain,
   .rail-line,
-  .conversation-node-title,
-  .conversation-points button,
-  .conversation-merge,
+  .line-points button,
+  .line-branch button,
+  .line-merge button,
   .rail-line-list button,
   [role="tab"]
 ):hover:not(:disabled),
@@ -3220,117 +3220,118 @@ li[data-status="skipped"] > span:first-child {
   border-radius: var(--radius-control);
 }
 
-/* All conversations, and the agents' own session records. */
-.conversation-tree {
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.conversation-node {
+.line-graph {
   position: relative;
-  padding: 10px 0 18px 28px;
-  border-top: 1px solid var(--rule);
 }
 
-.conversation-node:first-child {
-  border-top: 0;
-}
-
-.conversation-node::before {
+.line-rails {
   position: absolute;
-  top: 26px;
-  bottom: -1px;
-  left: 8px;
-  width: 1px;
-  background: var(--rule-strong);
-  content: "";
+  top: 0;
+  left: 0;
+  z-index: 0;
+  overflow: visible;
+  pointer-events: none;
 }
 
-.conversation-node:last-child::before {
-  display: none;
+.line-rail {
+  fill: none;
+  stroke: var(--rule-strong);
+  stroke-width: 1.3;
 }
 
-.conversation-dot {
-  position: absolute;
-  top: 16px;
-  left: 4px;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--ink-soft);
+.line-rail.live {
+  stroke: var(--accent);
+  stroke-dasharray: 2 4;
 }
 
-.conversation-node-title {
-  display: block;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  cursor: pointer;
-  font: inherit;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.5;
-  text-align: left;
-}
-
-.conversation-node-gist {
-  margin: 3px 0 9px;
-  color: var(--ink-soft);
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.conversation-points {
-  display: grid;
-  gap: 4px;
+.line-rows {
+  position: relative;
+  z-index: 1;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.conversation-points button {
+.line-node {
+  position: relative;
+  padding: 10px 0 12px calc(26px + var(--lane, 0) * 14px);
+  border-top: 1px solid var(--rule);
+}
+
+.line-node:first-child {
+  border-top: 0;
+}
+
+.line-dot {
+  position: absolute;
+  top: 16px;
+  left: calc(4px + var(--lane, 0) * 14px);
+  width: 9px;
+  height: 9px;
+  border: 1.4px solid var(--ink-soft);
+  border-radius: 50%;
+  background: var(--canvas);
+}
+
+.line-branch .line-dot,
+.line-merge .line-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.line-node h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.line-gist {
+  margin: 2px 0 7px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.line-points {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line-points button {
+  position: relative;
   padding: 0;
   border: 0;
   background: none;
   color: var(--ink);
   cursor: pointer;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.6;
   text-align: left;
 }
 
-.conversation-points button::before {
+.line-points button::before {
   display: inline-block;
   width: 5px;
   height: 5px;
-  margin: 0 8px 2px 0;
+  margin: 0 7px 2px 0;
   border: 1px solid var(--accent);
   border-radius: 50%;
   content: "";
 }
 
-.conversation-branch {
+.line-branch button,
+.line-merge button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: 10px;
-  color: var(--accent);
-}
-
-.conversation-merge {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  margin-top: 10px;
-  padding: 6px 0 6px 10px;
+  padding: 3px 0;
   border: 0;
-  border-left: 1px solid var(--accent);
-  border-bottom-left-radius: 8px;
-  background: var(--accent-soft);
+  background: none;
   color: var(--accent);
   cursor: pointer;
   font: inherit;
@@ -3339,46 +3340,8 @@ li[data-status="skipped"] > span:first-child {
   text-align: left;
 }
 
-.conversation-original {
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--rule);
-}
-
-.conversation-original .learner-turn {
-  margin-top: 14px;
-}
-
-.conversation-tree.compact .conversation-node {
-  padding: 9px 0 12px 24px;
-}
-
-.conversation-tree.compact .conversation-node::before {
-  top: 22px;
-  left: 6px;
-}
-
-.conversation-tree.compact .conversation-dot {
-  top: 13px;
-  left: 2px;
-  width: 8px;
-  height: 8px;
-}
-
-.conversation-tree.compact .conversation-node-title {
-  font-size: 12.5px;
-}
-
-.conversation-tree.compact .conversation-node-gist {
-  display: none;
-}
-
-.conversation-tree.compact .conversation-points {
-  gap: 2px;
-}
-
-.conversation-tree.compact .conversation-points button {
-  font-size: 12px;
+.line-merge button {
+  color: var(--ink);
 }
 
 .sum-blocks {
@@ -3507,10 +3470,6 @@ li[data-status="skipped"] > span:first-child {
   margin: 0;
   padding-left: 14px;
   font-size: 12px;
-}
-
-.conversation-tree.compact .sum-blocks {
-  gap: 7px;
 }
 
 .conversation-title {

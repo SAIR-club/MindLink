@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Outline, Session, Turn, Understanding } from './api.js'
-import { ConversationTree } from './ConversationTree.js'
 import { KnowledgeGraph } from './KnowledgeGraph.js'
+import { LineGraph } from './LineGraph.js'
 import { branchLines, type LineChip } from './lines.js'
 import { kept, keep } from './storage.js'
 import { pendingId, shownFor, stateOf, type Scope } from './UnderstandingView.js'
@@ -194,11 +194,11 @@ export function Rail(props: RailProps) {
               <span className="rail-empty-mark" role="img" aria-label="还没有理解" />
             )
           ) : props.outline.topics.length > 0 ? (
-            <ConversationTree
+            <LineGraph
               outline={props.outline}
-              thread={thread}
+              sessions={props.sessions}
               turns={turns}
-              compact
+              current={thread}
               onJump={props.onJump}
               onOpenThread={props.onOpenThread}
             />
