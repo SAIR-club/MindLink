@@ -530,21 +530,25 @@ function Desk({
   }
 
   // How many reads of relations are still out. The candidates are shown first; the links join them when ready.
-  const [relating, setRelating] = useState(0)
   const relateLater = (made: {
     readonly suggestions: readonly { readonly id: string }[]
   }): void => {
     if (spaceId === undefined || made.suggestions.length === 0) return
     const ids = made.suggestions.map(({ id }) => id)
-    setRelating((count) => count + 1)
-    api
+    void api
       .relations(spaceId, ids)
       .then(async ({ related }) => {
         if (related > 0) await refreshUnderstanding()
       })
       // Only the links are lost: the candidates are already waiting.
       .catch(() => undefined)
-      .finally(() => setRelating((count) => count - 1))
+  }
+
+  /** Live notes enter the understanding layer as they are made; there is no separate queue to watch. */
+  const acceptThese = async (ids: readonly string[]): Promise<void> => {
+    if (ids.length === 0) return
+    for (const id of ids) await api.accept(id).catch(() => undefined)
+    await refreshUnderstanding()
   }
 
   const madeFromThread = async (made: Offered): Promise<void> => {
@@ -599,8 +603,9 @@ function Desk({
             void api
               .candidatesFromThread(spaceId, asked.thread)
               .then(async (made) => {
-                await refreshUnderstanding()
-                relateLater(made)
+                const ids = made.suggestions.map((suggestion) => suggestion.id)
+                const related = ids.length > 0 ? await api.relations(spaceId, ids) : undefined
+                await acceptThese([...ids, ...(related?.suggestions ?? [])])
               })
               .catch(() => undefined)
           }, 4000)
@@ -637,20 +642,13 @@ function Desk({
     return made.message
   }
 
-  /** The live notes are accepted by default: one decision puts the whole summary into the understanding layer. */
-  const acceptAllNotes = async (): Promise<void> => {
-    const ids = understanding.pending.map((candidate) => candidate.id)
-    if (ids.length === 0) return
-    for (const id of ids) await api.accept(id)
-    await decided()
-  }
-
   /** The rail's "整理": one pass over the whole conversation, still ending in the person's decision. */
   const tidyThread = async (): Promise<void> => {
     if (spaceId === undefined || threadId === undefined) return
     const made = await api.candidatesFromThread(spaceId, threadId)
-    await refreshUnderstanding()
-    relateLater(made)
+    const ids = made.suggestions.map((suggestion) => suggestion.id)
+    const related = ids.length > 0 ? await api.relations(spaceId, ids) : undefined
+    await acceptThese([...ids, ...(related?.suggestions ?? [])])
   }
 
   const offerTurn = async (thread: string, turn: string): Promise<string | undefined> => {
@@ -1276,14 +1274,12 @@ function Desk({
         {railAllowed && spaceId !== undefined && (
           <Rail
             understanding={understanding}
-            relating={relating > 0}
             thread={threadInView}
             turns={turnsOf === threadInView ? turns : NO_TURNS}
             sessions={sessions.filter(
               (session) => !plans.some((plan) => plan.thread === session.id),
             )}
             guard={guard}
-            onDecided={decided}
             onOpenNode={(node) => moveTo({ kind: 'understanding', space: spaceId, node })}
             onOpenPending={() => moveTo({ kind: 'review', space: spaceId })}
             onOpenAll={() => moveTo({ kind: 'understanding', space: spaceId })}
@@ -1296,7 +1292,6 @@ function Desk({
             onJump={jumpTo}
             onOpenThread={(id) => moveTo({ kind: 'thread', space: spaceId, thread: id })}
             onTidy={tidyThread}
-            onAcceptAll={acceptAllNotes}
             outline={outline}
           />
         )}

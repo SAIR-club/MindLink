@@ -2273,40 +2273,6 @@ li[data-status="skipped"] > span:first-child {
   font-weight: 600;
 }
 
-/* The branch tree: each confirmed understanding on the line it was made on, with rails drawn between lines. */
-/* A compact action bar above the working end of the branch tree. */
-.rail-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.rail-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--ink-soft);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.rail-count span {
-  font-weight: 600;
-}
-
-.rail-summary[data-waiting="true"] .rail-count {
-  color: var(--wait);
-}
-
-.rail-summary .rail-relating {
-  display: inline-flex;
-  margin: 0;
-  color: var(--ink-soft);
-}
-
 .rail-line-list {
   display: grid;
   gap: 2px;

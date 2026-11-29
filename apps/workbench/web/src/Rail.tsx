@@ -22,13 +22,10 @@ function railViewWas(): 'thread' | 'graph' {
 
 interface RailProps {
   readonly understanding: Understanding
-  /** A model is reading what new candidates bear on; their links come when it is done. */
-  readonly relating: boolean
   readonly thread: string | undefined
   readonly turns: readonly Turn[]
   readonly sessions: readonly Session[]
   readonly guard: (work: () => Promise<unknown>) => void
-  readonly onDecided: () => Promise<void>
   readonly onOpenNode: (node: string) => void
   readonly onOpenPending: () => void
   readonly onOpenAll: () => void
@@ -37,7 +34,6 @@ interface RailProps {
   readonly onJump: (thread: string, turn: string | undefined) => void
   readonly onOpenThread: (thread: string) => void
   readonly onTidy: () => Promise<void>
-  readonly onAcceptAll: () => Promise<void>
   readonly outline: Outline
 }
 
@@ -46,7 +42,6 @@ export function Rail(props: RailProps) {
   const [view, setView] = useState<'thread' | 'graph'>(railViewWas)
   const [wanted, setWanted] = useState<Scope>('thread')
   const [tidying, setTidying] = useState(false)
-  const [accepting, setAccepting] = useState(false)
   // A conversation is the default once there is one on show; elsewhere only the whole space makes sense.
   const scope: Scope = thread === undefined ? 'space' : wanted
   const shown = useMemo(
@@ -164,63 +159,6 @@ export function Rail(props: RailProps) {
       )}
 
       <div className="rail-body" data-view={view}>
-        <section className="rail-summary" data-waiting={understanding.pending.length > 0}>
-          <span className="rail-count" aria-label={`${understanding.pending.length} 条实时纪要`}>
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path
-                d="M3 4h2M3 8h2M3 12h2M7 4h6M7 8h6M7 12h6"
-                stroke="currentColor"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-                strokeDasharray="1.5 1.5"
-              />
-            </svg>
-            <span>{understanding.pending.length}</span>
-          </span>
-          {understanding.pending.length > 0 && (
-            <button
-              type="button"
-              className="icon ui-icon-button"
-              aria-label={`全部接受 ${understanding.pending.length} 条`}
-              title="全部接受"
-              disabled={accepting}
-              onClick={() => {
-                setAccepting(true)
-                props.guard(async () => {
-                  try {
-                    await props.onAcceptAll()
-                  } finally {
-                    setAccepting(false)
-                  }
-                })
-              }}
-            >
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="m3 8.5 3.2 3L13 4.8"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          )}
-          {props.relating && (
-            <span className="rail-relating" role="status">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <circle cx="8" cy="8" r="3" stroke="currentColor" strokeWidth="1.3" />
-                <path
-                  d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6"
-                  stroke="currentColor"
-                  strokeWidth="1.2"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-          )}
-        </section>
-
         <section className="rail-section rail-structure">
           {thread !== undefined && (
             <div className="segmented scope" role="group" aria-label="范围">

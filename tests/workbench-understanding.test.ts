@@ -821,6 +821,28 @@ describe('challenging', () => {
 })
 
 describe('contradictions and withdrawal', () => {
+  it('keeps contradictions between claims and away from concepts', async () => {
+    await start()
+    const space = await spaceWithNotes()
+    const claim = await hold(space, '位置编码是必须的')
+    const concept = await call<{ node: { nodeId?: string; id?: string } }>('/nodes', {
+      kind: 'concept',
+      label: '位置编码',
+      scope: `workbench:${space.id}`,
+    })
+    const conceptId = concept.body.node.nodeId ?? concept.body.node.id ?? ''
+    expect(conceptId).not.toBe('')
+
+    const refused = await call(`${scene}/understanding/relate`, {
+      space: space.id,
+      from: claim.node.nodeId,
+      to: conceptId,
+      relation: 'contradicts',
+    })
+    expect(refused.status).toBe(422)
+    expect(refused.body.code).toBe('not_claim')
+  })
+
   it('lets two contradicting understandings stand, with the conflict recorded by the person', async () => {
     await start()
     const space = await spaceWithNotes()

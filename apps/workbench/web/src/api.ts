@@ -625,7 +625,10 @@ export const api = {
     scene('/candidates/thread', { space, thread }) as Promise<Offered>,
   /** Has the model read what new candidates bear on among what is held; the links wait like any candidate. */
   relations: (space: string, suggestions: readonly string[]) =>
-    scene('/understanding/relations', { space, suggestions }) as Promise<{ related: number }>,
+    scene('/understanding/relations', { space, suggestions }) as Promise<{
+      related: number
+      suggestions?: readonly string[]
+    }>,
   trail: (space: string, node: string) =>
     scene(`/understanding/trail?space=${encoded(space)}&node=${encoded(node)}`) as Promise<{
       trail: readonly TrailEntry[]
