@@ -45,19 +45,8 @@ export function outlineFromRecord(
   return { topics: topics.slice(0, 6) }
 }
 
-/** Keeps model-written topics and appends any local topic the model did not cover. */
+/** The local record supplies the git skeleton; only the model writes the summary shown on it. */
 export function mergeOutlines(local: Outline, model: Outline): Outline {
-  if (model.topics.length === 0) return local
-  const covered = new Set(model.topics.flatMap((topic) => topic.points.map((point) => point.turn)))
-  const extra = local.topics.filter(
-    (topic) => topic.points.length > 0 && !topic.points.some((point) => covered.has(point.turn)),
-  )
-  return {
-    ...model,
-    topics: [...model.topics, ...extra],
-    ...(model.branches === undefined && local.branches !== undefined
-      ? { branches: local.branches }
-      : {}),
-    ...(model.merges === undefined && local.merges !== undefined ? { merges: local.merges } : {}),
-  }
+  if (model.topics.length > 0) return model
+  return { topics: [], ...(local.branches === undefined ? {} : { branches: local.branches }) }
 }

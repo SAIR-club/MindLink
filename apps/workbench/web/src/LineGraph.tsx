@@ -20,6 +20,13 @@ interface LineGraphProps {
 type Row =
   | {
       readonly key: string
+      readonly kind: 'anchor'
+      readonly lane: number
+      readonly at: number
+      readonly turn: string
+    }
+  | {
+      readonly key: string
       readonly kind: 'topic'
       readonly topic: Outline['topics'][number]
       readonly lane: number
@@ -71,6 +78,15 @@ export function LineGraph({
       at: topic.sort,
     }))
     const children = sessions.filter((session) => session.parent?.thread === current)
+    const covered = new Set(topics.flatMap((topic) => topic.points.map((point) => point.turn)))
+    const anchored = new Set<string>()
+    for (const session of children) {
+      const turn = session.parent?.turn ?? ''
+      if (turn !== '' && !covered.has(turn) && !anchored.has(turn)) {
+        anchored.add(turn)
+        listed.push({ key: `anchor-${turn}`, kind: 'anchor', lane: 0, at: at(turn), turn })
+      }
+    }
     for (const session of children) {
       listed.push({
         key: `branch-${session.id}`,
@@ -93,6 +109,15 @@ export function LineGraph({
     }
     return listed.sort((a, b) => a.at - b.at)
   }, [outline, sessions, current, turns])
+
+  const sourceKeyOf = useMemo(() => {
+    const found = new Map<string, string>()
+    for (const row of rows) {
+      if (row.kind !== 'topic') continue
+      for (const point of row.topic.points) found.set(point.turn, row.key)
+    }
+    return found
+  }, [rows])
 
   useEffect(() => {
     const panel = box.current
@@ -118,7 +143,7 @@ export function LineGraph({
       }
       for (const row of rows) {
         if (row.kind !== 'branch') continue
-        const from = center(row.from)
+        const from = center(sourceKeyOf.get(row.from) ?? `anchor-${row.from}`)
         const to = center(row.key)
         if (from === undefined || to === undefined) continue
         paths.push({
@@ -151,7 +176,7 @@ export function LineGraph({
     const observer = new ResizeObserver(draw)
     observer.observe(panel)
     return () => observer.disconnect()
-  }, [rows])
+  }, [rows, sourceKeyOf])
 
   if (rows.length === 0) return <span className="git-empty" role="img" aria-label="还没有脉络" />
 
@@ -160,7 +185,17 @@ export function LineGraph({
       <svg className="line-rails" ref={rails} aria-hidden="true" />
       <ol className="line-rows">
         {rows.map((row) =>
-          row.kind === 'topic' ? (
+          row.kind === 'anchor' ? (
+            <li
+              key={row.key}
+              data-key={row.key}
+              data-lane={row.lane}
+              className="line-node line-anchor"
+              style={{ '--lane': row.lane } as CSSProperties}
+            >
+              <span className="line-dot" aria-hidden="true" />
+            </li>
+          ) : row.kind === 'topic' ? (
             <li
               key={row.key}
               data-key={row.key}

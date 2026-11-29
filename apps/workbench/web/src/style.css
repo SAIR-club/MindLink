@@ -3279,6 +3279,16 @@ li[data-status="skipped"] > span:first-child {
   background: var(--accent);
 }
 
+.line-anchor {
+  min-height: 22px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.line-anchor .line-dot {
+  top: 7px;
+}
+
 .line-node h4 {
   margin: 0;
   font-size: 13px;
