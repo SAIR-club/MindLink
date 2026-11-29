@@ -1664,6 +1664,12 @@ function ThreadTree(props: {
   roots.sort((a, b) => a.createdAt - b.createdAt)
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set(below.keys()))
 
+  // Sessions arrive after the shelf mounts; fold their branches once they do, then unfold the open path.
+  const branchKey = [...below.keys()].join(' ')
+  useEffect(() => {
+    setFolded((held) => new Set([...held, ...below.keys()]))
+  }, [branchKey])
+
   const above: string[] = []
   for (
     let line = byId.get(current ?? '')?.parent?.thread;
