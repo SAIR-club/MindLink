@@ -3667,6 +3667,87 @@ li[data-status="skipped"] > span:first-child {
   max-width: 72ch;
 }
 
+.transcript-import {
+  max-width: 62ch;
+  margin-top: 24px;
+}
+
+.transcript-import .hint,
+.agent-session-import .hint {
+  margin-bottom: 12px;
+}
+
+.transcript-import-agent,
+.transcript-paste-form {
+  display: grid;
+  gap: 12px;
+}
+
+.transcript-import label,
+.agent-session-import label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.transcript-import select,
+.transcript-import input,
+.transcript-import textarea,
+.agent-session-import select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.transcript-import textarea {
+  resize: vertical;
+  min-height: 120px;
+  line-height: 1.55;
+}
+
+.transcript-import select:focus,
+.transcript-import input:focus,
+.transcript-import textarea:focus,
+.agent-session-import select:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.transcript-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.transcript-import .banner,
+.agent-session-import .banner {
+  margin-top: 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+}
+
+.agent-session-import {
+  max-width: 72ch;
+  margin-top: 14px;
+}
+
+.agent-session-import-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.agent-session-import-row label {
+  flex: 1 1 240px;
+}
+
 /*
  * The published workbench. The first-level navigation and its four main pages use one blue-green card theme;
  * every count and label they show comes from the service's REST reads.
