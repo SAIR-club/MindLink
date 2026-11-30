@@ -25,7 +25,7 @@ const KIND: Readonly<Record<string, string>> = {
 
 const ACCEPT = '.txt,.md,.markdown,.pdf'
 
-function sizeWords(material: MaterialSummary): string {
+export function materialSizeSummary(material: MaterialSummary): string {
   const characters =
     material.characters >= 10_000
       ? `${(material.characters / 10_000).toFixed(1)} 万字`
@@ -185,7 +185,7 @@ export function MaterialsPage(props: {
               >
                 {material.title}
               </button>
-              <p className="hint">{sizeWords(material)}</p>
+              <p className="hint">{materialSizeSummary(material)}</p>
               {!space.archived && (
                 <p className="quiet-actions">
                   <button
