@@ -40,6 +40,8 @@ export const VISION_KINDS: readonly VisionKind[] = [
 
 export type Place =
   | { readonly kind: 'home' }
+  /** The way in when a course service has accounts, or a demonstration identity on one machine. */
+  | { readonly kind: 'login' }
   | { readonly kind: 'commons'; readonly publication?: string }
   /** How an agent connects to this service. */
   | { readonly kind: 'connect' }
@@ -100,6 +102,7 @@ const optional = (value: string | undefined): string | undefined =>
   value === undefined || value === '' ? undefined : value
 
 export function usePlace(): Place {
+  const [login] = useRoute('/login')
   const [connect] = useRoute('/connect')
   const [modelPage] = useRoute('/model')
   const [conversations] = useRoute('/conversations')
@@ -121,6 +124,7 @@ export function usePlace(): Place {
   const [, review] = useRoute('/spaces/:space/review')
   const [, understanding] = useRoute('/spaces/:space/understanding/:node?')
   const [, space] = useRoute('/spaces/:space')
+  if (login) return { kind: 'login' }
   if (desk !== null)
     return { kind: 'desk', ...(optional(desk.space) === undefined ? {} : { space: desk.space }) }
   if (learningSpaces !== null)
@@ -210,6 +214,8 @@ function pathOf(place: Place): string {
   switch (place.kind) {
     case 'home':
       return '/'
+    case 'login':
+      return '/login'
     case 'commons':
       return place.publication === undefined ? '/commons' : `/commons/${part(place.publication)}`
     case 'connect':

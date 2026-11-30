@@ -21,6 +21,8 @@ import {
   type Understanding,
   type WorkflowInfo,
 } from './api.js'
+import { DemoGraph } from './DemoGraph.js'
+import { DEMO_NODES, DEMO_PEOPLE } from './demo.js'
 import { visionHref, type VisionKind, type VisionPlace } from './routes.js'
 import { wordsOf } from './Understanding.js'
 
@@ -54,6 +56,7 @@ interface VisionDeskProps {
   readonly guard: (work: () => Promise<unknown>) => void
   readonly onChanged: () => Promise<void>
   readonly onSpaces: (spaces: readonly Space[]) => void
+  readonly onSignIn: () => void
 }
 
 const NAV: readonly {
@@ -194,6 +197,7 @@ function VisionHeader(props: {
   readonly query: string
   readonly onQuery: (query: string) => void
   readonly name: string
+  readonly onSignIn: () => void
 }) {
   return (
     <header className="vision-header">
@@ -210,9 +214,15 @@ function VisionHeader(props: {
           onChange={(event) => props.onQuery(event.target.value)}
         />
       </label>
-      <div className="vision-avatar" aria-label={`当前用户 ${props.name}`}>
+      <button
+        type="button"
+        className="vision-avatar"
+        aria-label={`当前用户 ${props.name}，切换身份`}
+        title="切换身份"
+        onClick={props.onSignIn}
+      >
         {props.name.slice(0, 1)}
-      </div>
+      </button>
     </header>
   )
 }
@@ -296,11 +306,13 @@ export function VisionDesk(props: VisionDeskProps) {
         ? '审核 AI 提取的候选理解，决定是否纳入你的知识网络。'
         : props.place.kind === 'network'
           ? '浏览、编辑与复用理解结构，沉淀并持续完善你的认知网络。'
-          : props.place.kind === 'client'
-            ? '接入本机 Agent，导入对话历史，查看统一全局记忆与原有能力。'
-            : props.place.kind === 'learning-flow'
-              ? '按步骤回答、串联概念，并把自己的理解写成可复用节点。'
-              : '这些页面直接读取当前图谱中的真实状态。'
+          : props.place.kind === 'shared-outcomes'
+            ? '同一门课里，每个人确认的理解汇到一张图上，也能被同学接着用。'
+            : props.place.kind === 'client'
+              ? '接入本机 Agent，导入对话历史，查看统一全局记忆与原有能力。'
+              : props.place.kind === 'learning-flow'
+                ? '按步骤回答、串联概念，并把自己的理解写成可复用节点。'
+                : '这些页面直接读取当前图谱中的真实状态。'
 
   const page =
     data === undefined ? (
@@ -389,6 +401,7 @@ export function VisionDesk(props: VisionDeskProps) {
           query={query}
           onQuery={setQuery}
           name={meName}
+          onSignIn={props.onSignIn}
         />
         {props.notice !== undefined && (
           <p className="vision-banner" role="alert">
@@ -1571,56 +1584,70 @@ function SharedOutcomesPage(props: {
     matches(props.query, reading.space.name, node.label),
   )
   return (
-    <div className="vision-two-column">
-      <section className="vision-card">
+    <div className="vision-shared-page">
+      <section className="vision-card vision-shared-graph">
         <div className="vision-card-head">
-          <h2>共享成果</h2>
-          {props.me.sharing && <a href="#/commons">浏览公开成果 →</a>}
+          <h2>共享知识图谱</h2>
+          <span className="hint">
+            演示数据 · {DEMO_PEOPLE.length} 位参与者 · {DEMO_NODES.length} 个共享节点
+          </span>
         </div>
         <p className="hint">
-          {props.me.sharing
-            ? '按成果名或作者查看已经发布的理解结构。'
-            : '当前服务没有开启公开共享；已确认的理解仍可在自己的空间里复用。'}
+          同一门课里，每个人确认的理解汇到一张图上。颜色是人的手笔，点一个节点看它从谁那里来。
         </p>
-        {publications.length === 0 ? (
-          <p>当前没有匹配的公开成果。</p>
-        ) : (
-          <ul className="vision-space-list">
-            {publications.map((publication) => (
-              <li key={publication.id}>
-                <div>
-                  <strong>{publication.rootLabel}</strong>
-                  <span>
-                    {props.me.names[publication.author] ?? publication.author} ·{' '}
-                    {publication.members} 个节点 · 第 {publication.version} 版
-                  </span>
-                </div>
-                <a
-                  className="vision-button secondary"
-                  href={`#/commons/${encodeURIComponent(publication.id)}`}
-                >
-                  查看详情
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
+        <DemoGraph />
       </section>
-      <aside className="vision-card">
-        <h2>你的可复用理解</h2>
-        <ul className="vision-plain-list">
-          {shownReusable.length === 0 ? (
-            <li className="hint">还没有匹配的理解节点。</li>
+      <div className="vision-two-column">
+        <section className="vision-card">
+          <div className="vision-card-head">
+            <h2>共享成果</h2>
+            {props.me.sharing && <a href="#/commons">浏览公开成果 →</a>}
+          </div>
+          <p className="hint">
+            {props.me.sharing
+              ? '按成果名或作者查看已经发布的理解结构。'
+              : '当前服务没有开启公开共享；已确认的理解仍可在自己的空间里复用。'}
+          </p>
+          {publications.length === 0 ? (
+            <p>当前没有匹配的公开成果。</p>
           ) : (
-            shownReusable.map(({ reading, node }) => (
-              <li key={node.nodeId}>
-                <a href={visionHref('network', reading.space.id, node.nodeId)}>{node.label}</a>
-                <span className="hint"> · {reading.space.name}</span>
-              </li>
-            ))
+            <ul className="vision-space-list">
+              {publications.map((publication) => (
+                <li key={publication.id}>
+                  <div>
+                    <strong>{publication.rootLabel}</strong>
+                    <span>
+                      {props.me.names[publication.author] ?? publication.author} ·{' '}
+                      {publication.members} 个节点 · 第 {publication.version} 版
+                    </span>
+                  </div>
+                  <a
+                    className="vision-button secondary"
+                    href={`#/commons/${encodeURIComponent(publication.id)}`}
+                  >
+                    查看详情
+                  </a>
+                </li>
+              ))}
+            </ul>
           )}
-        </ul>
-      </aside>
+        </section>
+        <aside className="vision-card">
+          <h2>你的可复用理解</h2>
+          <ul className="vision-plain-list">
+            {shownReusable.length === 0 ? (
+              <li className="hint">还没有匹配的理解节点。</li>
+            ) : (
+              shownReusable.map(({ reading, node }) => (
+                <li key={node.nodeId}>
+                  <a href={visionHref('network', reading.space.id, node.nodeId)}>{node.label}</a>
+                  <span className="hint"> · {reading.space.name}</span>
+                </li>
+              ))
+            )}
+          </ul>
+        </aside>
+      </div>
     </div>
   )
 }

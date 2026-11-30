@@ -189,8 +189,9 @@ try {
     ...(values.sharing === true ? { sharing: true } : {}),
   })
   mcpUrl = service.mcpUrl
+  const webUrl = service.workspaceUrl ?? service.url
   process.stdout.write(
-    `\nEPISTEME · 学习工作台\n\n  打开：${service.workspaceUrl ?? service.url}\n  图谱：${service.graph}\n` +
+    `\nEPISTEME · 学习工作台\n\n  打开：${webUrl}\n  登录页：${webUrl.replace(/\/$/, '')}/#/login\n  图谱：${service.graph}\n` +
       `  模型：${model.simulated ? '模拟模型（只摘录材料，不会真正回答）' : model.name}\n` +
       `  ${describeEmbeddings(service.embeddings)}\n` +
       `  分享：${values.sharing === true ? '已开启，发布前都会让你确认' : '关闭'}\n\n  按 Ctrl+C 停止。\n\n`,

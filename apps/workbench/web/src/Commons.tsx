@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useContext, useEffect, useState } from 'react'
 import {
   api,
   ApiError,
@@ -46,52 +46,6 @@ const REFUSALS: Readonly<Record<string, string>> = {
 
 function reasonOf(error: unknown): string {
   return error instanceof ApiError ? (REFUSALS[error.code] ?? error.message) : messageOf(error)
-}
-
-/** The first thing someone sees on a shared service: their own token, and nothing of anyone's. */
-export function SignIn(props: { onSignedIn: () => void; onCancel?: () => void }) {
-  const [token, setToken] = useState('')
-  const [note, setNote] = useState<string>()
-  const submit = (event: FormEvent): void => {
-    event.preventDefault()
-    setNote(undefined)
-    api
-      .signIn(token.trim())
-      .then(props.onSignedIn)
-      .catch((error: unknown) => setNote(messageOf(error)))
-  }
-  return (
-    <main className="sign-in">
-      <h1 className="wordmark">学习工作台</h1>
-      <form onSubmit={submit}>
-        <label>
-          你的登录令牌
-          <input
-            type="password"
-            autoComplete="off"
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-          />
-        </label>
-        <p className="hint">令牌在添加你的时候生成。没有的话，请找运行这个服务的人要一个。</p>
-        {note !== undefined && (
-          <p className="hint" role="alert">
-            {note}
-          </p>
-        )}
-        <p className="decisions">
-          <button type="submit" disabled={token.trim() === ''}>
-            登录
-          </button>
-          {props.onCancel !== undefined && (
-            <button type="button" className="link" onClick={props.onCancel}>
-              取消
-            </button>
-          )}
-        </p>
-      </form>
-    </main>
-  )
 }
 
 /** One wording read against another, with what went and what came marked in place. */
