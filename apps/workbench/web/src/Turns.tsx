@@ -63,9 +63,11 @@ function ForkHere({ turn }: { turn: Turn }) {
     <>
       <button
         type="button"
-        className="link fork-here"
+        className="link turn-icon fork-here"
         // Every turn has one; the words it starts from tell them apart when read aloud.
         aria-label={`从这里分叉：${turn.text.slice(0, 24)}`}
+        title="从这里分叉"
+        aria-busy={working}
         disabled={working}
         onClick={() => {
           setWorking(true)
@@ -75,7 +77,15 @@ function ForkHere({ turn }: { turn: Turn }) {
             .finally(() => setWorking(false))
         }}
       >
-        {working ? '正在分叉…' : '从这里分叉'}
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path
+            d="M4 13V8.5A2.5 2.5 0 0 1 6.5 6H13m-2.6-2.5L13 6l-2.6 2.5"
+            stroke="currentColor"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
       </button>
       {note !== undefined && <span className="hint"> {note}</span>}
     </>

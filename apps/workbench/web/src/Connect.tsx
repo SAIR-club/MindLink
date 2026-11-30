@@ -72,7 +72,7 @@ function Copyable(props: { label: string; text: string }) {
       <pre aria-label={props.label}>{props.text}</pre>
       <button
         type="button"
-        className="secondary"
+        className="ui-button"
         onClick={() => {
           navigator.clipboard
             .writeText(props.text)
@@ -130,7 +130,7 @@ function AgentRow(props: {
           {canAct && agent.confirms === true && agent.connected === undefined && (
             <button
               type="button"
-              className="secondary"
+              className="ui-button"
               disabled={props.busy}
               onClick={props.onDisconnect}
             >
@@ -141,14 +141,20 @@ function AgentRow(props: {
             (agent.connected === true && agent.current !== false ? (
               <button
                 type="button"
-                className="secondary"
+                className="ui-button"
                 disabled={props.busy}
                 onClick={props.onDisconnect}
               >
                 {props.busy ? '正在断开…' : '断开'}
               </button>
             ) : (
-              <button type="button" disabled={props.busy} onClick={props.onConnect}>
+              <button
+                type="button"
+                className="ui-button"
+                data-variant="primary"
+                disabled={props.busy}
+                onClick={props.onConnect}
+              >
                 {props.busy ? '正在接入…' : agent.connected === true ? '重新接入' : '接入'}
               </button>
             ))}
@@ -226,7 +232,7 @@ function LaunchConfirm(props: {
   }, [plan])
   return (
     <section
-      className="panel launch-confirm"
+      className="panel launch-confirm ui-sheet"
       role="dialog"
       aria-label={`确认运行 ${plan.name} 的命令`}
     >
@@ -248,10 +254,17 @@ function LaunchConfirm(props: {
         ))}
       </ol>
       <div className="actions">
-        <button ref={run} type="button" disabled={props.busy} onClick={props.onRun}>
+        <button
+          ref={run}
+          type="button"
+          className="ui-button"
+          data-variant="primary"
+          disabled={props.busy}
+          onClick={props.onRun}
+        >
           {props.busy ? '正在运行…' : `运行并${verb}`}
         </button>
-        <button type="button" className="secondary" disabled={props.busy} onClick={props.onCancel}>
+        <button type="button" className="ui-button" disabled={props.busy} onClick={props.onCancel}>
           取消
         </button>
       </div>
