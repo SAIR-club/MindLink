@@ -510,11 +510,15 @@ function Desk({
     let current = true
     void api
       .organize(spaceId, threadId)
-      .then(async (next) => {
-        if (!current) return
-        setOutline(next)
+      .catch(() => undefined)
+      .then(async () => {
+        // The outline endpoint reads the stored summary; the organizer may have just failed on a background call.
+        const shown = await api.outline(spaceId, threadId)
         const listed = await api.sessions(spaceId)
-        if (current) setSessions(listed.sessions)
+        if (current) {
+          setOutline(shown)
+          setSessions(listed.sessions)
+        }
       })
       .catch(() => {
         if (current) setOutline({ topics: [] })

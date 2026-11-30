@@ -3406,10 +3406,20 @@ li[data-status="skipped"] > span:first-child {
   color: var(--ink-faint);
 }
 
+.sum-block {
+  min-width: 0;
+}
+
 .sum-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.sum-table th:first-child {
+  width: 32%;
 }
 
 .sum-table th,
@@ -3417,6 +3427,8 @@ li[data-status="skipped"] > span:first-child {
   padding: 4px 6px;
   border-bottom: 1px solid var(--rule);
   text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
 .sum-chart-row {

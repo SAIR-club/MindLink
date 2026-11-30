@@ -133,15 +133,12 @@ export function LineGraph({
         ...(branch === undefined ? {} : { branchId: branch.id }),
       })
     }
-    const covered = new Set(
-      listed
-        .filter((row) => row.kind === 'topic' && row.lane === 0)
-        .flatMap((row) => (row.kind === 'topic' ? row.points.map((point) => point.turn) : [])),
-    )
+    // Every branch gets its own invisible trunk point. The curve starts there, never at whichever topic happened
+    // to mention the same turn, so all branches share one exact anchor on the main line.
     const anchored = new Set<string>()
     for (const session of children) {
       const turn = session.parent?.turn ?? ''
-      if (turn !== '' && !covered.has(turn) && !anchored.has(turn)) {
+      if (turn !== '' && !anchored.has(turn)) {
         anchored.add(turn)
         listed.push({ key: `anchor-${turn}`, kind: 'anchor', lane: 0, at: at(turn), turn })
       }
@@ -202,7 +199,7 @@ export function LineGraph({
       }
       for (const row of rows) {
         if (row.kind !== 'branch') continue
-        const from = center(sourceKeyOf.get(row.from) ?? `anchor-${row.from}`)
+        const from = center(`anchor-${row.from}`) ?? center(sourceKeyOf.get(row.from))
         const to = center(row.key)
         if (from === undefined || to === undefined) continue
         paths.push({
@@ -237,6 +234,7 @@ export function LineGraph({
           return path
         }),
       )
+      svg.setAttribute('width', String(panel.clientWidth))
       svg.setAttribute('height', String(panel.offsetHeight))
     }
     draw()
