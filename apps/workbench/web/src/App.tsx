@@ -50,13 +50,12 @@ import { PlanShelf, PlanView } from './Learning.js'
 import { MaterialsPage } from './Materials.js'
 import { Outcomes } from './Outcomes.js'
 import {
-  VISION_KINDS,
   hrefOf,
-  isVisionPlace,
   olderPlace,
   opensSide,
   panelOf,
   sectionOf,
+  useLegacyVisionPlace,
   usePlace,
   type Panel,
   type Place,
@@ -66,7 +65,6 @@ import { AgentTurn, LearnerTurn, Links, MarkdownPreview, messageOf } from './Tur
 import { PendingList } from './Pending.js'
 import { Rail } from './Rail.js'
 import { UnderstandingPanel } from './Understanding.js'
-import { VisionDesk } from './Vision.js'
 import { keep, kept } from './storage.js'
 
 type Pane = 'shelf' | 'talk' | 'side' | 'rail'
@@ -94,7 +92,6 @@ function keptWidth(key: string, fallback: number): number {
 
 /** Pages that are the understanding layer already, or that belong to no space, have no rail beside them. */
 const WITHOUT_RAIL: ReadonlySet<Place['kind']> = new Set([
-  ...VISION_KINDS,
   'home',
   'review',
   'understanding',
@@ -231,12 +228,13 @@ function Desk({
     [go],
   )
 
-  // An older link keeps review or understanding in its query: it opens on that page instead.
-  const older = olderPlace(place, window.location.search)
-  const olderHref = older === undefined ? undefined : hrefOf(older, panel)
+  // Older query links and removed Vision addresses land on their classic workbench pages instead.
+  const legacyVision = useLegacyVisionPlace()
+  const redirected = legacyVision ?? olderPlace(place, window.location.search)
+  const redirectedHref = redirected === undefined ? undefined : hrefOf(redirected, panel)
   useEffect(() => {
-    if (olderHref !== undefined) navigate(olderHref, { replace: true })
-  }, [olderHref, navigate])
+    if (redirectedHref !== undefined) navigate(redirectedHref, { replace: true })
+  }, [redirectedHref, navigate])
 
   /** The space on show. Public results have no space of their own, so the last one stays beside them. */
   const [heldSpace, setHeldSpace] = useState<string | undefined>(kept(LAST_SPACE) ?? undefined)
@@ -399,8 +397,7 @@ function Desk({
     place.kind === 'conversations' ||
     place.kind === 'all-materials' ||
     place.kind === 'unfiled' ||
-    place.kind === 'agent-sessions' ||
-    isVisionPlace(place)
+    place.kind === 'agent-sessions'
   useEffect(() => {
     if (addressedSpace !== undefined) {
       setHeldSpace(addressedSpace)
@@ -872,26 +869,7 @@ function Desk({
     offer: offerTurn,
     fork: canFork ? forkAt : undefined,
   }
-  if (isVisionPlace(place)) {
-    return (
-      <Links.Provider value={links}>
-        <VisionDesk
-          me={me}
-          place={place}
-          spaces={spaces}
-          listed={listed}
-          spaceId={spaceId}
-          workflows={library.workflows}
-          blocks={library.blocks}
-          model={model}
-          notice={notice}
-          guard={guard}
-          onChanged={decided}
-          onSpaces={setSpaces}
-        />
-      </Links.Provider>
-    )
-  }
+  if (legacyVision !== undefined) return null
 
   return (
     <Links.Provider value={links}>
@@ -2363,14 +2341,6 @@ function Conversation(props: {
 
 const PAGE_NAMES: Partial<Record<Place['kind'], string>> = {
   home: '首页',
-  desk: '工作台',
-  'learning-spaces': '学习空间',
-  network: '知识网络',
-  'review-center': '审阅中心',
-  'learning-flow': '学习流程',
-  'shared-outcomes': '共享成果',
-  'my-materials': '我的资料',
-  client: '客户端',
   space: '概览',
   materials: '材料',
   review: '待确认',
