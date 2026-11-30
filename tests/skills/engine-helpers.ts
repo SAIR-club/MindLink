@@ -8,7 +8,7 @@ import {
   type SkillRegistry,
   type EngineContext,
   type ProjectSettings,
-} from '@mindlink/app/skills'
+} from '@mindlink/workbench/skills'
 import { expect } from 'vitest'
 
 /**

@@ -20,7 +20,7 @@ import {
 import { builtinRegistry, runView } from './engine/view.js'
 
 /**
- * The skill engine's REST routes (MindLink#9), under `/api/v1/scene/mindlink`: read a project's run, adjust it, and
+ * The skill engine's REST routes (MindLink#9), under `/api/v1/scene/workbench`: read a project's run, adjust it, and
  * read result statistics.
  */
 

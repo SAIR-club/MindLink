@@ -1,4 +1,4 @@
-import { checkSkills } from '@mindlink/app/skills'
+import { checkSkills } from '@mindlink/workbench/skills'
 import { describe, expect, it } from 'vitest'
 import { PRIMITIVE, VOCABULARY, WORKFLOW, baseBlocks, edit, inputsOf } from './helpers.js'
 

@@ -8,6 +8,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./skills": {
+      "types": "./dist/skills/index.d.ts",
+      "default": "./dist/skills/index.js"
+    },
+    "./project": {
+      "types": "./dist/project/index.d.ts",
+      "default": "./dist/project/index.js"
     }
   },
   "scripts": {
@@ -22,6 +30,8 @@
     "@episteme/distillation": "*",
     "@episteme/domain-learn": "workspace:*",
     "@episteme/service": "*",
+    "@mindlink/platform": "workspace:*",
+    "@mindlink/skills": "workspace:*",
     "jsonc-parser": "3.3.1",
     "minisearch": "7.2.0",
     "openai": "7.47.0",

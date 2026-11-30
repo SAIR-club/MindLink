@@ -4,7 +4,7 @@ import {
   type SkillIssue,
   type SkillSource,
   type CheckOptions,
-} from '@mindlink/app/skills'
+} from '@mindlink/workbench/skills'
 
 /**
  * A small, valid set of user blocks for the validation tests: a primitive `p`, an activity `a` built on it, a

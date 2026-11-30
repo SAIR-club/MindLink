@@ -9,7 +9,7 @@ import {
   setArchived,
   summaryOf,
   updateProject,
-} from '@mindlink/app/project'
+} from '@mindlink/workbench/project'
 import { fixedClock, memoryPorts, memoryRecords } from '@mindlink/platform/testing'
 import { describe, expect, it } from 'vitest'
 

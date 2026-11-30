@@ -18,9 +18,9 @@ import {
   type SkillRegistry,
   type EngineContext,
   type ProjectSettings,
-} from '@mindlink/app/skills'
-import { learningProjects } from '@mindlink/app/skills'
-import { createProject, updateProject } from '@mindlink/app/project'
+} from '@mindlink/workbench/skills'
+import { learningProjects } from '@mindlink/workbench/skills'
+import { createProject, updateProject } from '@mindlink/workbench/project'
 import { isRefusal, type Ports } from '@mindlink/platform'
 import { fixedClock, memoryPorts, memoryRecords, stubState } from '@mindlink/platform/testing'
 import { beforeAll, describe, expect, it } from 'vitest'

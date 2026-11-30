@@ -1,8 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { startMindLink } from '@mindlink/app'
-import type { Launched } from '@mindlink/platform'
+import { startService, type EpistemeService } from '@episteme/service'
+import { SimulatedModel, workbenchProfile } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { serviceCaller, type ToolResult } from '../mcp-wire.js'
 import { speedrunLibrary } from './engine-helpers.js'
@@ -19,16 +19,19 @@ import { speedrunLibrary } from './engine-helpers.js'
 type Json = Record<string, unknown>
 
 let directory: string
-let service: Launched
+let service: EpistemeService
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'mindlink-reads-'))
-  service = await startMindLink({
+  service = await startService({
     mode: 'local',
     graph: join(directory, 'graph.jsonl'),
     port: 0,
     sharing: true,
-    registry: () => speedrunLibrary,
+    profile: workbenchProfile({
+      model: new SimulatedModel(),
+      registry: () => speedrunLibrary,
+    }),
   })
 })
 
@@ -56,7 +59,7 @@ const textOf = (result: ToolResult): string =>
   result.content?.map((part) => part.text).join('\n') ?? ''
 
 const API = '/api/v1'
-const SCENE = '/api/v1/scene/mindlink'
+const SCENE = '/api/v1/scene/workbench'
 
 describe('the block reads through the launcher', () => {
   it('answers each tool over MCP from the learner’s own graph and public publications', async () => {

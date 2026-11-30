@@ -9,6 +9,6 @@
   "references": [
     { "path": "../../packages/domain-learn" },
     { "path": "../../packages/platform" },
-    { "path": "../../packages/skills" }
+    { "path": "../workbench" }
   ]
 }
