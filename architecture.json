@@ -15,11 +15,11 @@
     },
     {
       "name": "L3 assembly",
-      "modules": ["apps/workbench/src", "apps/mindlink/src/app.ts"]
+      "modules": ["apps/workbench/src"]
     },
     {
       "name": "L4 entry",
-      "modules": ["apps/mindlink/src/cli.ts", "apps/workbench/web"]
+      "modules": ["apps/workbench/web"]
     }
   ],
   "episteme": {

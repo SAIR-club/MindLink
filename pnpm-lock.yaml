@@ -54,18 +54,6 @@ importers:
         specifier: 2.12.4
         version: 2.12.4
 
-  apps/mindlink:
-    dependencies:
-      '@episteme/domain-learn':
-        specifier: workspace:*
-        version: link:../../packages/domain-learn
-      '@mindlink/platform':
-        specifier: workspace:*
-        version: link:../../packages/platform
-      '@mindlink/workbench':
-        specifier: workspace:*
-        version: link:../workbench
-
   apps/workbench:
     dependencies:
       '@earendil-works/pi-agent-core':
@@ -205,9 +193,6 @@ importers:
       '@episteme/storage-sqlite':
         specifier: link:../../Episteme/packages/storage-sqlite
         version: link:../../Episteme/packages/storage-sqlite
-      '@mindlink/app':
-        specifier: workspace:*
-        version: link:../apps/mindlink
       '@mindlink/platform':
         specifier: workspace:*
         version: link:../packages/platform
