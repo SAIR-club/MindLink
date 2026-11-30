@@ -40,13 +40,15 @@ mindlink/
 ├── apps/mindlink/         The composition root (app.ts) and `mindlink serve` (cli.ts)
 ├── packages/
 │   ├── platform/          The only package that imports Episteme: ports, scene, launch; testing/ fakes
+│   ├── skills/            The skill format's pure core: types, parser, registry, checks
 │   └── domain-learn/      The Learn vocabulary: node and edge types, state dimensions, guards, presentations
+├── skills/                The built-in skills, one folder and one SKILL.md per skill
 ├── architecture.json      The layer table
 └── tests/                 Integration tests, and the architecture test that checks the layer table
 ```
 
-Layers, from the bottom: L0 the platform, L1 base features (learning projects, accounts), L2 features
-(understanding, blocks, sharing), L3 the assembly (`app.ts`), L4 the entry (`cli.ts`). A module imports only lower
+Layers, from the bottom: L0 the platform, L1 base features (skills, learning projects, accounts), L2 features
+(understanding, the skills runner, sharing), L3 the assembly (`app.ts`), L4 the entry (`cli.ts`). A module imports only lower
 layers, only through their public entry; a feature's MCP tools and REST routes are wired only in `app.ts`. Every
 new module is added to `architecture.json` in the pull request that creates it, and `tests/architecture.test.ts`
 fails until it is.

@@ -20,7 +20,7 @@
     "format:check": "biome format .",
     "prepare": "simple-git-hooks",
     "mindlink": "pnpm --filter @mindlink/app serve",
-    "modules:check": "tsc -b && node apps/mindlink/dist/blocks/check-library.js",
+    "modules:check": "tsc -b && node apps/mindlink/dist/skills/check-library.js",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm build && pnpm test && pnpm modules:check",
     "workbench:build": "pnpm --filter @mindlink/workbench build && pnpm --filter @mindlink/workbench-web build",
     "workbench": "pnpm workbench:build && node apps/workbench/dist/serve.js"

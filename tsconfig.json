@@ -9,6 +9,9 @@
       "path": "packages/platform"
     },
     {
+      "path": "packages/skills"
+    },
+    {
       "path": "apps/mindlink"
     },
     {

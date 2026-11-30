@@ -13,7 +13,7 @@ import {
 
 /**
  * The project tools an agent calls (MindLink#10). An agent reads a project's settings and writes back only what the
- * `goal` and `diagnose` blocks ask about; creating, archiving and every other setting are the person's.
+ * `goal` and `diagnose` skills ask about; creating, archiving and every other setting are the person's.
  */
 
 function opened(project: Project): ToolAnswer {

@@ -2,10 +2,10 @@ import { fileURLToPath } from 'node:url'
 import { learnDomainPack, learnPresentations, learnStateDimensions } from '@episteme/domain-learn'
 import { learnDistillationPolicy } from '@episteme/domain-learn/distillation'
 import { launch, sceneOf, type LaunchOptions, type Launched } from '@mindlink/platform'
-import { builtinRegistry, type RegistryProvider } from './blocks/index.js'
-import { workflowTools } from './blocks/mcp.js'
-import { blockReadTools } from './blocks/reads/mcp.js'
-import { workflowRoutes } from './blocks/routes.js'
+import { builtinRegistry, type RegistryProvider } from './skills/index.js'
+import { workflowTools } from './skills/mcp.js'
+import { skillReadTools } from './skills/reads/mcp.js'
+import { workflowRoutes } from './skills/routes.js'
 import type { WorkflowCatalog } from './project/index.js'
 import { projectTools } from './project/mcp.js'
 import { projectRoutes } from './project/routes.js'
@@ -32,7 +32,7 @@ export const mindlinkScene = sceneOf({
 export const WEB = fileURLToPath(new URL('../web/dist', import.meta.url))
 
 export type StartOptions = Omit<LaunchOptions, 'scene' | 'tools' | 'routes'> & {
-  /** The block library to run and to offer workflows from; the built-in one unless a test passes its own. */
+  /** The skill library to run and to offer flows from; the built-in one unless a test passes its own. */
   readonly registry?: RegistryProvider
 }
 
@@ -42,17 +42,17 @@ export type StartOptions = Omit<LaunchOptions, 'scene' | 'tools' | 'routes'> & {
  */
 export function startMindLink(options: StartOptions): Promise<Launched> {
   const { registry = builtinRegistry, ...launchOptions } = options
-  // The project feature (L1) cannot see the block library (L2), so it is handed the workflows instead.
+  // The project feature (L1) cannot see the flow library (L2), so it is handed the flows instead.
   const workflows: WorkflowCatalog = async (ports) =>
     (await registry(ports))
       .list()
-      .filter((block) => block.level === 'workflow')
-      .map((block) => block.key)
+      .filter((skill) => skill.level === 'flow')
+      .map((skill) => skill.key)
   return launch({
     web: WEB,
     ...launchOptions,
     scene: mindlinkScene,
-    tools: [...projectTools(workflows), ...workflowTools({ registry }), ...blockReadTools],
+    tools: [...projectTools(workflows), ...workflowTools({ registry }), ...skillReadTools],
     routes: [...projectRoutes(workflows), ...workflowRoutes({ registry })],
   })
 }

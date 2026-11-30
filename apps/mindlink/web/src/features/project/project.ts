@@ -4,7 +4,7 @@ import type { Option } from '../../vocabulary.js'
 /**
  * Learning projects as the pages see them (MindLink spec, section 2.4): the records the project REST answers with,
  * what each setting is called in Chinese, and the calls the pages make. A project holds settings only; the goal,
- * deadline and baseline are asked by the `goal` and `diagnose` blocks in the learning conversation, so the pages
+ * deadline and baseline are asked by the `goal` and `diagnose` skills in the learning conversation, so the pages
  * show them and never edit them.
  */
 
@@ -69,7 +69,7 @@ export function workflowText(workflowId: string): string {
 export const COMING_SOON = '即将推出'
 
 export interface WorkflowOption extends Option {
-  /** Shown but not selectable: the block library does not have it. */
+  /** Shown but not selectable: the skill library does not have it. */
   readonly disabled: boolean
 }
 
@@ -79,7 +79,7 @@ export function isAvailable(workflowId: string, available: readonly string[]): b
 }
 
 /**
- * The workflows to choose from: the three built-in ones, those the block library lacks shown disabled as coming soon,
+ * The workflows to choose from: the three built-in ones, those the skill library lacks shown disabled as coming soon,
  * and the project's own when it uses another. A workflow the project already has that the library lacks (old data)
  * is shown, disabled, so the person can see it and switch away.
  */

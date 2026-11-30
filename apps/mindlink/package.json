@@ -13,9 +13,9 @@
       "types": "./dist/cli.d.ts",
       "default": "./dist/cli.js"
     },
-    "./blocks": {
-      "types": "./dist/blocks/index.d.ts",
-      "default": "./dist/blocks/index.js"
+    "./skills": {
+      "types": "./dist/skills/index.d.ts",
+      "default": "./dist/skills/index.js"
     },
     "./project": {
       "types": "./dist/project/index.d.ts",
@@ -36,9 +36,9 @@
   "dependencies": {
     "@episteme/domain-learn": "workspace:*",
     "@mindlink/platform": "workspace:*",
+    "@mindlink/skills": "workspace:*",
     "vue": "3.5.43",
-    "vue-router": "4.6.4",
-    "yaml": "2.9.0"
+    "vue-router": "4.6.4"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "6.0.9",

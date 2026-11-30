@@ -4,14 +4,14 @@ import { refuse, type Ports, type RecordKind } from '@mindlink/platform'
  * Learning projects: one person's learning space on a course, holding settings only (MindLink spec, section 2.4).
  *
  * A project never holds learning data. Progress, profiles and items due for review are read by other features from
- * the graph, by the project's scope; the goal, deadline and baseline the `goal` and `diagnose` blocks ask about are
+ * the graph, by the project's scope; the goal, deadline and baseline the `goal` and `diagnose` skills ask about are
  * settings, written back through `project_update`.
  */
 
 /** The feature's name, and so the prefix of every record it keeps. */
 export const FEATURE = 'project'
 
-/** How much a block guides: tells, gives a hint, or only asks. Shared by every block. */
+/** How much a skill guides: tells, gives a hint, or only asks. Shared by every teaching skill. */
 export type Guidance = 'tell' | 'hint' | 'ask'
 
 export const GUIDANCE: readonly Guidance[] = ['tell', 'hint', 'ask']
@@ -37,7 +37,7 @@ export interface Project {
   readonly course?: string
   /** A full workflow id, such as `builtin:speedrun`. */
   readonly workflowId: string
-  /** The default guidance of every block the workflow runs. */
+  /** The default guidance of every skill the flow runs. */
   readonly guidance: Guidance
   /** Whether the person lets the service confirm agents' proposals for this project (ADR 0016). */
   readonly delegation: boolean
@@ -87,14 +87,14 @@ export const PERSON_WRITABLE: readonly PatchField[] = [
 ]
 
 /**
- * The fields an agent may write back: what the `goal` and `diagnose` blocks ask about. Everything else, delegation
+ * The fields an agent may write back: what the `goal` and `diagnose` skills ask about. Everything else, delegation
  * above all, is the person's to change.
  */
 export const AGENT_WRITABLE: readonly PatchField[] = ['goal', 'deadline', 'baseline']
 
 /**
- * The full ids of the workflows that can run, read when a project is written. The project feature cannot see the
- * block library (it is a layer above), so the assembly passes this in.
+ * The full ids of the flows that can run, read when a project is written. The project feature cannot see the
+ * skill library (it is a layer above), so the assembly passes this in.
  */
 export type WorkflowCatalog = (ports: Ports) => readonly string[] | Promise<readonly string[]>
 
@@ -146,7 +146,7 @@ function workflowId(value: unknown): string {
   return value
 }
 
-/** Refuses a workflow the block library does not have: a project on it could never run. */
+/** Refuses a flow the skill library does not have: a project on it could never run. */
 export async function requireWorkflow(
   ports: Ports,
   catalog: WorkflowCatalog,
@@ -330,7 +330,7 @@ export interface ProjectSummary {
    * `distill`, which tag what is accepted `scope:<course>` (see `scopeTag`). Not the tag itself.
    */
   readonly scope?: string
-  /** The settings the `goal` and `diagnose` blocks have yet to ask about, in that order. */
+  /** The settings the `goal` and `diagnose` skills have yet to ask about, in that order. */
   readonly missing: readonly ('goal' | 'deadline' | 'baseline')[]
 }
 
