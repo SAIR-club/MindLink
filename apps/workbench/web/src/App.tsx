@@ -1277,6 +1277,8 @@ function Desk({
             <Conversation
               space={space}
               hasMaterial={materials.length > 0}
+              understanding={understanding}
+              agent={agent}
               thread={threadId}
               branchOf={branchOf(sessions, threadId)}
               branches={sessions.filter((session) => session.parent?.thread === threadId)}
@@ -1285,6 +1287,21 @@ function Desk({
               onRewind={(turn) => {
                 void rewindAt(turn)
               }}
+              onForkAt={(turn) => {
+                void forkAt(turn)
+              }}
+              references={[
+                ...materials.map((material) => ({
+                  id: `material:${material.id}`,
+                  label: material.title,
+                  note: '材料',
+                })),
+                ...understanding.nodes.map((node) => ({
+                  id: `node:${node.nodeId}`,
+                  label: node.label,
+                  note: '理解',
+                })),
+              ]}
               rewound={rewound}
               onRestore={() => {
                 void restoreTurns()
@@ -1408,17 +1425,37 @@ function Desk({
           />
         )}
         <nav className="switcher" aria-label="切换页面">
-          <button type="button" aria-current={pane === 'shelf'} onClick={() => setPane('shelf')}>
+          <button
+            type="button"
+            className="ui-button"
+            aria-current={pane === 'shelf'}
+            onClick={() => setPane('shelf')}
+          >
             空间
           </button>
-          <button type="button" aria-current={pane === 'talk'} onClick={() => setPane('talk')}>
+          <button
+            type="button"
+            className="ui-button"
+            aria-current={pane === 'talk'}
+            onClick={() => setPane('talk')}
+          >
             这一页
           </button>
-          <button type="button" aria-current={pane === 'side'} onClick={() => setPane('side')}>
+          <button
+            type="button"
+            className="ui-button"
+            aria-current={pane === 'side'}
+            onClick={() => setPane('side')}
+          >
             原文
           </button>
           {railAllowed && (
-            <button type="button" aria-current={pane === 'rail'} onClick={() => setPane('rail')}>
+            <button
+              type="button"
+              className="ui-button"
+              aria-current={pane === 'rail'}
+              onClick={() => setPane('rail')}
+            >
               理解层
             </button>
           )}
@@ -1611,7 +1648,7 @@ function Shelf(props: {
         </button>
       </div>
       {currentSpace !== undefined && !currentSpace.archived && (
-        <button type="button" className="new-thread" onClick={props.onNewThread}>
+        <button type="button" className="ui-button new-thread" onClick={props.onNewThread}>
           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
             <path
               d="M8 3v10M3 8h10"
@@ -1680,7 +1717,7 @@ function Shelf(props: {
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
-          <button type="submit" className="secondary">
+          <button type="submit" className="ui-button">
             新建
           </button>
         </form>
@@ -1946,14 +1983,18 @@ function branchOf(sessions: readonly Session[], thread: string | undefined): Bra
 function Conversation(props: {
   space: Space | undefined
   hasMaterial: boolean
+  understanding: Understanding
+  agent: AgentSetup
   thread: string | undefined
   branchOf: BranchOf | undefined
   branches: readonly Session[]
   onForkPoint: (parent: BranchOf['parent']) => void
   onOpenThread: (thread: string) => void
   onRewind: (turn: string) => void
+  onForkAt: (turn: string) => void
   rewound?: string | undefined
   onRestore: () => void
+  references: readonly PickerItem[]
   /** Undefined while the conversation's turns are being read, so another conversation's never show under its name. */
   turns: readonly Turn[] | undefined
   asking: boolean
@@ -1974,6 +2015,7 @@ function Conversation(props: {
   const loading = props.turns === undefined
   const turns = props.turns ?? []
   const [draft, setDraft] = useState('')
+  const [caret, setCaret] = useState(0)
   const composer = useRef<HTMLTextAreaElement>(null)
   const end = useRef<HTMLDivElement>(null)
 
@@ -2005,6 +2047,31 @@ function Conversation(props: {
   }
 
   const own = turns.filter((turn) => turn.inherited !== true)
+  const lastLearner = own.findLast((turn) => turn.speaker === 'learner')
+  const skillItems: readonly PickerItem[] = props.agent.skills.map((skill) => ({
+    id: skill.id,
+    label: skill.title,
+    ...(skill.enabled ? { note: '已启用' } : {}),
+  }))
+  const commandItems: readonly PickerItem[] = [
+    ...(lastLearner === undefined || asking || props.rewound !== undefined
+      ? []
+      : [
+          {
+            id: 'rewind',
+            label: '回到上一轮',
+            note: 'rewind',
+            run: () => props.onRewind(lastLearner.id),
+          },
+          {
+            id: 'fork',
+            label: '从上一轮分叉',
+            note: 'fork',
+            run: () => props.onForkAt(lastLearner.id),
+          },
+        ]),
+    { id: 'materials', label: '上传材料', note: 'material', run: props.onMaterials },
+  ]
   const shown = (turn: Turn) => {
     const here = props.branches.filter((branch) => branch.parent?.turn === turn.id)
     return (
@@ -2040,22 +2107,11 @@ function Conversation(props: {
           </button>
         ))}
         {!asking && props.rewound === undefined && (
-          <button
-            type="button"
-            className="turn-rewind"
-            aria-label="回到这一轮"
-            onClick={() => props.onRewind(turn.id)}
-          >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path
-                d="M13 8a5 5 0 1 1-1.5-3.6M13 2v3h-3"
-                stroke="currentColor"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
+          <p className="turn-actions">
+            <button type="button" className="link" onClick={() => props.onRewind(turn.id)}>
+              回到这一轮
+            </button>
+          </p>
         )}
       </>
     )
@@ -2085,7 +2141,7 @@ function Conversation(props: {
           </button>
         )}
         {props.rewound !== undefined && (
-          <button type="button" className="turn-restore" onClick={props.onRestore}>
+          <button type="button" className="ui-button turn-restore" onClick={props.onRestore}>
             恢复后续对话
           </button>
         )}
@@ -2132,27 +2188,61 @@ function Conversation(props: {
         )}
         <div ref={end} />
       </div>
-      <form className="composer" onSubmit={submit}>
-        <textarea
-          ref={composer}
-          className="ui-textarea"
-          aria-label="你的问题"
-          placeholder={space.archived ? '这个空间已归档' : '问一个关于材料的问题'}
-          rows={2}
+      <div className="composer-wrap">
+        <ComposerMenu
           value={draft}
-          disabled={space.archived}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              submit()
+          caret={caret}
+          skills={skillItems}
+          references={props.references}
+          commands={commandItems}
+          onPick={(text, item) => {
+            if (item.run !== undefined) {
+              setDraft('')
+              setCaret(0)
+              item.run()
+              return
             }
+            setDraft(text)
+            setCaret(text.length)
+            composer.current?.focus()
           }}
         />
-        <button type="submit" disabled={asking || draft.trim() === '' || space.archived}>
-          提问
-        </button>
-      </form>
+        <form className="composer" onSubmit={submit}>
+          <textarea
+            ref={composer}
+            className="ui-textarea"
+            aria-label="你的问题"
+            placeholder={space.archived ? '这个空间已归档' : '问一个问题。# 技能，@ 引用，/ 命令'}
+            rows={2}
+            value={draft}
+            disabled={space.archived}
+            onChange={(event) => {
+              setDraft(event.target.value)
+              setCaret(event.target.selectionStart)
+            }}
+            onClick={(event) => setCaret(event.currentTarget.selectionStart)}
+            onKeyUp={(event) => setCaret(event.currentTarget.selectionStart)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setDraft((held) => held.replace(/[#@/][^\s#@/]*$/u, ''))
+                return
+              }
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                submit()
+              }
+            }}
+          />
+          <button
+            type="submit"
+            className="ui-button"
+            data-variant="primary"
+            disabled={asking || draft.trim() === '' || space.archived}
+          >
+            提问
+          </button>
+        </form>
+      </div>
     </>
   )
 }

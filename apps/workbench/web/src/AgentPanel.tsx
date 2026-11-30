@@ -37,7 +37,7 @@ export function AgentPanel(props: {
       <h3>技能</h3>
       <ul className="agent-list">
         {props.info.skills.map((skill) => (
-          <li key={skill.id}>
+          <li key={skill.id} className="ui-list-row">
             <label className="row agent-row">
               <input
                 type="checkbox"
@@ -64,7 +64,7 @@ export function AgentPanel(props: {
       <h3>MCP</h3>
       <ul className="agent-list">
         {props.info.servers.map((server) => (
-          <li key={server.id}>
+          <li key={server.id} className="ui-list-row">
             <label className="row agent-row">
               <input
                 type="checkbox"
@@ -87,7 +87,7 @@ export function AgentPanel(props: {
             </label>
             <button
               type="button"
-              className="icon ui-icon-button"
+              className="ui-icon-button"
               aria-label={`移除 ${server.id}`}
               disabled={busy}
               onClick={() =>
@@ -103,6 +103,7 @@ export function AgentPanel(props: {
       </ul>
       <div className="agent-add">
         <input
+          className="ui-input"
           type="url"
           value={address}
           placeholder="http://127.0.0.1:3000/mcp"
@@ -112,7 +113,13 @@ export function AgentPanel(props: {
             if (event.key === 'Enter') addServer()
           }}
         />
-        <button type="button" disabled={busy || address.trim() === ''} onClick={addServer}>
+        <button
+          type="button"
+          className="ui-button"
+          data-variant="primary"
+          disabled={busy || address.trim() === ''}
+          onClick={addServer}
+        >
           添加
         </button>
       </div>

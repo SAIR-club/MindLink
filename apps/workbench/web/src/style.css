@@ -255,25 +255,10 @@ body[data-resizing="true"] {
   margin-top: 18px;
 }
 
-/* The one button at the top of the sidebar, as in a desktop client: a new conversation in the open space. */
+/* The one button at the top of the sidebar: layout only, shape from @mindlink/ui. */
 .new-thread {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   width: 100%;
-  min-height: 34px;
-  margin: 0 0 14px;
-  padding: 6px 10px;
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius-control);
-  background: var(--paper);
-  color: var(--ink);
-  cursor: pointer;
-  font-weight: 500;
-}
-
-.new-thread:hover {
-  border-color: var(--ink-soft);
+  margin: 0 0 var(--ml-space-3);
 }
 
 .icon-tool {
@@ -539,75 +524,7 @@ input[type="checkbox"] {
   accent-color: var(--ink);
 }
 
-/* Buttons: ink for the one thing to do, outlined for the rest, and plain links for the quiet ways. */
-button:not(
-  .row,
-  .link,
-  .cite,
-  .node-row,
-  .material-title,
-  .tool,
-  .icon,
-  .tree-toggle,
-  .plain,
-  .rail-line,
-  .line-points button,
-  .line-branch button,
-  .line-merge button,
-  .rail-line-list button,
-  .branch-back,
-  .conversation-branch-hint,
-  [role="tab"]
-),
-.upload {
-  flex: none;
-  min-height: 30px;
-  padding: 4px 12px;
-  border: 1px solid var(--button);
-  border-radius: var(--radius-control);
-  background: var(--button);
-  color: var(--button-ink);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  transition:
-    background-color 0.12s,
-    border-color 0.12s;
-}
-
-button:not(
-  .row,
-  .link,
-  .cite,
-  .node-row,
-  .material-title,
-  .tool,
-  .icon,
-  .tree-toggle,
-  .plain,
-  .rail-line,
-  .line-points button,
-  .line-branch button,
-  .line-merge button,
-  .rail-line-list button,
-  .branch-back,
-  .conversation-branch-hint,
-  [role="tab"]
-):hover:not(:disabled),
-.upload:hover {
-  background: color-mix(in srgb, var(--button) 84%, var(--paper));
-}
-
-button.secondary,
-.switcher button {
-  border-color: var(--rule-strong);
-  background: var(--paper);
-  color: var(--ink);
-}
-
-button.secondary:hover:not(:disabled) {
-  background: var(--paper-raised);
-}
+/* Controls come from @mindlink/ui. This file keeps only page layout. */
 
 /* A tool in a pane's title bar: no frame until it is pointed at or pressed. */
 .tool {
@@ -3015,38 +2932,55 @@ li[data-status="skipped"] > span:first-child {
   border-left: 1px solid var(--accent);
 }
 
-.turn-rewind {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin-left: 6px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--ink-soft);
-  cursor: pointer;
-  opacity: 0.35;
-  vertical-align: middle;
-}
-
-:is(.learner-turn, .answer-block):is(:hover, :focus-within) ~ .turn-rewind,
-.turn-rewind:hover,
-.turn-rewind:focus-visible {
-  opacity: 1;
-}
-
 .turn-restore {
   margin: 0 0 10px;
-  padding: 3px 8px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-control);
+}
+
+.composer-wrap {
+  position: relative;
+}
+
+.composer-menu {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + var(--ml-space-2));
+  left: 0;
+  width: min(420px, 100%);
+  max-height: 280px;
+  overflow: auto;
+}
+
+.composer-menu-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ml-space-2);
+  padding: var(--ml-space-2) var(--ml-space-3);
+  color: var(--ml-text-soft);
+  font-size: 11px;
+}
+
+.composer-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ml-space-2);
+  width: 100%;
+  padding: var(--ml-space-2) var(--ml-space-3);
+  border: 0;
   background: none;
-  color: var(--ink-soft);
+  color: var(--ml-text);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
+  text-align: left;
+}
+
+.composer-menu-row[data-active="true"] {
+  background: var(--ml-accent-soft);
+}
+
+.composer-menu-row small {
+  color: var(--ml-text-soft);
 }
 
 .agent-panel h3 {

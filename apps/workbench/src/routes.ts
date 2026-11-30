@@ -290,7 +290,10 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     onTool?: (label: string) => void,
   ) {
     const space = openSpaceOf(view, text(body, 'space'))
-    const question = text(body, 'question', MAX_QUESTION).trim()
+    const asked = text(body, 'question', MAX_QUESTION).trim()
+    // A `#name` in the composer picks a skill for this answer. The model reads the question without the mark.
+    const namedSkills = [...asked.matchAll(/#([^\s#@/]+)/gu)].map((match) => match[1] ?? '')
+    const question = asked.replace(/#[^\s#@/]+/gu, '').trim() || asked
     const scope = scopeOf(space.id)
     let threadId =
       typeof body['thread'] === 'string'
@@ -345,7 +348,19 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         enabledSkills(writes.log(SKILL_LOG)),
       ])
       const { tools } = await agentTools(servers)
-      const section = skillsSection(library, skills)
+      const chosen =
+        namedSkills.length === 0
+          ? skills
+          : namedSkills
+              .map(
+                (name) =>
+                  library.blocks.find((block) => block.id === name || block.title === name)?.id,
+              )
+              .filter((id): id is string => id !== undefined)
+      const section = skillsSection(
+        library,
+        chosen.length === 0 && namedSkills.length > 0 ? skills : chosen,
+      )
       answer = await answerFrom({
         question,
         hits,
