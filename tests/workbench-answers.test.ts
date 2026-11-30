@@ -197,7 +197,7 @@ describe('checking what a model claims', () => {
       simulated,
     )
     expect(answer.segments.map(({ text, basis }) => [text, basis])).toEqual([
-      ['结论：位置编码把顺序告诉模型。', 'material'],
+      ['**结论：**位置编码把顺序告诉模型。', 'material'],
       ['漏掉的地方：注意力本身不看顺序。', 'material'],
       ['还想到什么？', 'question'],
     ])
