@@ -10,6 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type TouchEvent as ReactTouchEvent,
+  type WheelEvent as ReactWheelEvent,
 } from 'react'
 import { useLocation, useSearch } from 'wouter'
 import { useHistoryState } from 'wouter/use-browser-location'
@@ -2187,6 +2188,8 @@ function Conversation(props: {
   const composer = useRef<HTMLTextAreaElement>(null)
   const end = useRef<HTMLDivElement>(null)
   const swipe = useRef<{ readonly x: number; readonly y: number } | undefined>(undefined)
+  const wheel = useRef(0)
+  const wheelAt = useRef(0)
   const activeChip = props.chips.findIndex((chip) => chip.active)
 
   // A horizontal swipe on the conversation is the same move as the branch strip: left goes to the next line,
@@ -2204,6 +2207,22 @@ function Conversation(props: {
     const dy = touch.clientY - start.y
     if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4) return
     const chip = props.chips[activeChip + (dx < 0 ? 1 : -1)]
+    if (chip !== undefined) props.onOpenThread(chip.id)
+  }
+  // A trackpad's horizontal swipe is the same gesture; a vertical scroll is left alone.
+  const swipeWheel = (event: ReactWheelEvent): void => {
+    if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) {
+      wheel.current = 0
+      wheelAt.current = 0
+      return
+    }
+    const now = Date.now()
+    if (now - wheelAt.current > 220) wheel.current = 0
+    wheelAt.current = now
+    wheel.current += event.deltaX
+    if (Math.abs(wheel.current) < 60) return
+    const chip = props.chips[activeChip + (wheel.current > 0 ? 1 : -1)]
+    wheel.current = 0
     if (chip !== undefined) props.onOpenThread(chip.id)
   }
 
@@ -2321,7 +2340,12 @@ function Conversation(props: {
 
   return (
     <>
-      <div className="page conversation-page" onTouchStart={swipeStart} onTouchEnd={swipeEnd}>
+      <div
+        className="page conversation-page"
+        onTouchStart={swipeStart}
+        onTouchEnd={swipeEnd}
+        onWheel={swipeWheel}
+      >
         <h2 className="space-title">{space.name}</h2>
         {props.branchOf !== undefined && (
           <button
