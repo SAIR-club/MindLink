@@ -3,8 +3,8 @@
 > The learning application built on Episteme: guided questions, customizable learning workflows, and understanding shared within a course.
 
 MindLink runs as one Episteme service composed with the Learn scene and MindLink's own tools and routes. It never
-opens a graph itself: the service owns the graph (Episteme ADR 0010), agents reach it over MCP, and the web front end
-over REST. What MindLink is to become, and the issues that build it, are in the
+opens a graph itself: the service owns the graph (Episteme ADR 0010), agents reach it over MCP, and the workbench
+front end over REST. What MindLink is to become, and the issues that build it, are in the
 [MindLink product spec](https://github.com/SAIR-club/Episteme/blob/main/docs/planning/mindlink-spec.md).
 
 ## Setup & Quick Start
@@ -17,11 +17,13 @@ node scripts/setup-episteme.mjs   # Episteme at the pinned commit, in ../Epistem
 pnpm install
 pnpm build
 pnpm check                        # typecheck + lint + format + tests
-pnpm mindlink                     # mindlink serve: one person, on loopback, no sign-in
+pnpm mindlink                     # mindlink serve: MCP and REST, one person, on loopback
+pnpm workbench                    # the web front end, http://127.0.0.1:4322
 ```
 
-`mindlink serve` prints where agents connect (`/mcp`) and where the REST API is. In local mode it also prints your
-token, which decides in your name: keep it to yourself. For a course, run one shared service:
+`mindlink serve` prints where agents connect (`/mcp`) and where the REST API is. The workbench is the web front end
+and runs as its own service. In local mode `mindlink serve` also prints your token, which decides in your name: keep
+it to yourself. For a course, run one shared service:
 
 ```bash
 node apps/mindlink/dist/cli.js serve --shared --users users.json --public-origin https://mindlink.example.edu
@@ -38,6 +40,7 @@ change lands in Episteme first; MindLink then bumps the ref and uses it.
 ```text
 mindlink/
 ├── apps/mindlink/         The composition root (app.ts) and `mindlink serve` (cli.ts)
+├── apps/workbench/        The web front end and its own service
 ├── packages/
 │   ├── platform/          The only package that imports Episteme: ports, scene, launch; testing/ fakes
 │   ├── skills/            The skill format's pure core: types, parser, registry, checks

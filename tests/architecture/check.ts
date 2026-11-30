@@ -17,7 +17,7 @@ import { posix } from 'node:path'
  *    skill engine names no built-in skill; the front end never writes HTML (`v-html`, `innerHTML` and its
  *    relatives), in `.vue` and `.ts` alike.
  *
- * `<web>` is `architecture.json`'s `web`: the front end's source, `apps/mindlink/web/src`.
+ * `<web>` is `architecture.json`'s `web`: the front end's source, `apps/workbench/web/src`.
  */
 
 export interface ArchitectureConfig {
@@ -43,8 +43,8 @@ export interface Violation {
 }
 
 const SOURCE = /\.(ts|js|mjs)$/
-const WEB_SOURCE = /\.(ts|js|mjs|vue)$/
-const HTML_WRITERS = /\bv-html\b|\b(innerHTML|outerHTML|insertAdjacentHTML)\b/i
+const WEB_SOURCE = /\.(ts|tsx|js|mjs)$/
+const HTML_WRITERS = /\b(innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML)\b/i
 
 /** Removes comments (and a template's `<!-- -->`), so a path in prose is not mistaken for an import. */
 function stripComments(text: string): string {
