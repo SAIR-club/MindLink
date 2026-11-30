@@ -15,6 +15,7 @@ import { useHistoryState } from 'wouter/use-browser-location'
 import {
   api,
   ApiError,
+  type AgentSetup,
   type BlockInfo,
   type Citation,
   type Evidence,
@@ -253,6 +254,7 @@ function Desk({
   const [materials, setMaterials] = useState<readonly MaterialSummary[]>([])
   const [sessions, setSessions] = useState<readonly Session[]>([])
   const [turns, setTurns] = useState<readonly Turn[]>([])
+  const [rewound, setRewound] = useState<string>()
   /** The conversation `turns` were read for: until it is the one on show, its turns are still on their way. */
   const [turnsOf, setTurnsOf] = useState<string>()
   /** A conversation whose turns are already in hand because asking just started it. */
@@ -272,6 +274,7 @@ function Desk({
         readonly space: string
         readonly thread: string | undefined
         readonly text: string
+        readonly tool?: string
       }
     | undefined
   >()
@@ -281,6 +284,7 @@ function Desk({
     workflows: readonly WorkflowInfo[]
     blocks: readonly BlockInfo[]
   }>({ workflows: [], blocks: [] })
+  const [agent, setAgent] = useState<AgentSetup>({ servers: [], skills: [], tools: [] })
   const [plans, setPlans] = useState<readonly Plan[]>([])
   const [planNotice, setPlanNotice] = useState<string>()
   const [learned, setLearned] = useState(0)
@@ -371,6 +375,7 @@ function Desk({
     guard(async () => {
       setModel(await api.model())
       setLibrary(await api.workflows())
+      setAgent(await api.agent())
       setSpaces((await api.spaces()).spaces)
       setUnfiled((await api.unfiled()).pending.length)
       setListed(true)
@@ -493,6 +498,7 @@ function Desk({
       const found = await api.session(threadId)
       if (current) {
         setTurns(found.turns)
+        setRewound(found.rewound)
         setTurnsOf(threadId)
       }
     })
@@ -600,10 +606,29 @@ function Desk({
     }
     guard(async () => {
       try {
-        const asked = await api.ask(spaceId, question, threadId, retry, (text) =>
-          setPendingAnswer({ space: spaceId, thread: threadId, text }),
+        const asked = await api.ask(
+          spaceId,
+          question,
+          threadId,
+          retry,
+          (text) =>
+            setPendingAnswer((held) => ({
+              space: spaceId,
+              thread: threadId,
+              text,
+              ...(held?.tool === undefined ? {} : { tool: held.tool }),
+            })),
+          (tool) =>
+            setPendingAnswer((held) => ({
+              space: spaceId,
+              thread: threadId,
+              text: held?.text ?? '',
+              tool,
+            })),
         )
-        setTurns((await api.session(asked.thread)).turns)
+        const shown = await api.session(asked.thread)
+        setTurns(shown.turns)
+        setRewound(shown.rewound)
         setTurnsOf(asked.thread)
         setPendingAnswer(undefined)
         setSessions((await api.sessions(spaceId)).sessions)
@@ -702,6 +727,24 @@ function Desk({
       (id) => moveTo({ kind: 'thread', space: spaceId, thread: id }),
       setSessions,
     )
+  }
+
+  /** In-place rewind: the chosen turn stays, everything after it stops being shown or read. */
+  const rewindAt = async (turn: string): Promise<void> => {
+    if (spaceId === undefined || threadId === undefined || asking) return
+    await api.rewind(spaceId, threadId, turn)
+    const shown = await api.session(threadId)
+    setTurns(shown.turns)
+    setRewound(shown.rewound)
+    setSessions((await api.sessions(spaceId)).sessions)
+  }
+
+  const restoreTurns = async (): Promise<void> => {
+    if (spaceId === undefined || threadId === undefined) return
+    await api.clearRewind(spaceId, threadId)
+    const shown = await api.session(threadId)
+    setTurns(shown.turns)
+    setRewound(undefined)
   }
   const canFork =
     spaceId !== undefined &&
@@ -1239,6 +1282,13 @@ function Desk({
               branches={sessions.filter((session) => session.parent?.thread === threadId)}
               onOpenThread={(id) => moveTo({ kind: 'thread', space: spaceId ?? '', thread: id })}
               onForkPoint={(parent) => jumpTo(parent.thread, parent.turn)}
+              onRewind={(turn) => {
+                void rewindAt(turn)
+              }}
+              rewound={rewound}
+              onRestore={() => {
+                void restoreTurns()
+              }}
               turns={turnsOf === threadId ? turns : undefined}
               asking={asking}
               pendingText={
@@ -1249,6 +1299,13 @@ function Desk({
                   : undefined
               }
               failed={failed}
+              pendingTool={
+                pendingAnswer !== undefined &&
+                pendingAnswer.space === spaceId &&
+                pendingAnswer.thread === threadId
+                  ? pendingAnswer.tool
+                  : undefined
+              }
               onAsk={ask}
               onCite={cite}
               onCandidates={(reply) => makeCandidates(threadId, reply)}
@@ -1339,6 +1396,15 @@ function Desk({
             onOpenThread={(id) => moveTo({ kind: 'thread', space: spaceId, thread: id })}
             onTidy={tidyThread}
             outline={shownOutline}
+            agent={agent}
+            onSaveMcp={async (servers) => {
+              const saved = await api.saveMcp(servers)
+              setAgent((held) => ({ ...held, ...saved }))
+            }}
+            onSaveSkills={async (ids) => {
+              const saved = await api.saveSkills(ids)
+              setAgent((held) => ({ ...held, skills: saved.skills }))
+            }}
           />
         )}
         <nav className="switcher" aria-label="切换页面">
@@ -1885,10 +1951,14 @@ function Conversation(props: {
   branches: readonly Session[]
   onForkPoint: (parent: BranchOf['parent']) => void
   onOpenThread: (thread: string) => void
+  onRewind: (turn: string) => void
+  rewound?: string | undefined
+  onRestore: () => void
   /** Undefined while the conversation's turns are being read, so another conversation's never show under its name. */
   turns: readonly Turn[] | undefined
   asking: boolean
   pendingText: string | undefined
+  pendingTool?: string | undefined
   failed: { question: string; failure: Failure } | undefined
   onAsk: (question: string, retry: boolean) => void
   onCite: (citation: Citation, evidence?: Evidence) => void
@@ -1969,6 +2039,24 @@ function Conversation(props: {
             {branch.title}
           </button>
         ))}
+        {!asking && props.rewound === undefined && (
+          <button
+            type="button"
+            className="turn-rewind"
+            aria-label="回到这一轮"
+            onClick={() => props.onRewind(turn.id)}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M13 8a5 5 0 1 1-1.5-3.6M13 2v3h-3"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        )}
       </>
     )
   }
@@ -1996,6 +2084,11 @@ function Conversation(props: {
             {props.branchOf.title}
           </button>
         )}
+        {props.rewound !== undefined && (
+          <button type="button" className="turn-restore" onClick={props.onRestore}>
+            恢复后续对话
+          </button>
+        )}
         {loading && (
           <p className="working" role="status">
             正在打开…
@@ -2019,7 +2112,7 @@ function Conversation(props: {
         {own.map(shown)}
         {pendingText === '' && (
           <p className="working" role="status">
-            正在回答…
+            {props.pendingTool === undefined ? '正在回答…' : `正在调用 ${props.pendingTool}`}
           </p>
         )}
         {pendingText !== undefined && pendingText !== '' && (

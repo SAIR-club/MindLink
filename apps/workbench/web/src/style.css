@@ -3015,6 +3015,105 @@ li[data-status="skipped"] > span:first-child {
   border-left: 1px solid var(--accent);
 }
 
+.turn-rewind {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+  opacity: 0.35;
+  vertical-align: middle;
+}
+
+:is(.learner-turn, .answer-block):is(:hover, :focus-within) ~ .turn-rewind,
+.turn-rewind:hover,
+.turn-rewind:focus-visible {
+  opacity: 1;
+}
+
+.turn-restore {
+  margin: 0 0 10px;
+  padding: 3px 8px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.agent-panel h3 {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.agent-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 12px;
+}
+
+.agent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.agent-row span {
+  display: grid;
+  min-width: 0;
+}
+
+.agent-row small {
+  color: var(--ink-faint);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.agent-add {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.agent-add input {
+  min-width: 0;
+  flex: 1;
+}
+
+.agent-tools,
+.agent-error {
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.agent-error {
+  color: var(--danger, #b42318);
+}
+
 /* What can be done with a turn waits quietly until the turn is pointed at or reached by keyboard. */
 .turn-actions {
   display: flex;

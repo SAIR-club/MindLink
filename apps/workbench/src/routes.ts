@@ -2,6 +2,21 @@ import { randomUUID } from 'node:crypto'
 import type { SceneView, SceneWrites, Thread, Turn } from '@episteme/application'
 import type { SceneRoute, SceneRouteContext } from '@episteme/service'
 import { answerFrom, answerText, relevant, type Answer } from './answer.js'
+import {
+  agentTools,
+  clearRewind,
+  enabledSkills,
+  MCP_LOG,
+  mcpServers,
+  REWIND_LOG,
+  rewindPoint,
+  saveMcpServers,
+  saveRewind,
+  saveSkills,
+  SKILL_LOG,
+  skillsOf,
+  skillsSection,
+} from './agent-runtime.js'
 import { BUILT_IN_LIBRARY, libraryProblems, type Library } from './blocks.js'
 import { conversationRoutes, shownThread } from './conversations.js'
 import {
@@ -235,7 +250,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
   const { model } = options
   const now = options.now ?? Date.now
   const organizer = organizerRoutes({ model, now })
-  const progress = new Map<string, { text: string }>()
+  const progress = new Map<string, { text: string; tool?: string }>()
   const library = options.library ?? BUILT_IN_LIBRARY
   const problems = libraryProblems(library)
   if (problems.length > 0) throw new Error(`Invalid learning library: ${problems.join('; ')}`)
@@ -243,6 +258,18 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
   const materialsOf = (writes: SceneWrites): Promise<MaterialStore> => {
     opened ??= MaterialStore.open(writes.log('materials'))
     return opened
+  }
+
+  /** Turns hidden by a rewind stay in the record, but no page or answer reads them again. */
+  const visibleTurns = async (
+    writes: SceneWrites,
+    thread: string,
+    turns: readonly Turn[],
+  ): Promise<readonly Turn[]> => {
+    const point = await rewindPoint(writes.log(REWIND_LOG), thread)
+    if (point === undefined || point.hidden.length === 0) return turns
+    const hidden = new Set(point.hidden)
+    return turns.filter((turn) => !hidden.has(turn.id))
   }
 
   const route = (
@@ -257,7 +284,11 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     ...(maxBodyBytes === undefined ? {} : { maxBodyBytes }),
   })
 
-  async function ask({ view, writes, body }: SceneRouteContext, onText?: (soFar: string) => void) {
+  async function ask(
+    { view, writes, body }: SceneRouteContext,
+    onText?: (soFar: string) => void,
+    onTool?: (label: string) => void,
+  ) {
     const space = openSpaceOf(view, text(body, 'space'))
     const question = text(body, 'question', MAX_QUESTION).trim()
     const scope = scopeOf(space.id)
@@ -269,8 +300,9 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     if (thread === undefined || thread.thread.scope !== scope) {
       refuse('unknown_thread', '这个空间里没有这段对话。')
     }
+    const shown = await visibleTurns(writes, threadId, thread.turns)
     // Retrying after a failed call answers the same turn, instead of asking the question twice.
-    const last = thread.turns.at(-1)
+    const last = shown.at(-1)
     const retrying = body['retry'] === true && last?.speaker === 'learner' && last.text === question
     // A topic change starts its own line before the question is written, keeping the old line clean.
     if (!retrying && typeof body['thread'] === 'string') {
@@ -282,7 +314,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         if (opened !== undefined) thread = opened
       }
     }
-    const earlier = retrying ? thread.turns.slice(0, -1) : thread.turns
+    const earlier = retrying ? shown.slice(0, -1) : shown
     const turn = retrying
       ? last
       : await writes.appendTurn(threadId, {
@@ -308,6 +340,12 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     const recalled = await recalledFor(view, space.id, question)
     let answer: Answer
     try {
+      const [servers, skills] = await Promise.all([
+        mcpServers(writes.log(MCP_LOG)),
+        enabledSkills(writes.log(SKILL_LOG)),
+      ])
+      const { tools } = await agentTools(servers)
+      const section = skillsSection(library, skills)
       answer = await answerFrom({
         question,
         hits,
@@ -315,6 +353,9 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         model,
         recalled,
         ...(onText === undefined ? {} : { onText }),
+        ...(tools.length === 0 ? {} : { tools }),
+        ...(section === undefined ? {} : { sections: { skills: section } }),
+        ...(onTool === undefined ? {} : { onToolCall: onTool }),
       })
       // Pointed to after the answer is made, so the model never reads another space.
       const elsewhere = elsewhereFor(view, space.id, question)
@@ -585,14 +626,16 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
           .filter((thread) => !thread.archived),
       }
     }),
-    route('GET', '/session', ({ view, query }) => {
+    route('GET', '/session', async ({ view, query, writes }) => {
       const thread = view.threadView(required(query, 'thread'))
       if (thread === undefined) refuse('unknown_thread', '这段对话不存在。')
       const id = thread.thread.id
+      const rewound = await rewindPoint(writes.log(REWIND_LOG), id)
       return {
         thread: shownThread(view, thread.thread),
+        ...(rewound === undefined ? {} : { rewound: rewound.turn }),
         // `inherited`: the turn was said on a line this branch left, before it left.
-        turns: thread.turns.map((turn) => {
+        turns: (await visibleTurns(writes, id, thread.turns)).map((turn) => {
           const answer = view.records.get(`${ANSWER_PREFIX}${turn.id}`)
           const shown = { ...turn, inherited: turn.thread !== id }
           return answer === undefined ? shown : { ...shown, answer: answer.value as Answer }
@@ -619,18 +662,66 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       return { session: { ...shownThread(view, fork), ownTurns: 0 } }
     }),
 
-    // One model pass organises the line: outline, topic branches, and conclusions merged back to the parent.
-    route('POST', '/organize', ({ view, writes, body }) =>
-      organizer.organize({ view, writes, body }),
-    ),
-    // A true summary of the conversation: topics and their points, each anchored to the turn it came from.
-    route('POST', '/outline', async ({ view, body }) => {
+    // What the answering agent may use, and the person's choices for it.
+    route('GET', '/agent', async ({ writes }) => {
+      const [servers, skills] = await Promise.all([
+        mcpServers(writes.log(MCP_LOG)),
+        enabledSkills(writes.log(SKILL_LOG)),
+      ])
+      const { listed } = await agentTools(servers)
+      return { servers, skills: skillsOf(library, skills), tools: listed }
+    }),
+    route('POST', '/agent/mcp', async ({ writes, body }) => {
+      if (!Array.isArray(body['servers'])) refuse('invalid_request', '请给出 MCP 服务列表。')
+      if (body['servers'].length > 20) refuse('invalid_request', '最多接 20 个 MCP 服务。')
+      const servers = await saveMcpServers(writes.log(MCP_LOG), body['servers'])
+      const { listed } = await agentTools(servers)
+      return { servers, tools: listed }
+    }),
+    route('POST', '/agent/skills', async ({ writes, body }) => {
+      if (!Array.isArray(body['ids'])) refuse('invalid_request', '请给出技能列表。')
+      const kept = await saveSkills(writes.log(SKILL_LOG), body['ids'])
+      return { skills: skillsOf(library, kept) }
+    }),
+    // In-place rewind: the chosen turn stays, later turns remain on record but no page or answer reads them.
+    route('POST', '/rewind', async ({ view, writes, body }) => {
       const space = openSpaceOf(view, text(body, 'space'))
       const thread = view.threadView(text(body, 'thread', 200))
       if (thread === undefined || thread.thread.scope !== scopeOf(space.id)) {
         refuse('unknown_thread', '这个空间里没有这段对话。')
       }
-      const turns = ownTurns(thread.turns, thread.thread.id).slice(-60)
+      const turn = text(body, 'turn', 200)
+      const index = thread.turns.findIndex((each) => each.id === turn)
+      if (index < 0) refuse('unknown_turn', '这段对话里没有这句话。')
+      const hidden = thread.turns.slice(index + 1).map((each) => each.id)
+      await saveRewind(writes.log(REWIND_LOG), thread.thread.id, turn, hidden)
+      return { thread: thread.thread.id, turn, hidden: hidden.length }
+    }),
+    route('POST', '/rewind/clear', async ({ view, writes, body }) => {
+      const space = openSpaceOf(view, text(body, 'space'))
+      const thread = view.threadView(text(body, 'thread', 200))
+      if (thread === undefined || thread.thread.scope !== scopeOf(space.id)) {
+        refuse('unknown_thread', '这个空间里没有这段对话。')
+      }
+      await clearRewind(writes.log(REWIND_LOG), thread.thread.id)
+      return { thread: thread.thread.id }
+    }),
+
+    // One model pass organises the line: outline, topic branches, and conclusions merged back to the parent.
+    route('POST', '/organize', ({ view, writes, body }) =>
+      organizer.organize({ view, writes, body }),
+    ),
+    // A true summary of the conversation: topics and their points, each anchored to the turn it came from.
+    route('POST', '/outline', async ({ view, writes, body }) => {
+      const space = openSpaceOf(view, text(body, 'space'))
+      const thread = view.threadView(text(body, 'thread', 200))
+      if (thread === undefined || thread.thread.scope !== scopeOf(space.id)) {
+        refuse('unknown_thread', '这个空间里没有这段对话。')
+      }
+      const turns = ownTurns(
+        await visibleTurns(writes, thread.thread.id, thread.turns),
+        thread.thread.id,
+      ).slice(-60)
       const state = organizer.organizerState(view, thread.thread.id)
       const stored = organizer.latestSummary(view, thread.thread.id)
       const latestTurn = turns.at(-1)?.id
@@ -666,7 +757,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       if (typeof id !== 'string' || !PROGRESS_ID.test(id)) return ask(context)
       const key = `${context.writes.actor}:${id}`
       if (progress.has(key)) return ask(context)
-      const entry = { text: '' }
+      const entry: { text: string; tool?: string } = { text: '' }
       progress.set(key, entry)
       const drop = (): void => {
         if (progress.get(key) === entry) progress.delete(key)
@@ -674,9 +765,15 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       const expiry = setTimeout(drop, PROGRESS_TTL_MS)
       expiry.unref()
       try {
-        return await ask(context, (text) => {
-          entry.text = text
-        })
+        return await ask(
+          context,
+          (text) => {
+            entry.text = text
+          },
+          (tool) => {
+            entry.tool = tool
+          },
+        )
       } finally {
         clearTimeout(expiry)
         drop()
@@ -684,7 +781,11 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     }),
     route('GET', '/ask/progress', ({ query, writes }) => {
       const entry = progress.get(`${writes.actor}:${query.get('id') ?? ''}`)
-      return { text: entry?.text ?? '', done: entry === undefined }
+      return {
+        text: entry?.text ?? '',
+        ...(entry?.tool === undefined ? {} : { tool: entry.tool }),
+        done: entry === undefined,
+      }
     }),
     ...conversationRoutes(),
   ]

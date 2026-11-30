@@ -1,4 +1,4 @@
-import { Agent } from '@earendil-works/pi-agent-core'
+import { Agent, type AgentTool } from '@earendil-works/pi-agent-core'
 import { getModel, streamSimple } from '@earendil-works/pi-ai/compat'
 import type { Message } from '@earendil-works/pi-ai'
 import OpenAI from 'openai'
@@ -24,6 +24,12 @@ export interface ModelReply {
 export interface CompletionOptions {
   /** Called with the plain text generated so far, while the model is still writing. */
   readonly onText?: (soFar: string) => void
+  /** Tools from MCP servers, handed to the pi agent for this answer. */
+  readonly tools?: readonly AgentTool[]
+  /** Named system sections, used here to load the person's enabled skills. */
+  readonly sections?: Readonly<Record<string, string>>
+  /** Called when a tool starts, so the page can show what the agent is doing. */
+  readonly onToolCall?: (label: string) => void
 }
 
 export interface ModelClient {
@@ -184,8 +190,9 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
 
   const completeStream = async (
     messages: readonly ModelMessage[],
-    onText: (soFar: string) => void,
+    completion: CompletionOptions,
   ): Promise<ModelReply> => {
+    const onText = completion.onText ?? (() => undefined)
     const system = messages
       .filter((message) => message.role === 'system')
       .map((message) => message.content)
@@ -198,7 +205,7 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
       initialState: {
         systemPrompt: system,
         model: piModel,
-        tools: [],
+        tools: [...(completion.tools ?? [])],
         messages: [] as Message[],
       },
       streamFn: (model, context, streamOptions) => streamSimple(model, context, streamOptions),
@@ -210,6 +217,9 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
         soFar = textOf(event.message).replace(THINKING, '').trim()
         onText(soFar)
       }
+      if (event.type === 'tool_execution_start') {
+        completion.onToolCall?.(event.toolName)
+      }
     })
     let timer: ReturnType<typeof setTimeout> | undefined
     let aborted = false
@@ -218,7 +228,15 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
         aborted = true
         agent.abort()
       }, timeout)
-      await agent.prompt(prompt)
+      const sections = completion.sections
+      if (sections === undefined || Object.keys(sections).length === 0) {
+        await agent.prompt(prompt)
+      } else {
+        await agent.prompt([
+          { role: 'system' as const, content: '', sections, timestamp: Date.now() },
+          { role: 'user' as const, content: prompt, timestamp: Date.now() },
+        ])
+      }
       await agent.waitForIdle()
       const final =
         soFar === ''
@@ -244,8 +262,12 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
     name: options.model,
     simulated: false,
     async complete(messages, completionOptions) {
-      if (completionOptions?.onText !== undefined) {
-        return completeStream(messages, completionOptions.onText)
+      if (
+        completionOptions?.onText !== undefined ||
+        (completionOptions?.tools !== undefined && completionOptions.tools.length > 0) ||
+        completionOptions?.sections !== undefined
+      ) {
+        return completeStream(messages, completionOptions ?? {})
       }
       let reply = await completeOnce(messages)
       let spent = reply.tokens

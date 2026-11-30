@@ -52,6 +52,17 @@ export interface Session {
   readonly ownTurns?: number
 }
 
+export interface AgentSetup {
+  readonly servers: readonly { id: string; url: string; enabled: boolean }[]
+  readonly skills: readonly {
+    id: string
+    title: string
+    instruction?: string
+    enabled: boolean
+  }[]
+  readonly tools: readonly { server: string; name: string; description?: string }[]
+}
+
 export interface Turn {
   readonly id: string
   readonly speaker: 'learner' | 'agent'
@@ -647,7 +658,10 @@ export const api = {
   sessions: (space: string) =>
     scene(`/sessions?space=${encoded(space)}`) as Promise<{ sessions: readonly Session[] }>,
   session: (thread: string) =>
-    scene(`/session?thread=${encoded(thread)}`) as Promise<{ turns: readonly Turn[] }>,
+    scene(`/session?thread=${encoded(thread)}`) as Promise<{
+      turns: readonly Turn[]
+      rewound?: string
+    }>,
   outline: (space: string, thread: string) =>
     scene('/outline', { space, thread }) as Promise<Outline>,
   organize: (space: string, thread: string) =>
@@ -660,12 +674,31 @@ export const api = {
       turn,
       ...(title === undefined ? {} : { title }),
     }) as Promise<{ session: Session }>,
+  agent: () => scene('/agent') as Promise<AgentSetup>,
+  saveMcp: (servers: readonly { id: string; url: string; enabled: boolean }[]) =>
+    scene('/agent/mcp', { servers }) as Promise<{
+      servers: readonly { id: string; url: string; enabled: boolean }[]
+      tools: readonly { server: string; name: string; description?: string }[]
+    }>,
+  saveSkills: (ids: readonly string[]) =>
+    scene('/agent/skills', { ids }) as Promise<{
+      skills: readonly { id: string; title: string; instruction?: string; enabled: boolean }[]
+    }>,
+  rewind: (space: string, thread: string, turn: string) =>
+    scene('/rewind', { space, thread, turn }) as Promise<{
+      thread: string
+      turn: string
+      hidden: number
+    }>,
+  clearRewind: (space: string, thread: string) =>
+    scene('/rewind/clear', { space, thread }) as Promise<{ thread: string }>,
   ask(
     space: string,
     question: string,
     thread: string | undefined,
     retry: boolean,
     onText?: (soFar: string) => void,
+    onTool?: (label: string) => void,
   ): Promise<Asked> {
     if (onText === undefined) {
       return scene('/ask', {
@@ -681,12 +714,13 @@ export const api = {
       while (!controller.signal.aborted) {
         await new Promise<void>((resolve) => setTimeout(resolve, 160))
         try {
-          const progress = await request<{ text: string; done: boolean }>(
+          const progress = await request<{ text: string; done: boolean; tool?: string }>(
             `/scene/workbench/ask/progress?id=${encodeURIComponent(id)}`,
             undefined,
             controller.signal,
           )
           if (progress.text !== '') onText(progress.text)
+          if (progress.tool !== undefined) onTool?.(progress.tool)
           if (progress.done) return
         } catch {
           return
