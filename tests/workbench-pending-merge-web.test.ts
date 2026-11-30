@@ -223,6 +223,8 @@ describe.skipIf(browser === undefined)(
           const response = await refused
           expect(response.ok()).toBe(false)
           await page.getByRole('alert').waitFor()
+          expect(await page.getByRole('alert').textContent()).toContain('这条候选还在')
+          await page.getByRole('button', { name: '合并到已有节点', exact: true }).waitFor()
           expect(await stateOf(service, space.id)).toEqual(before)
           badResponses.splice(0, 1)
         } else {

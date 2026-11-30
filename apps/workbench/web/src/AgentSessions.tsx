@@ -77,13 +77,20 @@ export function AgentSessionsPage(props: {
 
   useEffect(() => {
     setDetail(undefined)
-    if (props.agent === undefined || props.session === undefined) return
+    if (props.agent === undefined || props.session === undefined) return undefined
+    // A reply for a session the person has already left must not replace the one now open, nor become what is imported.
+    let current = true
     api
       .agentSession(props.agent, props.session)
-      .then((reply) => setDetail(reply.session))
-      .catch((error: unknown) =>
-        setProblem(error instanceof ApiError ? error.message : '读不到这个会话。'),
-      )
+      .then((reply) => {
+        if (current) setDetail(reply.session)
+      })
+      .catch((error: unknown) => {
+        if (current) setProblem(error instanceof ApiError ? error.message : '读不到这个会话。')
+      })
+    return () => {
+      current = false
+    }
   }, [props.agent, props.session])
 
   const nameOf = (id: string): string => agents.find((agent) => agent.id === id)?.name ?? id

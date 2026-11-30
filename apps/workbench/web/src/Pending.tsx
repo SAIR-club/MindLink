@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type HeldNode, type PendingCandidate } from './api.js'
+import { messageOf } from './Turns.js'
 import { wordsOf } from './Understanding.js'
 
 /** A candidate to decide, with the links that wait on it. */
@@ -90,8 +91,10 @@ function PendingItem(props: {
   const [merging, setMerging] = useState(false)
   const [label, setLabel] = useState(candidate.proposal.label ?? '')
   const { link, state } = candidate
+  // Someone else's published item is held here by citing it; its words are not the person's to revise, so it is no
+  // place to merge into.
   const targets = (heldNodes ?? []).filter(
-    (node) => node.revisedTo === undefined && !node.withdrawn,
+    (node) => node.revisedTo === undefined && !node.withdrawn && node.adoptedFrom === undefined,
   )
   const [targetId, setTargetId] = useState<string>(targets[0]?.nodeId ?? '')
   const target = targets.find((node) => node.nodeId === targetId) ?? targets[0]
@@ -176,13 +179,20 @@ function PendingItem(props: {
   const merge = (): void => {
     if (space === undefined || target === undefined) return
     decide(async () => {
-      const revised = await api.revise(
-        space,
-        target.nodeId,
-        combined,
-        `合并候选理解：${candidate.rationale}`.slice(0, 200),
-      )
-      for (const suggestion of revised.suggestions) await api.accept(suggestion.id)
+      // The candidate is let go only once the merged words are kept: if any step fails it stays, to try again.
+      try {
+        const revised = await api.revise(
+          space,
+          target.nodeId,
+          combined,
+          `合并候选理解：${candidate.rationale}`.slice(0, 200),
+        )
+        for (const suggestion of revised.suggestions) await api.accept(suggestion.id)
+      } catch (error) {
+        throw new Error(
+          `没有合并成「${target.label.slice(0, 20)}」：${messageOf(error)} 这条候选还在，可以改短一点再合并，或者直接接受。`,
+        )
+      }
       await api.dismiss(candidate.id)
       setMerging(false)
     })

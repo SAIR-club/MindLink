@@ -105,7 +105,7 @@ describe.skipIf(browser === undefined)('legacy Vision route redirects', () => {
 
     await page.goto(`${base}#/desk`)
     await page.waitForURL(/#\/$/)
-    await page.getByRole('heading', { name: '今日概览' }).waitFor()
+    await page.getByRole('heading', { name: '所有空间概览' }).waitFor()
 
     await page.goto(`${base}#/desk/${space.id}`)
     await page.waitForURL(new RegExp(`#/spaces/${space.id}$`))
