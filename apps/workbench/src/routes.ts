@@ -17,7 +17,7 @@ import {
   skillsOf,
   skillsSection,
 } from './agent-runtime.js'
-import { BUILT_IN_LIBRARY, libraryProblems, type Library } from './blocks.js'
+import { BUILT_IN_LIBRARY, libraryProblems, type Library, type Workflow } from './blocks.js'
 import { conversationRoutes, shownThread } from './conversations.js'
 import {
   EVIDENCE_PREFIX,
@@ -241,6 +241,8 @@ export interface WorkbenchRouteOptions {
   readonly now?: () => number
   /** The ways of learning on offer. Defaults to the built-in ones. */
   readonly library?: Library
+  /** Saves a flow composed on the page. Without it, only the built-in flows are offered. */
+  readonly saveFlow?: (flow: Workflow) => Promise<void>
   /** Lets the person choose the model on the page. `model` should then be this same object. */
   readonly modelSettings?: ModelSettings
 }
@@ -393,7 +395,13 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
   }
 
   return [
-    ...learningRoutes({ model, library, now, materialsOf }),
+    ...learningRoutes({
+      model,
+      library,
+      now,
+      materialsOf,
+      ...(options.saveFlow === undefined ? {} : { saveFlow: options.saveFlow }),
+    }),
     ...understandingRoutes({ model, now, materialsOf }),
     ...sharingRoutes({ now }),
     route('GET', '/model', () =>

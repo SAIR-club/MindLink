@@ -143,7 +143,7 @@ describe.skipIf(browser === undefined)('outcomes in a browser', () => {
     await reading.getByText('还有缺口：把校验失败当成可跳过').waitFor()
     await reading.getByText('有一条等你确认').waitFor()
     await main.getByText('另有 1 条候选没有关联到上面的学习目标').waitFor()
-    await main.getByText('Agent 选了“说说你的理解”：先让他自己说').waitFor()
+    await main.getByText('Agent 选了“复述”：先让他自己说').waitFor()
     await main.getByText('提出一条理解：校验和不对时必须停止重放（等你确认）').waitFor()
     await main.getByText('0 步做完，还剩 1 步').waitFor()
     const shown = await main.innerText()

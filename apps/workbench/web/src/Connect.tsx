@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, ApiError, type AgentInfo, type AgentUse, type LaunchPlan, type Me } from './api.js'
+import { AgentPanel } from './AgentPanel.js'
+import {
+  api,
+  ApiError,
+  type AgentInfo,
+  type AgentSetup,
+  type AgentUse,
+  type LaunchPlan,
+  type Me,
+} from './api.js'
 
 /**
  * The agents of this computer and their connection to the workbench: which are installed, which are connected, and
@@ -414,7 +423,17 @@ function CustomForm(props: { onAdded: () => void }) {
   )
 }
 
-export function ConnectPage({ me }: { me: Me }) {
+export function ConnectPage({
+  me,
+  agent,
+  onSaveMcp,
+  onSaveSkills,
+}: {
+  me: Me
+  agent: AgentSetup
+  onSaveMcp: (servers: AgentSetup['servers']) => Promise<void>
+  onSaveSkills: (ids: readonly string[]) => Promise<void>
+}) {
   const [agents, setAgents] = useState<readonly AgentInfo[]>()
   const [others, setOthers] = useState<readonly AgentUse[]>([])
   const [busy, setBusy] = useState<string>()
@@ -671,6 +690,12 @@ export function ConnectPage({ me }: { me: Me }) {
           label="Claude Code 的接入方式"
           text={`claude mcp add --transport http --scope user episteme ${address}`}
         />
+      </section>
+
+      <section className="panel">
+        <h3>技能与 MCP</h3>
+        <p className="hint">Agent 可以取用哪些积木，以及它还连着哪些 MCP 服务。</p>
+        <AgentPanel info={agent} onSaveMcp={onSaveMcp} onSaveSkills={onSaveSkills} />
       </section>
 
       <section className="panel">

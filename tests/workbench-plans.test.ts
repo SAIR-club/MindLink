@@ -17,6 +17,7 @@ import {
   type Attempt,
   type Library,
   type ModelClient,
+  type Workflow,
   type ModelMessage,
   type Plan,
   type PublicQuestion,
@@ -89,7 +90,11 @@ const scene = '/scene/workbench'
 
 const start = async (
   model: ModelClient = new SimulatedModel(),
-  options: { library?: Library; now?: () => number } = {},
+  options: {
+    library?: Library
+    now?: () => number
+    saveFlow?: (flow: Workflow) => Promise<void>
+  } = {},
 ): Promise<void> => {
   service = await startService({
     graph,
@@ -653,6 +658,14 @@ describe('what a plan keeps safe', () => {
 describe('the learning library', () => {
   it('runs a new way of learning that is only data', async () => {
     const library: Library = {
+      layers: [
+        {
+          id: 'lesson',
+          title: '课程',
+          description: '全部积木，加上讲给别人听。',
+          blocks: [...BUILT_IN_LIBRARY.blocks.map((block) => block.id), 'teach-back'],
+        },
+      ],
       blocks: [
         ...BUILT_IN_LIBRARY.blocks,
         {
@@ -688,8 +701,10 @@ describe('the learning library', () => {
         perFocus: readonly string[]
         closing: readonly string[]
       }[]
+      layers: readonly { id: string; title: string; blocks: readonly string[] }[]
     }>(`${scene}/workflows`)
     expect(listed.body.workflows.map((workflow) => workflow.id)).toContain('feynman')
+    expect(listed.body.layers.map((layer) => layer.title)).toContain('课程')
     // The live panel explains a workflow by the blocks it runs; the shape is part of the interface.
     expect(listed.body.workflows.find((workflow) => workflow.id === 'feynman')).toMatchObject({
       opening: [],
@@ -703,8 +718,45 @@ describe('the learning library', () => {
     expect((await act(opened.plan, 'next')).plan.status).toBe('done')
   })
 
+  it('composes a flow from blocks and offers it beside the built-in ones', async () => {
+    const saved: Workflow[] = []
+    await start(new SimulatedModel(), {
+      saveFlow: (flow) => {
+        saved.push(flow)
+        return Promise.resolve()
+      },
+    })
+    const space = await spaceWithNotes()
+    const made = await call<{
+      flow: { id: string; title: string; perFocus: readonly string[] }
+      workflows: readonly { id: string; title: string }[]
+    }>(`${scene}/workflows`, { title: '我的流程', blocks: ['explain', 'check'] })
+    expect(made.body.flow).toMatchObject({ title: '我的流程', perFocus: ['explain', 'check'] })
+    expect(made.body.workflows.map((flow) => flow.id)).toContain(made.body.flow.id)
+    expect(saved).toHaveLength(1)
+
+    const { plan } = await propose(space, made.body.flow.id, 10, '位置编码')
+    expect(blocksOf(plan)).toContain('explain')
+    expect(blocksOf(plan)).toContain('check')
+  })
+
   it('finds a mistake before it can be reached in a plan', () => {
     expect(libraryProblems(BUILT_IN_LIBRARY)).toEqual([])
+    const regrouped: Library = {
+      ...BUILT_IN_LIBRARY,
+      layers: [
+        {
+          id: 'mine',
+          title: '我的层',
+          description: '全部积木放在一起。',
+          blocks: BUILT_IN_LIBRARY.blocks.map((block) => block.id),
+        },
+      ],
+    }
+    expect(libraryProblems(regrouped)).toEqual([])
+    expect(libraryProblems({ ...BUILT_IN_LIBRARY, layers: [] }).join('\n')).toContain(
+      'is in no layer',
+    )
     const broken: Library = {
       blocks: [
         { id: 'endless', title: 'x', interaction: 'dialog', weight: 1, opening: 'x' },

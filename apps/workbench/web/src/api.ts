@@ -250,8 +250,16 @@ export interface WorkflowInfo {
 export interface BlockInfo {
   readonly id: string
   readonly title: string
+  readonly description?: string
   readonly interaction: string
   readonly maxRounds?: number
+}
+
+export interface LayerInfo {
+  readonly id: string
+  readonly title: string
+  readonly description: string
+  readonly blocks: readonly string[]
 }
 
 export interface PlanProposal {
@@ -779,6 +787,12 @@ export const api = {
     scene('/workflows') as Promise<{
       workflows: readonly WorkflowInfo[]
       blocks: readonly BlockInfo[]
+      layers: readonly LayerInfo[]
+    }>,
+  saveFlow: (title: string, blocks: readonly string[]) =>
+    scene('/workflows', { title, blocks }) as Promise<{
+      flow: WorkflowInfo
+      workflows: readonly WorkflowInfo[]
     }>,
   plans: (space: string) =>
     scene(`/plans?space=${encoded(space)}`) as Promise<{ plans: readonly Plan[] }>,

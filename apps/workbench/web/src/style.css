@@ -4881,3 +4881,164 @@ li[data-status="skipped"] > span:first-child {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* The learning-block palette in the rail: layers of blocks, then the flows that string them together. */
+.palette {
+  display: grid;
+  gap: 10px;
+}
+
+.palette-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.palette-head h3 {
+  margin: 0;
+}
+
+.palette-search {
+  width: 100%;
+}
+
+.palette-layer {
+  padding-top: 10px;
+  border-top: 1px solid var(--ml-line);
+}
+
+.palette-layer summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.palette-layer summary small {
+  color: var(--ml-text-soft);
+  font-size: 11px;
+}
+
+.palette-layer > .hint {
+  margin: 6px 0 8px;
+}
+
+.palette-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 2px 0 8px;
+  background: var(--canvas);
+}
+
+.palette-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.palette-block {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--ml-line);
+  border-radius: 7px;
+  background: var(--ml-surface);
+}
+
+.palette-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.palette-block-head strong {
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette-block p {
+  display: none;
+}
+
+.palette-kind {
+  flex: none;
+  color: var(--ml-text-faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.palette-new {
+  justify-self: start;
+}
+
+.palette-compose {
+  display: grid;
+  gap: 7px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 9px;
+  border: 1px dashed var(--ml-line-strong);
+  border-radius: 10px;
+  background: var(--ml-surface-raised);
+  box-shadow: 0 8px 18px rgb(0 0 0 / 18%);
+}
+
+.palette-compose-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.palette-draft {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.palette-draft li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 7px;
+  border: 1px solid var(--ml-line);
+  border-radius: 5px;
+  background: var(--ml-surface);
+  font-size: 12px;
+}
+
+.palette-draft-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.palette-error {
+  margin: 0;
+  color: var(--ml-danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.palette-block[draggable="true"] {
+  cursor: grab;
+}
+
+.palette-block:focus-visible {
+  outline: 2px solid var(--ml-accent);
+  outline-offset: 1px;
+}
