@@ -7,7 +7,7 @@ import type { Launched } from '@mindlink/platform'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createClient, type Fetch } from '../../apps/mindlink/web/src/client.js'
 import { projectApi } from '../../apps/mindlink/web/src/features/project/project.js'
-import { speedrunLibrary } from '../blocks/engine-helpers.js'
+import { speedrunLibrary } from '../skills/engine-helpers.js'
 import { serviceCaller } from '../mcp-wire.js'
 
 /**
@@ -178,7 +178,7 @@ describe('projects over MCP', () => {
     const first = await call('project_open', { id })
     expect(first.isError).not.toBe(true)
     expect(first.structuredContent?.['summary']).toEqual({
-      scope: 'scope:MATH201',
+      scope: 'MATH201',
       missing: ['goal', 'deadline', 'baseline'],
     })
 

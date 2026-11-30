@@ -81,10 +81,10 @@ export const REFUSAL_TEXT: Readonly<Record<string, string>> = Object.freeze({
   workflow_unavailable: '这个工作流还不能用，请换一个可用的。',
   project_archived: '这个学习项目已经归档，不能再修改。',
 
-  // Workflows and runs.
-  block_not_found: '找不到这块积木，或者它没有通过检查。',
-  invalid_block_ref: '积木的写法不对，应该像 guide、course:名字 或 user:名字。',
-  not_a_workflow: '项目用的不是一个工作流，请在项目设置里换一个。',
+  // Flows and runs.
+  skill_not_found: '找不到这个技能，或者它没有通过检查。',
+  invalid_skill_ref: '技能的写法不对，应该像 guide、course:名字 或 user:名字。',
+  not_a_flow: '项目用的不是一个流程，请在项目设置里换一个。',
   no_run: '这个项目还没有开始学习。',
   run_finished: '这次学习的每一步都已经做完了。',
   no_current_step: '还没有选定现在要做的这一步。',

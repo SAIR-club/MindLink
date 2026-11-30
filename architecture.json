@@ -7,11 +7,11 @@
     },
     {
       "name": "L1 base",
-      "modules": ["apps/mindlink/src/project"]
+      "modules": ["packages/skills", "apps/mindlink/src/project"]
     },
     {
       "name": "L2 features",
-      "modules": ["apps/mindlink/src/blocks", "apps/workbench/src"]
+      "modules": ["apps/mindlink/src/skills", "apps/workbench/src"]
     },
     {
       "name": "L3 assembly",
@@ -42,5 +42,5 @@
   },
   "assembly": "apps/mindlink/src/app.ts",
   "web": "apps/mindlink/web/src",
-  "blocks": { "engine": "apps/mindlink/src/blocks", "library": "apps/mindlink/blocks" }
+  "skills": { "engine": "apps/mindlink/src/skills", "library": "skills" }
 }

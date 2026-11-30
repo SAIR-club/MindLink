@@ -1,0 +1,28 @@
+{
+  "name": "@mindlink/skills",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MindLink's declarative learning skills: types, parser, validation and registry.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "yaml": "2.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b"
+  }
+}

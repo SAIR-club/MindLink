@@ -29,8 +29,8 @@ async function walk(dir: string): Promise<string[]> {
 const toPosix = (path: string): string => path.split(sep).join('/')
 
 /**
- * The files the checker sees: every package's `src/` and `web/`, and the built-in block library, whose directory names
- * are the block ids the engine must not name. The library holds content, not source, so no layering rule reads it.
+ * The files the checker sees: every package's `src/` and `web/`, and the built-in skill library, whose directory names
+ * are the skill ids the engine must not name. The library holds content, not source, so no layering rule reads it.
  */
 async function repository(root: string = ROOT): Promise<{
   files: Map<string, string>
@@ -75,8 +75,8 @@ async function repository(root: string = ROOT): Promise<{
       }
     }
   }
-  if (config.blocks !== undefined) {
-    for (const file of await walk(join(root, config.blocks.library))) {
+  if (config.skills !== undefined) {
+    for (const file of await walk(join(root, config.skills.library))) {
       files.set(toPosix(relative(root, file)), await readFile(file, 'utf8'))
     }
   }
@@ -90,7 +90,7 @@ describe('the repository', () => {
     expect(check(files, config, packages)).toEqual([])
   })
 
-  it('reads the built-in block library, so the engine naming a block in it is caught', async () => {
+  it('reads the built-in skill library, so the engine naming a block in it is caught', async () => {
     const root = await mkdtemp(join(tmpdir(), 'architecture-'))
     try {
       const write = async (path: string, text: string): Promise<void> => {
@@ -98,30 +98,30 @@ describe('the repository', () => {
         await writeFile(join(root, path), text)
       }
       const config: ArchitectureConfig = {
-        layers: [{ name: 'L2', modules: ['apps/mindlink/src/blocks'] }],
+        layers: [{ name: 'L2', modules: ['apps/mindlink/src/skills'] }],
         episteme: {},
         assembly: 'apps/mindlink/src/app.ts',
         web: 'apps/mindlink/web/src',
-        blocks: { engine: 'apps/mindlink/src/blocks', library: 'apps/mindlink/blocks' },
+        skills: { engine: 'apps/mindlink/src/skills', library: 'skills' },
       }
       await write('architecture.json', JSON.stringify(config))
       await write('apps/mindlink/package.json', JSON.stringify({ name: '@mindlink/app' }))
-      await write('apps/mindlink/blocks/guide/BLOCK.md', '---\nid: guide\n---\n')
-      await write('apps/mindlink/src/blocks/index.ts', 'export const first = (id: string) => id')
+      await write('skills/guide/SKILL.md', '---\nid: guide\n---\n')
+      await write('apps/mindlink/src/skills/index.ts', 'export const first = (id: string) => id')
       const clean = await repository(root)
-      expect(clean.files.has('apps/mindlink/blocks/guide/BLOCK.md')).toBe(true)
+      expect(clean.files.has('skills/guide/SKILL.md')).toBe(true)
       expect(check(clean.files, clean.config, clean.packages)).toEqual([])
 
       await write(
-        'apps/mindlink/src/blocks/index.ts',
+        'apps/mindlink/src/skills/index.ts',
         "export const first = (id: string) => id === 'guide'",
       )
       const named = await repository(root)
       expect(check(named.files, named.config, named.packages)).toEqual([
         {
           rule: 6,
-          file: 'apps/mindlink/src/blocks/index.ts',
-          message: 'names the built-in block "guide"; the engine knows no specific block',
+          file: 'apps/mindlink/src/skills/index.ts',
+          message: 'names the built-in skill "guide"; the engine knows no specific skill',
         },
       ])
     } finally {
@@ -175,7 +175,7 @@ const CONFIG: ArchitectureConfig = {
   episteme: { 'packages/platform': ['@episteme/application'] },
   assembly: 'apps/mindlink/src/app.ts',
   web: 'apps/mindlink/web/src',
-  blocks: { engine: 'packages/platform/src/engine', library: 'packages/platform/library' },
+  skills: { engine: 'packages/platform/src/engine', library: 'packages/platform/library' },
 }
 const PACKAGES: PackageInfo[] = [
   { name: '@mindlink/platform', dir: 'packages/platform', exports: ['.', './testing'] },
@@ -349,7 +349,7 @@ describe('each rule catches its violation', () => {
     ).toEqual([6])
   })
 
-  it('6: the block engine naming a built-in block', () => {
+  it('6: the skill engine naming a built-in skill', () => {
     expect(
       violationsOf({
         'packages/platform/library/guide/BLOCK.md': '# guide',
