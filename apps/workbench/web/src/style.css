@@ -3862,6 +3862,54 @@ li[data-status="skipped"] > span:first-child {
   gap: 2px;
 }
 
+.pending-excerpt,
+.pending-merge blockquote {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-left: 2px solid var(--rule-strong);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+
+.pending-impact {
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--rule);
+}
+
+.pending-merge {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+}
+
+.pending-merge label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.pending-merge select {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.pending-merge-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 /*
  * The published workbench. The first-level navigation and its four main pages use one blue-green card theme;
  * every count and label they show comes from the service's REST reads.
