@@ -14,7 +14,8 @@ export function Welcome(props: {
 }) {
   const [name, setName] = useState('')
   const [creating, setCreating] = useState(false)
-  const modelReady = props.model !== undefined && !props.model.simulated
+  const modelReady =
+    props.model !== undefined && props.model.source !== 'none' && props.model.simulated !== true
 
   const create = (event: FormEvent): void => {
     event.preventDefault()

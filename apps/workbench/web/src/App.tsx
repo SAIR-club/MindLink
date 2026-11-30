@@ -1016,7 +1016,7 @@ function Desk({
               >
                 模型
                 <span className="row-note">
-                  {model?.simulated === false ? model.name : '未设置'}
+                  {model !== undefined && model.source !== 'none' ? model.name : '未设置'}
                 </span>
               </button>
               <button
@@ -1146,9 +1146,9 @@ function Desk({
               找不到这个地址里的空间，它可能已被删除，或者你没有权限查看。可以从左边选一个空间。
             </p>
           )}
-          {model?.simulated === true && place.kind !== 'model' && !welcoming && (
+          {model?.source === 'none' && place.kind !== 'model' && !welcoming && (
             <p className="banner">
-              现在用的是模拟模型：它只摘录材料原句，不会真正回答。可以{' '}
+              还没有设置模型。没有模型不能回答、出题或生成学习计划。可以{' '}
               <button
                 type="button"
                 className="link"
@@ -1171,6 +1171,22 @@ function Desk({
                 接入 Agent
               </button>{' '}
               让它来讲解。
+            </p>
+          )}
+          {model?.simulated === true && place.kind !== 'model' && !welcoming && (
+            <p className="banner">
+              现在用的是模拟模型：它只摘录材料原句，不会真正回答。可以{' '}
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  moveTo({ kind: 'model' })
+                  setPane('talk')
+                }}
+              >
+                设置一个模型
+              </button>
+              。
             </p>
           )}
           {notice !== undefined && (
@@ -1352,7 +1368,7 @@ function Desk({
                   space={place.space}
                   understanding={understanding}
                   selected={selectedNode}
-                  simulated={model?.simulated === true}
+                  simulated={model?.source === 'none' || model?.simulated === true}
                   guard={guard}
                   onSelect={(node) =>
                     moveTo(

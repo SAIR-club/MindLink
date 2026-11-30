@@ -1,3 +1,4 @@
+import { SimulatedModel } from './simulated-model.js'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -8,7 +9,6 @@ import {
   Agents,
   addressFor,
   localAgentEnvironment,
-  SimulatedModel,
   workbenchProfile,
   type AgentEnvironment,
 } from '@mindlink/workbench'

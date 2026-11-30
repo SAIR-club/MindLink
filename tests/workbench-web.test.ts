@@ -1,13 +1,9 @@
+import { SimulatedModel } from './simulated-model.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
-import {
-  ModelFailure,
-  SimulatedModel,
-  workbenchProfile,
-  type ModelClient,
-} from '@mindlink/workbench'
+import { ModelFailure, workbenchProfile, type ModelClient } from '@mindlink/workbench'
 import { type Locator, type Page } from 'playwright-core'
 import { installedBrowser } from './browser.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'

@@ -1,3 +1,4 @@
+import { SimulatedModel } from './simulated-model.js'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { CognitiveSession } from '@episteme/application'
@@ -11,7 +12,6 @@ import {
   ModelFailure,
   modelFromEnvironment,
   remoteModel,
-  SimulatedModel,
   workbenchScene,
   type ModelClient,
   type ModelMessage,
@@ -468,14 +468,14 @@ describe('the model client', () => {
     expect(limited.spent().calls).toBe(2)
   })
 
-  it('uses the simulated model with nothing configured, and the configured one otherwise', () => {
-    expect(modelFromEnvironment({}).simulated).toBe(true)
-    expect(modelFromEnvironment({ EPISTEME_MODEL_BASE_URL: 'http://x/v1' }).simulated).toBe(true)
+  it('has no model with nothing configured, and the configured one otherwise', () => {
+    expect(modelFromEnvironment({})).toBeUndefined()
+    expect(modelFromEnvironment({ EPISTEME_MODEL_BASE_URL: 'http://x/v1' })).toBeUndefined()
     const real = modelFromEnvironment({
       EPISTEME_MODEL_BASE_URL: 'http://x/v1',
       EPISTEME_MODEL_NAME: 'qwen',
     })
-    expect(real.simulated).toBe(false)
-    expect(real.name).toBe('qwen')
+    expect(real?.simulated).toBe(false)
+    expect(real?.name).toBe('qwen')
   })
 })

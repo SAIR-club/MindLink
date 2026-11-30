@@ -1,3 +1,4 @@
+import { SimulatedModel } from './simulated-model.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +10,7 @@ import {
   type SceneRoute,
 } from '@episteme/service'
 import { BLANK_TOPIC, type SceneProfile } from '@episteme/service'
-import { SimulatedModel, workbenchProfile, workbenchScene } from '@mindlink/workbench'
+import { workbenchProfile, workbenchScene } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 /**

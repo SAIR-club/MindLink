@@ -1,9 +1,10 @@
+import { SimulatedModel } from './simulated-model.js'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
-import { SimulatedModel, workbenchProfile, type AgentEnvironment } from '@mindlink/workbench'
+import { workbenchProfile, type AgentEnvironment } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rest } from './rest.js'
 

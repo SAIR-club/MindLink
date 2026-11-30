@@ -169,7 +169,7 @@ async function readFlows(file: string): Promise<Workflow[]> {
 const fromEnvironment = modelFromEnvironment()
 const { model, modelSettings } = await serviceModel({
   file: join(dirname(graph), 'model.json'),
-  ...(fromEnvironment.simulated ? {} : { fromEnvironment }),
+  ...(fromEnvironment === undefined ? {} : { fromEnvironment }),
   shared: values.shared === true,
 })
 const base = await libraryFromEnvironment()
@@ -224,7 +224,7 @@ try {
   const webUrl = service.workspaceUrl ?? service.url
   process.stdout.write(
     `\nEPISTEME · 学习工作台\n\n  打开：${webUrl}\n  登录页：${webUrl.replace(/\/$/, '')}/#/login\n  图谱：${service.graph}\n` +
-      `  模型：${model.simulated ? '模拟模型（只摘录材料，不会真正回答）' : model.name}\n` +
+      `  模型：${model.name === '未设置' ? '未设置（请到“模型”页配置）' : model.name}\n` +
       `  ${describeEmbeddings(service.embeddings)}\n` +
       `  分享：${values.sharing === true ? '已开启，发布前都会让你确认' : '关闭'}\n\n  按 Ctrl+C 停止。\n\n`,
   )
