@@ -38,7 +38,7 @@ export function LoginPage(props: {
     <div className="login-page">
       <section className="login-stage" aria-labelledby="login-heading">
         <header className="login-brand">
-          <span className="vision-logo" aria-hidden="true">
+          <span className="login-logo" aria-hidden="true">
             ✦
           </span>
           <span className="login-wordmark">MindLink</span>

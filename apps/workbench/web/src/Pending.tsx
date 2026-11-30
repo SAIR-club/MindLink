@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { api, type PendingCandidate } from './api.js'
+import { api, type HeldNode, type PendingCandidate } from './api.js'
+import { messageOf } from './Turns.js'
 import { wordsOf } from './Understanding.js'
 
 /** A candidate to decide, with the links that wait on it. */
@@ -44,6 +45,9 @@ export function PendingList(props: {
   pending: readonly PendingCandidate[]
   /** Shows only the first few. */
   limit?: number
+  space?: string
+  spaceName?: string
+  heldNodes?: readonly HeldNode[]
   guard: (work: () => Promise<unknown>) => void
   onDecided: () => Promise<void>
 }) {
@@ -62,6 +66,9 @@ export function PendingList(props: {
           key={candidate.id}
           candidate={candidate}
           links={links}
+          {...(props.space === undefined ? {} : { space: props.space })}
+          {...(props.spaceName === undefined ? {} : { spaceName: props.spaceName })}
+          {...(props.heldNodes === undefined ? {} : { heldNodes: props.heldNodes })}
           guard={props.guard}
           onDecided={props.onDecided}
         />
@@ -73,13 +80,25 @@ export function PendingList(props: {
 function PendingItem(props: {
   candidate: PendingCandidate
   links: readonly PendingCandidate[]
+  space?: string
+  spaceName?: string
+  heldNodes?: readonly HeldNode[]
   guard: (work: () => Promise<unknown>) => void
   onDecided: () => Promise<void>
 }) {
-  const { candidate, links: waitingLinks, guard, onDecided } = props
+  const { candidate, links: waitingLinks, space, spaceName, heldNodes, guard, onDecided } = props
   const [editing, setEditing] = useState(false)
+  const [merging, setMerging] = useState(false)
   const [label, setLabel] = useState(candidate.proposal.label ?? '')
   const { link, state } = candidate
+  // Someone else's published item is held here by citing it; its words are not the person's to revise, so it is no
+  // place to merge into.
+  const targets = (heldNodes ?? []).filter(
+    (node) => node.revisedTo === undefined && !node.withdrawn && node.adoptedFrom === undefined,
+  )
+  const [targetId, setTargetId] = useState<string>(targets[0]?.nodeId ?? '')
+  const target = targets.find((node) => node.nodeId === targetId) ?? targets[0]
+
   const decide = (work: () => Promise<unknown>): void => {
     guard(async () => {
       await work()
@@ -95,6 +114,9 @@ function PendingItem(props: {
           {state.level}
         </p>
         <p className="hint">{candidate.rationale}</p>
+        <p className="hint pending-impact">
+          {`影响预览：同意后会改变「${state.label}」这条已有理解的状态（${state.dimension}记为${state.level}），文字不变，也不会新增节点。`}
+        </p>
         <p className="decisions">
           <button type="button" onClick={() => decide(() => api.accept(candidate.id))}>
             同意，记下来
@@ -145,6 +167,36 @@ function PendingItem(props: {
       </li>
     )
   }
+  const proposalText = candidate.proposal.label ?? ''
+  const related = targets
+    .filter((node) =>
+      candidate.similar === undefined
+        ? proposalText !== '' && node.label.includes(proposalText.slice(0, 4))
+        : node.label === candidate.similar,
+    )
+    .slice(0, 4)
+  const combined = target === undefined ? '' : `${target.label}；${proposalText}`
+  const merge = (): void => {
+    if (space === undefined || target === undefined) return
+    decide(async () => {
+      // The candidate is let go only once the merged words are kept: if any step fails it stays, to try again.
+      try {
+        const revised = await api.revise(
+          space,
+          target.nodeId,
+          combined,
+          `合并候选理解：${candidate.rationale}`.slice(0, 200),
+        )
+        for (const suggestion of revised.suggestions) await api.accept(suggestion.id)
+      } catch (error) {
+        throw new Error(
+          `没有合并成「${target.label.slice(0, 20)}」：${messageOf(error)} 这条候选还在，可以改短一点再合并，或者直接接受。`,
+        )
+      }
+      await api.dismiss(candidate.id)
+      setMerging(false)
+    })
+  }
   return (
     <li>
       {editing ? (
@@ -160,7 +212,21 @@ function PendingItem(props: {
       <p className="hint">
         {wordsOf(candidate.basis, candidate.wordsBy)}。{candidate.rationale}
       </p>
+      {candidate.origin?.excerpt !== undefined &&
+        candidate.origin.excerpt !== candidate.proposal.label && (
+          <blockquote className="pending-excerpt">{candidate.origin.excerpt}</blockquote>
+        )}
       {candidate.similar !== undefined && <p className="hint">和这一条相近：{candidate.similar}</p>}
+      <div className="pending-impact">
+        <p className="hint">
+          {`影响预览：接受后会把这条理解写入${spaceName === undefined ? '当前空间' : `「${spaceName}」`}的理解网络，并保留原话与来源。`}
+        </p>
+        {related.length > 0 && (
+          <p className="hint">
+            相关现有节点（可合并）：{related.map((node) => node.label).join('、')}
+          </p>
+        )}
+      </div>
       {waitingLinks.length > 0 && (
         <ul className="waiting-links" aria-label="和你已有理解的关系">
           {waitingLinks.map((each) => {
@@ -173,6 +239,34 @@ function PendingItem(props: {
             )
           })}
         </ul>
+      )}
+      {merging && target !== undefined && (
+        <div className="pending-merge">
+          <label>
+            选择已有节点
+            <select
+              aria-label="选择已有节点"
+              value={target.nodeId}
+              onChange={(event) => setTargetId(event.target.value)}
+            >
+              {targets.map((node) => (
+                <option key={node.nodeId} value={node.nodeId}>
+                  {node.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="hint">合并后的理解：</p>
+          <blockquote aria-label="合并后的理解">{combined}</blockquote>
+          <div className="pending-merge-actions">
+            <button type="button" className="ui-button" onClick={merge}>
+              确认合并
+            </button>
+            <button type="button" className="link" onClick={() => setMerging(false)}>
+              取消
+            </button>
+          </div>
+        </div>
       )}
       <p className="decisions">
         {editing ? (
@@ -188,9 +282,28 @@ function PendingItem(props: {
             <button type="button" onClick={() => decide(() => api.accept(candidate.id))}>
               确认为我的理解
             </button>
-            <button type="button" className="link" onClick={() => setEditing(true)}>
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setMerging(false)
+                setEditing(true)
+              }}
+            >
               改一改
             </button>
+            {space !== undefined && targets.length > 0 && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  setEditing(false)
+                  setMerging((open) => !open)
+                }}
+              >
+                合并到已有节点
+              </button>
+            )}
           </>
         )}
         <button

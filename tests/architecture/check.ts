@@ -14,10 +14,10 @@ import { posix } from 'node:path'
  * 5. A feature's pages, under `<web>/features/<feature>/`, import only their own feature's files and the shared
  *    shell (everything under `<web>` outside `features/`); nothing under `<web>` imports past it.
  * 6. Only the modules listed under `episteme` import `@episteme/*`, and only the packages listed for them; the
- *    block engine names no built-in block; the front end never writes HTML (`v-html`, `innerHTML` and its
+ *    skill engine names no built-in skill; the front end never writes HTML (`v-html`, `innerHTML` and its
  *    relatives), in `.vue` and `.ts` alike.
  *
- * `<web>` is `architecture.json`'s `web`: the front end's source, `apps/mindlink/web/src`.
+ * `<web>` is `architecture.json`'s `web`: the front end's source, `apps/workbench/web/src`.
  */
 
 export interface ArchitectureConfig {
@@ -25,8 +25,8 @@ export interface ArchitectureConfig {
   readonly episteme: Readonly<Record<string, readonly string[] | string>>
   readonly assembly: string
   readonly web: string
-  /** Once the block engine exists: its module, and the directory of built-in blocks it must not name. */
-  readonly blocks?: { readonly engine: string; readonly library: string }
+  /** Once the skill engine exists: its module, and the directory of built-in skills it must not name. */
+  readonly skills?: { readonly engine: string; readonly library: string }
 }
 
 /** A workspace package: its name, its directory, and the subpaths it exports (`.` included). */
@@ -43,8 +43,8 @@ export interface Violation {
 }
 
 const SOURCE = /\.(ts|js|mjs)$/
-const WEB_SOURCE = /\.(ts|js|mjs|vue)$/
-const HTML_WRITERS = /\bv-html\b|\b(innerHTML|outerHTML|insertAdjacentHTML)\b/i
+const WEB_SOURCE = /\.(ts|tsx|js|mjs)$/
+const HTML_WRITERS = /\b(innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML)\b/i
 
 /** Removes comments (and a template's `<!-- -->`), so a path in prose is not mistaken for an import. */
 function stripComments(text: string): string {
@@ -225,8 +225,8 @@ export function check(
     }
   }
 
-  if (config.blocks !== undefined) {
-    const { engine, library } = config.blocks
+  if (config.skills !== undefined) {
+    const { engine, library } = config.skills
     const ids = new Set(
       [...files.keys()]
         .filter((file) => file.startsWith(`${library}/`))
@@ -238,7 +238,7 @@ export function check(
       const code = stripComments(text)
       for (const id of ids) {
         if (new RegExp(`['"\`]${id}['"\`]`).test(code)) {
-          report(6, file, `names the built-in block "${id}"; the engine knows no specific block`)
+          report(6, file, `names the built-in skill "${id}"; the engine knows no specific skill`)
         }
       }
     }

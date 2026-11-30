@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, ApiError, type AgentInfo, type AgentUse, type LaunchPlan, type Me } from './api.js'
+import { AgentPanel } from './AgentPanel.js'
+import {
+  api,
+  ApiError,
+  type AgentInfo,
+  type AgentSetup,
+  type AgentUse,
+  type LaunchPlan,
+  type Me,
+  type ModelInfo,
+  type Space,
+} from './api.js'
+import type { Place } from './routes.js'
 
 /**
  * The agents of this computer and their connection to the workbench: which are installed, which are connected, and
@@ -414,9 +426,138 @@ function CustomForm(props: { onAdded: () => void }) {
   )
 }
 
-export function ConnectPage({ me }: { me: Me }) {
+interface GlobalOverview {
+  readonly confirmedNodes: number
+  readonly pendingCandidates: number
+  readonly foundSources?: number
+  readonly sessionCount?: number
+  readonly conversationCount?: number
+}
+
+function MemoryOverview(props: {
+  me: Me
+  openSpacesCount: number
+  currentSpace: Space | undefined
+  model: ModelInfo | undefined
+  unfiledCount: number
+  address: string
+  agentSummary: string
+  agentNote?: string
+  overview: GlobalOverview | undefined
+  onOpen: (place: Place) => void
+}) {
+  const { me, currentSpace, model, overview } = props
+  const modelName = model?.simulated === false ? (model.name ?? '已设置模型') : '模拟模型'
+  return (
+    <section className="panel connect-overview" aria-labelledby="connect-memory-heading">
+      <h3 id="connect-memory-heading">统一全局记忆</h3>
+      <p className="hint">
+        本机 Agent 通过同一个 MCP 入口读取已确认的理解并提出候选，所有空间共享同一个图谱。
+      </p>
+      <div className="overview-stats">
+        <div className="overview-stat">
+          <span>已确认理解</span>
+          <strong data-stat="connect-nodes">
+            {overview === undefined ? '…' : String(overview.confirmedNodes)}
+          </strong>
+        </div>
+        <div className="overview-stat">
+          <span>学习空间</span>
+          <strong data-stat="connect-spaces">{String(props.openSpacesCount)}</strong>
+        </div>
+        <div className="overview-stat">
+          <span>待确认候选</span>
+          <strong data-stat="connect-pending">
+            {overview === undefined ? '…' : String(overview.pendingCandidates)}
+          </strong>
+        </div>
+        <div className="overview-stat">
+          <span>已接入 Agent</span>
+          <strong data-stat="connect-agents">{props.agentSummary}</strong>
+          {props.agentNote !== undefined && <small className="hint">{props.agentNote}</small>}
+        </div>
+      </div>
+      <dl className="overview-facts">
+        <div>
+          <dt>MCP 入口</dt>
+          <dd>
+            <code>{props.address}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>当前空间</dt>
+          <dd>{currentSpace?.name ?? '还没有空间'}</dd>
+        </div>
+        <div>
+          <dt>语言模型</dt>
+          <dd>{modelName}</dd>
+        </div>
+        <div>
+          <dt>运行模式</dt>
+          <dd>{me.mode === 'local' ? '本机单人模式' : '共享服务模式'}</dd>
+        </div>
+      </dl>
+      <div className="overview-links" role="group" aria-label="快捷入口">
+        {currentSpace !== undefined && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => props.onOpen({ kind: 'review', space: currentSpace.id })}
+          >
+            查看待确认
+          </button>
+        )}
+        {me.mode === 'local' && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => props.onOpen({ kind: 'agent-sessions' })}
+          >
+            {overview?.sessionCount === undefined
+              ? '浏览 Agent 会话记录'
+              : `浏览 Agent 会话记录（${overview.sessionCount}）`}
+          </button>
+        )}
+        <button
+          type="button"
+          className="link"
+          onClick={() => props.onOpen({ kind: 'conversations' })}
+        >
+          {overview?.conversationCount === undefined
+            ? '所有对话'
+            : `所有对话（${overview.conversationCount}）`}
+        </button>
+        <button type="button" className="link" onClick={() => props.onOpen({ kind: 'unfiled' })}>
+          {`未分类待确认（${props.unfiledCount}）`}
+        </button>
+        <button type="button" className="link" onClick={() => props.onOpen({ kind: 'model' })}>
+          模型设置
+        </button>
+        {me.sharing && (
+          <button type="button" className="link" onClick={() => props.onOpen({ kind: 'commons' })}>
+            公开成果
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+export function ConnectPage(props: {
+  me: Me
+  agent: AgentSetup
+  onSaveMcp: (servers: AgentSetup['servers']) => Promise<void>
+  onSaveSkills: (ids: readonly string[]) => Promise<void>
+  spaces: readonly Space[]
+  currentSpace: Space | undefined
+  model: ModelInfo | undefined
+  unfiledCount: number
+  onOpen: (place: Place) => void
+}) {
+  const { me, agent, onSaveMcp, onSaveSkills, spaces } = props
   const [agents, setAgents] = useState<readonly AgentInfo[]>()
   const [others, setOthers] = useState<readonly AgentUse[]>([])
+  const [overview, setOverview] = useState<GlobalOverview>()
   const [busy, setBusy] = useState<string>()
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [showMissing, setShowMissing] = useState(false)
@@ -425,6 +566,8 @@ export function ConnectPage({ me }: { me: Me }) {
     folder: string
     problems: readonly { file: string; reason: string }[]
   }>()
+
+  const openSpaces = spaces.filter((space) => !space.archived)
 
   const load = useCallback(() => {
     api
@@ -450,6 +593,49 @@ export function ConnectPage({ me }: { me: Me }) {
     return () => clearInterval(timer)
   }, [load, me.mode])
 
+  useEffect(() => {
+    let active = true
+    const spaceIds = spaces.filter((space) => !space.archived).map((space) => space.id)
+    Promise.all([
+      Promise.all(spaceIds.map((id) => api.understanding(id).catch(() => undefined))),
+      me.mode === 'local'
+        ? api.agentSessions(undefined, '').catch(() => undefined)
+        : Promise.resolve(undefined),
+      api.conversations(false).catch(() => undefined),
+    ])
+      .then(([readings, agentSessions, conversations]) => {
+        if (!active) return
+        let confirmedNodes = 0
+        let pendingCandidates = 0
+        for (const reading of readings) {
+          if (reading === undefined) continue
+          confirmedNodes += reading.nodes.filter(
+            (node) => node.revisedTo === undefined && !node.withdrawn,
+          ).length
+          pendingCandidates += reading.pending.length
+        }
+        setOverview({
+          confirmedNodes,
+          pendingCandidates,
+          ...(agentSessions === undefined
+            ? {}
+            : {
+                foundSources: agentSessions.agents.filter((agent) => agent.found).length,
+                sessionCount: agentSessions.sessions.length,
+              }),
+          ...(conversations === undefined
+            ? {}
+            : { conversationCount: conversations.conversations.length }),
+        })
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [me.mode, spaces])
+
+  const address = `${window.location.origin}/mcp`
+
   if (me.mode === 'shared') {
     return (
       <div className="page connect">
@@ -457,6 +643,17 @@ export function ConnectPage({ me }: { me: Me }) {
         <p className="page-hint">
           这个服务是多人模式，Agent 需要一个令牌才能连接。请联系管理这个服务的人。
         </p>
+        <MemoryOverview
+          me={me}
+          openSpacesCount={openSpaces.length}
+          currentSpace={props.currentSpace}
+          model={props.model}
+          unfiledCount={props.unfiledCount}
+          address={address}
+          agentSummary="多人模式"
+          overview={overview}
+          onOpen={props.onOpen}
+        />
       </div>
     )
   }
@@ -540,7 +737,6 @@ export function ConnectPage({ me }: { me: Me }) {
     />
   )
 
-  const address = `${window.location.origin}/mcp`
   const installed = agents?.filter((agent) => agent.installed) ?? []
   const missing = agents?.filter((agent) => !agent.installed) ?? []
   const connected = installed.filter((agent) => agent.connected === true).length
@@ -552,6 +748,21 @@ export function ConnectPage({ me }: { me: Me }) {
         接入后，Agent
         能取回你确认过的理解，也能提出新的候选理解。候选会出现在“待确认”里，只有你确认的才算数。
       </p>
+
+      <MemoryOverview
+        me={me}
+        openSpacesCount={openSpaces.length}
+        currentSpace={props.currentSpace}
+        model={props.model}
+        unfiledCount={props.unfiledCount}
+        address={address}
+        agentSummary={agents === undefined ? '…' : `${connected} / ${installed.length}`}
+        {...(overview?.foundSources === undefined
+          ? {}
+          : { agentNote: `可识别 ${overview.foundSources} 个会话来源` })}
+        overview={overview}
+        onOpen={props.onOpen}
+      />
 
       {message !== undefined && (
         <p className={message.ok ? 'banner' : 'banner banner-error'} role="status">
@@ -671,6 +882,12 @@ export function ConnectPage({ me }: { me: Me }) {
           label="Claude Code 的接入方式"
           text={`claude mcp add --transport http --scope user episteme ${address}`}
         />
+      </section>
+
+      <section className="panel">
+        <h3>技能与 MCP</h3>
+        <p className="hint">Agent 可以取用哪些积木，以及它还连着哪些 MCP 服务。</p>
+        <AgentPanel info={agent} onSaveMcp={onSaveMcp} onSaveSkills={onSaveSkills} />
       </section>
 
       <section className="panel">

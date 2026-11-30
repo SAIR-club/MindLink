@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { SceneView, SceneWrites } from '@episteme/application'
 import type { SceneRoute, SceneRouteContext } from '@episteme/service'
 import { answerFrom, answerText, relevant, type Answer } from './answer.js'
-import type { Block, Library, Workflow } from './blocks.js'
+import { layersOf, libraryProblems, type Block, type Library, type Workflow } from './blocks.js'
 import type { MaterialStore, SearchHit } from './materials.js'
 import { ModelFailure, type ModelClient } from './model.js'
 import {
@@ -61,6 +61,8 @@ interface LearningOptions {
   readonly library: Library
   readonly now: () => number
   readonly materialsOf: (writes: SceneWrites) => Promise<MaterialStore>
+  /** Saves a flow the person composed. Without it, the page keeps the built-in flows only. */
+  readonly saveFlow?: (flow: Workflow) => Promise<void>
 }
 
 function parsedFocuses(reply: string, count: number): readonly string[] {
@@ -592,13 +594,75 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
           closing,
         }),
       ),
-      blocks: library.blocks.map(({ id, title, interaction, maxRounds }) => ({
+      blocks: library.blocks.map(({ id, title, description, interaction, maxRounds }) => ({
         id,
         title,
+        ...(description === undefined ? {} : { description }),
         interaction,
         ...(maxRounds === undefined ? {} : { maxRounds }),
       })),
+      layers: layersOf(library).map(({ id, title, description, blocks }) => ({
+        id,
+        title,
+        description,
+        blocks,
+      })),
     })),
+    // A flow the person composes from the palette. Its blocks run once for each focus, which is the one shape the
+    // page can promise without a plan editor: every focus gets the same sequence.
+    route('POST', '/workflows', async ({ body }) => {
+      if (options.saveFlow === undefined) {
+        refuse('custom_flows_unavailable', '这个服务只提供内置流程。')
+      }
+      const title = text(body, 'title', 60).trim()
+      if (title === '') refuse('invalid_request', '请给流程起一个名字。')
+      if (!Array.isArray(body['blocks'])) refuse('invalid_request', '流程需要一组积木。')
+      const ids = body['blocks'].map((id) => String(id))
+      if (ids.length === 0) refuse('invalid_request', '流程至少要有一个积木。')
+      if (ids.length > 20) refuse('invalid_request', '一个流程最多 20 个积木。')
+      for (const id of ids) {
+        if (!library.blocks.some((block) => block.id === id)) {
+          refuse('unknown_block', `没有叫 ${id} 的积木。`)
+        }
+      }
+      const flow: Workflow = {
+        id: `custom-${randomUUID().slice(0, 8)}`,
+        title,
+        description: '自己组合的流程。',
+        opening: [],
+        perFocus: ids,
+        closing: [],
+        minutesPerFocus: 10,
+        skipsUnderstood: false,
+      }
+      const problems = libraryProblems({
+        ...library,
+        workflows: [...library.workflows, flow],
+      })
+      if (problems.length > 0) refuse('invalid_request', problems.join('；'))
+      // The array is shared with the plan routes and the server, which persists it beside the graph.
+      const workflows = library.workflows as Workflow[]
+      workflows.push(flow)
+      try {
+        await options.saveFlow(flow)
+      } catch (cause) {
+        workflows.pop()
+        throw cause
+      }
+      return {
+        flow,
+        workflows: library.workflows.map(
+          ({ id, title, description, opening, perFocus, closing }) => ({
+            id,
+            title,
+            description,
+            opening,
+            perFocus,
+            closing,
+          }),
+        ),
+      }
+    }),
     route('GET', '/plans', ({ view, query }) => {
       const space = spaceOf(view, required(query, 'space'))
       return {

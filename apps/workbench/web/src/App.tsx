@@ -20,6 +20,7 @@ import {
   type Citation,
   type Evidence,
   type Failure,
+  type LayerInfo,
   type MaterialSummary,
   type MaterialText,
   type Me,
@@ -38,9 +39,11 @@ import { Commons } from './Commons.js'
 import { LoginPage } from './Login.js'
 import { keptDemoPerson, keepDemoPerson, type DemoPerson } from './demo.js'
 import { AgentSessionsPage } from './AgentSessions.js'
+import { AllMaterialsPage } from './AllMaterials.js'
 import { forkAndOpen } from './branching.js'
 import { ConnectPage } from './Connect.js'
 import { ConversationsPage } from './Conversations.js'
+import { HomeOverview } from './HomeOverview.js'
 import { UnfiledPage } from './Unfiled.js'
 import { ModelPage } from './Model.js'
 import { mergeOutlines, outlineFromRecord } from './outlineFromRecord.js'
@@ -49,13 +52,12 @@ import { PlanShelf, PlanView } from './Learning.js'
 import { MaterialsPage } from './Materials.js'
 import { Outcomes } from './Outcomes.js'
 import {
-  VISION_KINDS,
   hrefOf,
-  isVisionPlace,
   olderPlace,
   opensSide,
   panelOf,
   sectionOf,
+  useLegacyVisionPlace,
   usePlace,
   type Panel,
   type Place,
@@ -65,7 +67,6 @@ import { AgentTurn, LearnerTurn, Links, MarkdownPreview, messageOf } from './Tur
 import { PendingList } from './Pending.js'
 import { Rail } from './Rail.js'
 import { UnderstandingPanel } from './Understanding.js'
-import { VisionDesk } from './Vision.js'
 import { keep, kept } from './storage.js'
 
 type Pane = 'shelf' | 'talk' | 'side' | 'rail'
@@ -93,12 +94,13 @@ function keptWidth(key: string, fallback: number): number {
 
 /** Pages that are the understanding layer already, or that belong to no space, have no rail beside them. */
 const WITHOUT_RAIL: ReadonlySet<Place['kind']> = new Set([
-  ...VISION_KINDS,
+  'home',
   'review',
   'understanding',
   'connect',
   'model',
   'conversations',
+  'all-materials',
   'unfiled',
   'agent-sessions',
   'commons',
@@ -158,7 +160,7 @@ export function App() {
     (person: DemoPerson) => {
       keepDemoPerson(person)
       setDemo(person)
-      navigate('/desk')
+      navigate('/')
     },
     [navigate],
   )
@@ -208,7 +210,7 @@ export function App() {
         current={demo}
         onDemo={chooseDemo}
         onSignedIn={enter}
-        onCancel={() => navigate('/desk')}
+        onCancel={() => navigate('/')}
         onSignOut={leaveDemo}
       />
     )
@@ -269,12 +271,13 @@ function Desk({
     [go],
   )
 
-  // An older link keeps review or understanding in its query: it opens on that page instead.
-  const older = olderPlace(place, window.location.search)
-  const olderHref = older === undefined ? undefined : hrefOf(older, panel)
+  // Older query links and removed Vision addresses land on their classic workbench pages instead.
+  const legacyVision = useLegacyVisionPlace()
+  const redirected = legacyVision ?? olderPlace(place, window.location.search)
+  const redirectedHref = redirected === undefined ? undefined : hrefOf(redirected, panel)
   useEffect(() => {
-    if (olderHref !== undefined) navigate(olderHref, { replace: true })
-  }, [olderHref, navigate])
+    if (redirectedHref !== undefined) navigate(redirectedHref, { replace: true })
+  }, [redirectedHref, navigate])
 
   /** The space on show. Public results have no space of their own, so the last one stays beside them. */
   const [heldSpace, setHeldSpace] = useState<string | undefined>(kept(LAST_SPACE) ?? undefined)
@@ -327,7 +330,8 @@ function Desk({
   const [library, setLibrary] = useState<{
     workflows: readonly WorkflowInfo[]
     blocks: readonly BlockInfo[]
-  }>({ workflows: [], blocks: [] })
+    layers: readonly LayerInfo[]
+  }>({ workflows: [], blocks: [], layers: [] })
   const [agent, setAgent] = useState<AgentSetup>({ servers: [], skills: [], tools: [] })
   const [plans, setPlans] = useState<readonly Plan[]>([])
   const [planNotice, setPlanNotice] = useState<string>()
@@ -434,9 +438,9 @@ function Desk({
     place.kind === 'connect' ||
     place.kind === 'model' ||
     place.kind === 'conversations' ||
+    place.kind === 'all-materials' ||
     place.kind === 'unfiled' ||
-    place.kind === 'agent-sessions' ||
-    isVisionPlace(place)
+    place.kind === 'agent-sessions'
   useEffect(() => {
     if (addressedSpace !== undefined) {
       setHeldSpace(addressedSpace)
@@ -447,11 +451,10 @@ function Desk({
     const last = kept(LAST_SPACE)
     const fallback = (open.find((candidate) => candidate.id === last) ?? open[0])?.id
     setHeldSpace(fallback)
-    if (place.kind === 'home' && fallback !== undefined) {
-      go({ kind: 'space', space: fallback }, here.current.panel, { replace: true })
-      if (!opensSide(here.current.panel)) setPane('talk')
+    if (place.kind === 'home' && spaces.length > 0 && !opensSide(here.current.panel)) {
+      setPane('talk')
     }
-  }, [addressedSpace, listed, needsSpace, spaces, place.kind, go])
+  }, [addressedSpace, listed, needsSpace, place.kind, spaces])
 
   // Public results may be switched off on this service, whatever an old link says.
   useEffect(() => {
@@ -909,27 +912,7 @@ function Desk({
     offer: offerTurn,
     fork: canFork ? forkAt : undefined,
   }
-  if (isVisionPlace(place)) {
-    return (
-      <Links.Provider value={links}>
-        <VisionDesk
-          me={me}
-          place={place}
-          spaces={spaces}
-          listed={listed}
-          spaceId={spaceId}
-          workflows={library.workflows}
-          blocks={library.blocks}
-          model={model}
-          notice={notice}
-          guard={guard}
-          onChanged={decided}
-          onSpaces={setSpaces}
-          onSignIn={onSignIn}
-        />
-      </Links.Provider>
-    )
-  }
+  if (legacyVision !== undefined) return null
 
   return (
     <Links.Provider value={links}>
@@ -1061,6 +1044,17 @@ function Desk({
               <button
                 type="button"
                 className="row"
+                aria-current={place.kind === 'all-materials' ? 'page' : undefined}
+                onClick={() => {
+                  moveTo({ kind: 'all-materials' })
+                  setPane('talk')
+                }}
+              >
+                所有材料
+              </button>
+              <button
+                type="button"
+                className="row"
                 aria-current={place.kind === 'unfiled' ? 'page' : undefined}
                 onClick={() => {
                   moveTo({ kind: 'unfiled' })
@@ -1096,6 +1090,11 @@ function Desk({
           }}
           onNewThread={() => {
             if (spaceId !== undefined) moveTo({ kind: 'new', space: spaceId })
+          }}
+          home={place.kind === 'home' && !welcoming}
+          onHome={() => {
+            moveTo({ kind: 'home' })
+            setPane('talk')
           }}
         />
         <main className="talk">
@@ -1180,7 +1179,26 @@ function Desk({
             </p>
           )}
           {place.kind === 'connect' ? (
-            <ConnectPage me={me} />
+            <ConnectPage
+              me={me}
+              agent={agent}
+              onSaveMcp={async (servers) => {
+                const saved = await api.saveMcp(servers)
+                setAgent((held) => ({ ...held, ...saved }))
+              }}
+              onSaveSkills={async (ids) => {
+                const saved = await api.saveSkills(ids)
+                setAgent((held) => ({ ...held, skills: saved.skills }))
+              }}
+              spaces={spaces}
+              currentSpace={space}
+              model={model}
+              unfiledCount={unfiled}
+              onOpen={(target) => {
+                moveTo(target)
+                setPane('talk')
+              }}
+            />
           ) : place.kind === 'model' ? (
             <ModelPage me={me} model={model} onChanged={setModel} />
           ) : place.kind === 'conversations' ? (
@@ -1188,6 +1206,17 @@ function Desk({
               onOpen={(space, thread) => {
                 moveTo({ kind: 'thread', space, thread })
                 setPane('talk')
+              }}
+            />
+          ) : place.kind === 'all-materials' ? (
+            <AllMaterialsPage
+              spaces={spaces}
+              onOpenSpaceMaterials={(targetSpace, materialId) => {
+                go(
+                  { kind: 'materials', space: targetSpace },
+                  materialId === undefined ? {} : { material: materialId },
+                )
+                setPane(materialId === undefined ? 'talk' : 'side')
               }}
             />
           ) : place.kind === 'unfiled' ? (
@@ -1202,6 +1231,21 @@ function Desk({
             <AgentSessionsPage
               agent={place.agent}
               session={place.session}
+              spaces={spaces}
+              currentSpace={spaceId}
+              onImported={async (targetSpace, offered) => {
+                if (targetSpace === spaceId) {
+                  await madeFromThread(offered)
+                } else if (offered.suggestions.length > 0) {
+                  void api
+                    .relations(
+                      targetSpace,
+                      offered.suggestions.map(({ id }) => id),
+                    )
+                    .catch(() => undefined)
+                }
+              }}
+              onOpenReview={(targetSpace) => moveTo({ kind: 'review', space: targetSpace })}
               onOpen={(agent, session) =>
                 moveTo({
                   kind: 'agent-sessions',
@@ -1227,6 +1271,23 @@ function Desk({
                 enterSpace(created.id)
               }}
             />
+          ) : place.kind === 'home' ? (
+            listed ? (
+              <HomeOverview
+                spaces={spaces}
+                currentSpaceId={spaceId}
+                model={model}
+                version={learned}
+                onOpen={(target) => {
+                  moveTo(target)
+                  setPane('talk')
+                }}
+              />
+            ) : (
+              <p className="working" role="status">
+                正在打开…
+              </p>
+            )
           ) : commons ? (
             <Commons
               me={me.actorId}
@@ -1258,8 +1319,12 @@ function Desk({
                 space={space}
                 materials={materials}
                 open={panel.material}
+                me={me}
                 guard={guard}
                 onChanged={refreshMaterials}
+                onImported={madeFromThread}
+                onOpenReview={() => moveTo({ kind: 'review', space: space.id })}
+                onOpenAgentSessions={() => moveTo({ kind: 'agent-sessions' })}
                 onOpen={(material) => {
                   showPanel({ ...panel, material: material.id })
                   setPane('side')
@@ -1271,7 +1336,14 @@ function Desk({
                 <p className="hint page-hint">
                   这些是从对话里提出来的理解。只有你确认的才会成为你的理解，Agent 不能替你确认。
                 </p>
-                <PendingList pending={understanding.pending} guard={guard} onDecided={decided} />
+                <PendingList
+                  pending={understanding.pending}
+                  space={place.space}
+                  spaceName={space.name}
+                  heldNodes={understanding.nodes}
+                  guard={guard}
+                  onDecided={decided}
+                />
               </div>
             ) : (
               <div className="page understanding">
@@ -1407,6 +1479,9 @@ function Desk({
           ) : (
             <PlanView
               plan={planId}
+              space={spaceId}
+              heldNodes={understanding.nodes}
+              materials={materials}
               blocks={library.blocks}
               workflows={library.workflows}
               notice={planNotice}
@@ -1419,6 +1494,11 @@ function Desk({
               }}
               onCite={cite}
               onCandidates={makeCandidates}
+              onOpenMaterial={(material) => {
+                showPanel({ ...panel, material: material.id })
+                setPane('side')
+              }}
+              onSavedUnderstanding={decided}
               onShowOverview={() => {
                 if (spaceId !== undefined) moveTo({ kind: 'space', space: spaceId })
               }}
@@ -1458,14 +1538,12 @@ function Desk({
             onOpenThread={(id) => moveTo({ kind: 'thread', space: spaceId, thread: id })}
             onTidy={tidyThread}
             outline={shownOutline}
-            agent={agent}
-            onSaveMcp={async (servers) => {
-              const saved = await api.saveMcp(servers)
-              setAgent((held) => ({ ...held, ...saved }))
-            }}
-            onSaveSkills={async (ids) => {
-              const saved = await api.saveSkills(ids)
-              setAgent((held) => ({ ...held, skills: saved.skills }))
+            layers={library.layers}
+            blocks={library.blocks}
+            workflows={library.workflows}
+            onSaveFlow={async (title, blocks) => {
+              const saved = await api.saveFlow(title, blocks)
+              setLibrary((held) => ({ ...held, workflows: saved.workflows }))
             }}
           />
         )}
@@ -1644,6 +1722,8 @@ function Shelf(props: {
   guard: (work: () => Promise<unknown>) => void
   identity: ReactNode
   connect: ReactNode
+  home: boolean
+  onHome: () => void
   onSpaces: (spaces: readonly Space[], selected?: string) => void
   onSelectSpace: (id: string) => void
   onSelectThread: (id: string) => void
@@ -1717,6 +1797,16 @@ function Shelf(props: {
         </button>
       )}
       {props.identity}
+      {spaces.length > 0 && (
+        <button
+          type="button"
+          className="row home-nav-row"
+          aria-current={props.home ? 'page' : undefined}
+          onClick={props.onHome}
+        >
+          首页
+        </button>
+      )}
       <section className="spaces">
         <h2>空间</h2>
         <ul className="list">
@@ -2304,14 +2394,7 @@ function Conversation(props: {
 }
 
 const PAGE_NAMES: Partial<Record<Place['kind'], string>> = {
-  desk: '工作台',
-  'learning-spaces': '学习空间',
-  network: '知识网络',
-  'review-center': '审阅中心',
-  'learning-flow': '学习流程',
-  'shared-outcomes': '共享成果',
-  'my-materials': '我的资料',
-  client: '客户端',
+  home: '首页',
   space: '概览',
   materials: '材料',
   review: '待确认',
@@ -2320,6 +2403,7 @@ const PAGE_NAMES: Partial<Record<Place['kind'], string>> = {
   connect: '接入 Agent',
   model: '模型',
   conversations: '所有对话',
+  'all-materials': '所有材料',
   unfiled: '未分类待确认',
   'agent-sessions': 'Agent 会话记录',
   commons: '公开成果',
