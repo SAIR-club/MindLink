@@ -5,6 +5,8 @@ on:
     branches: [main]
   # Every pull request, whatever it targets: a PR stacked on another PR's branch is checked too.
   pull_request:
+  # The merge queue tests each group of pull requests on top of main before it lands.
+  merge_group:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
