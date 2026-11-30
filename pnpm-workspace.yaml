@@ -5,8 +5,10 @@ packages:
   - 'tests'
 
 allowBuilds:
+  '@google/genai': false
   better-sqlite3: false
   esbuild: true
+  protobufjs: false
   simple-git-hooks: true
 
 overrides:

@@ -1,3 +1,6 @@
+import { Agent } from '@earendil-works/pi-agent-core'
+import { getModel, streamSimple } from '@earendil-works/pi-ai/compat'
+import type { Message } from '@earendil-works/pi-ai'
 import OpenAI from 'openai'
 import { tokenize } from './tokens.js'
 
@@ -18,11 +21,16 @@ export interface ModelReply {
   readonly tokens?: number
 }
 
+export interface CompletionOptions {
+  /** Called with the plain text generated so far, while the model is still writing. */
+  readonly onText?: (soFar: string) => void
+}
+
 export interface ModelClient {
   readonly name: string
   /** True when no language model is involved, so a surface can say so. */
   readonly simulated: boolean
-  complete(messages: readonly ModelMessage[]): Promise<ModelReply>
+  complete(messages: readonly ModelMessage[], options?: CompletionOptions): Promise<ModelReply>
 }
 
 export type ModelFailureCode =
@@ -82,12 +90,47 @@ function failureOf(error: unknown): ModelFailure {
   throw error
 }
 
+function piFailureOf(error: unknown, aborted = false): ModelFailure {
+  if (aborted) {
+    return new ModelFailure('timeout', '模型超时没有回应。可以重试，或换一个更快的模型。')
+  }
+  const message = error instanceof Error ? error.message : String(error)
+  if (/timeout|timed out|abort/i.test(message)) {
+    return new ModelFailure('timeout', '模型超时没有回应。可以重试，或换一个更快的模型。')
+  }
+  if (/401|403|unauthor|api key|credential/i.test(message)) {
+    return new ModelFailure('unauthorized', '模型服务拒绝了凭据。请检查模型配置。')
+  }
+  if (/429|rate limit|quota/i.test(message)) {
+    return new ModelFailure('rate_limited', '模型服务限流或额度不足。请稍后重试。')
+  }
+  return new ModelFailure('unavailable', `模型服务暂时不可用：${message.slice(0, 160)}`)
+}
+
 /** Models that think aloud put it in these tags. It is not the answer. */
 const THINKING = /<think>[\s\S]*?<\/think>/g
 
 export const DEFAULT_OUTPUT_TOKENS = 2048
 
-/** A client for any OpenAI-compatible service, with a timeout and one retry so a failure is bounded. */
+/** Text carried by a pi assistant message. */
+function textOf(message: unknown): string {
+  if (typeof message !== 'object' || message === null) return ''
+  const content = (message as { content?: unknown }).content
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter((part): part is { type: string; text: string } => {
+      const item = part as { type?: unknown; text?: unknown }
+      return item.type === 'text' && typeof item.text === 'string'
+    })
+    .map((part) => part.text)
+    .join('')
+}
+
+/**
+ * The model client. Ordinary calls keep the bounded OpenAI-compatible transport; calls that ask for progress use
+ * pi-agent-core, whose event stream drives the live answer on the page. The workbench's evidence and organisation
+ * rules stay above this boundary.
+ */
 export function remoteModel(options: RemoteModelOptions): ModelClient {
   const client = new OpenAI({
     baseURL: options.baseUrl,
@@ -96,45 +139,118 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
     timeout: options.timeoutMs ?? 60_000,
     maxRetries: 1,
   })
+  const catalog = getModel('openai', 'gpt-4o-mini')
+  const piModel = {
+    ...catalog,
+    api: 'openai-completions',
+    id: options.model,
+    name: options.model,
+    baseUrl: options.baseUrl,
+    maxTokens: options.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
+    reasoning: false,
+  }
+  const timeout = options.timeoutMs ?? 60_000
+
+  const completeOnce = async (
+    messages: readonly ModelMessage[],
+  ): Promise<{
+    readonly text: string
+    readonly tokens: number | undefined
+    readonly cutOff: boolean
+  }> => {
+    let completion: OpenAI.Chat.Completions.ChatCompletion
+    try {
+      completion = await client.chat.completions.create({
+        model: options.model,
+        messages: messages.map(({ role, content }) => ({ role, content })),
+        max_tokens: options.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
+        temperature: 0.2,
+        ...(options.reasoningEffort === undefined
+          ? {}
+          : {
+              reasoning_effort: options.reasoningEffort as OpenAI.ReasoningEffort & string,
+            }),
+      })
+    } catch (error) {
+      throw failureOf(error)
+    }
+    const choice = completion.choices[0]
+    return {
+      text: (choice?.message.content ?? '').replace(THINKING, '').trim(),
+      tokens: completion.usage?.total_tokens,
+      cutOff: choice?.finish_reason === 'length',
+    }
+  }
+
+  const completeStream = async (
+    messages: readonly ModelMessage[],
+    onText: (soFar: string) => void,
+  ): Promise<ModelReply> => {
+    const system = messages
+      .filter((message) => message.role === 'system')
+      .map((message) => message.content)
+      .join('\n\n')
+    const prompt = messages
+      .filter((message) => message.role !== 'system')
+      .map((message) => `${message.role}: ${message.content}`)
+      .join('\n\n')
+    const agent = new Agent({
+      initialState: {
+        systemPrompt: system,
+        model: piModel,
+        tools: [],
+        messages: [] as Message[],
+      },
+      streamFn: (model, context, streamOptions) => streamSimple(model, context, streamOptions),
+      getApiKey: () => options.apiKey ?? 'not-needed',
+    })
+    let soFar = ''
+    const unsubscribe = agent.subscribe((event) => {
+      if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
+        soFar = textOf(event.message).replace(THINKING, '').trim()
+        onText(soFar)
+      }
+    })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let aborted = false
+    try {
+      timer = setTimeout(() => {
+        aborted = true
+        agent.abort()
+      }, timeout)
+      await agent.prompt(prompt)
+      await agent.waitForIdle()
+      const final =
+        soFar === ''
+          ? agent.state.messages
+              .filter((message) => message.role === 'assistant')
+              .map(textOf)
+              .join('')
+              .replace(THINKING, '')
+              .trim()
+          : soFar
+      if (final === '') throw new ModelFailure('empty_reply', '模型没有返回内容。可以重试。')
+      return { text: final }
+    } catch (error) {
+      if (error instanceof ModelFailure) throw error
+      throw piFailureOf(error, aborted)
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+      unsubscribe()
+    }
+  }
+
   return {
     name: options.model,
     simulated: false,
-    async complete(messages) {
-      const once = async (): Promise<{
-        readonly text: string
-        readonly tokens: number | undefined
-        readonly cutOff: boolean
-      }> => {
-        let completion: OpenAI.Chat.Completions.ChatCompletion
-        try {
-          completion = await client.chat.completions.create({
-            model: options.model,
-            messages: messages.map(({ role, content }) => ({ role, content })),
-            max_tokens: options.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
-            temperature: 0.2,
-            ...(options.reasoningEffort === undefined
-              ? {}
-              : {
-                  // Whatever the configured service accepts: providers differ on these values.
-                  reasoning_effort: options.reasoningEffort as OpenAI.ReasoningEffort & string,
-                }),
-          })
-        } catch (error) {
-          throw failureOf(error)
-        }
-        const choice = completion.choices[0]
-        return {
-          text: (choice?.message.content ?? '').replace(THINKING, '').trim(),
-          tokens: completion.usage?.total_tokens,
-          cutOff: choice?.finish_reason === 'length',
-        }
+    async complete(messages, completionOptions) {
+      if (completionOptions?.onText !== undefined) {
+        return completeStream(messages, completionOptions.onText)
       }
-      let reply = await once()
+      let reply = await completeOnce(messages)
       let spent = reply.tokens
-      // A blank reply that was not cut off happens now and then on the same prompt (evaluation round 2): ask once
-      // more, as the client already does for a failed request. One cut off would be cut off again.
       if (reply.text === '' && !reply.cutOff) {
-        reply = await once()
+        reply = await completeOnce(messages)
         spent =
           spent === undefined && reply.tokens === undefined
             ? undefined
@@ -164,7 +280,7 @@ export function budgeted(
     name: model.name,
     simulated: model.simulated,
     spent: () => ({ calls, tokens }),
-    async complete(messages) {
+    async complete(messages, options) {
       if (calls >= limits.maxCalls || tokens >= limits.maxTokens) {
         throw new ModelFailure(
           'budget_exhausted',
@@ -172,7 +288,7 @@ export function budgeted(
         )
       }
       calls += 1
-      const reply = await model.complete(messages)
+      const reply = await model.complete(messages, options)
       tokens += reply.tokens ?? 0
       return reply
     },

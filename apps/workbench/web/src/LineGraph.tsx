@@ -31,6 +31,8 @@ type Row =
       readonly topic: Outline['topics'][number]
       readonly points: readonly { readonly text: string; readonly turn: string }[]
       readonly showGist: boolean
+      /** The branch row above already carries this title, so the topic does not repeat it. */
+      readonly named: boolean
       readonly lane: number
       readonly at: number
       readonly branchId?: string
@@ -83,7 +85,13 @@ function uniquePoints(
 function sameLine(left: string, right: string): boolean {
   const a = left.replace(/[^\p{L}\p{N}]/gu, '')
   const b = right.replace(/[^\p{L}\p{N}]/gu, '')
-  return a !== '' && b !== '' && (a.includes(b) || b.includes(a))
+  if (a === '' || b === '') return false
+  if (a.includes(b) || b.includes(a)) return true
+  const one = grams(left)
+  const two = grams(right)
+  let shared = 0
+  for (const gram of one) if (two.has(gram)) shared += 1
+  return shared / Math.min(one.size, two.size) >= 0.4
 }
 
 export function LineGraph({
@@ -102,20 +110,8 @@ export function LineGraph({
 
   const rows = useMemo<readonly Row[]>(() => {
     const children = sessions.filter((session) => session.parent?.thread === current)
-    const byFork = new Map(children.map((session) => [session.parent?.turn ?? '', session]))
-    const byId = new Map(children.map((session) => [session.id, session]))
-    const branchFor = (topic: Outline['topics'][number]): Session | undefined => {
-      const mark = topic.branch
-      if (mark !== undefined) {
-        const fork = byFork.get(mark.turn)
-        if (fork !== undefined) return fork
-        const direct = byId.get(mark.turn)
-        if (direct !== undefined) return direct
-        const named = children.find((session) => sameLine(session.title, mark.title))
-        if (named !== undefined) return named
-      }
-      return children.find((session) => sameLine(session.title, topic.title))
-    }
+    const branchFor = (topic: Outline['topics'][number]): Session | undefined =>
+      children.find((session) => sameLine(session.title, topic.title))
 
     const listed: Row[] = []
     const counters = new Map<string, number>()
@@ -129,6 +125,10 @@ export function LineGraph({
         !repeats(topic.title, topic.gist) &&
         !points.some((point) => repeats(topic.gist, point.text))
       const branch = branchFor(topic)
+      const firstOnBranch =
+        branch !== undefined &&
+        (counters.get(branch.id) ?? 0) === 0 &&
+        repeats(branch.title, topic.title)
       const sort =
         branch === undefined
           ? Math.min(...points.map((point) => at(point.turn)))
@@ -140,20 +140,18 @@ export function LineGraph({
         topic,
         points,
         showGist,
+        named: firstOnBranch,
         lane: branch === undefined ? 0 : 1,
         at: sort,
         ...(branch === undefined ? {} : { branchId: branch.id }),
       })
     }
-    const covered = new Set(
-      listed
-        .filter((row) => row.kind === 'topic' && row.lane === 0)
-        .flatMap((row) => (row.kind === 'topic' ? row.points.map((point) => point.turn) : [])),
-    )
+    // Every branch gets its own invisible trunk point. The curve starts there, never at whichever topic happened
+    // to mention the same turn, so all branches share one exact anchor on the main line.
     const anchored = new Set<string>()
     for (const session of children) {
       const turn = session.parent?.turn ?? ''
-      if (turn !== '' && !covered.has(turn) && !anchored.has(turn)) {
+      if (turn !== '' && !anchored.has(turn)) {
         anchored.add(turn)
         listed.push({ key: `anchor-${turn}`, kind: 'anchor', lane: 0, at: at(turn), turn })
       }
@@ -169,12 +167,17 @@ export function LineGraph({
       })
     }
     for (const merge of outline.merges ?? []) {
+      // A merge is the conclusion the branch handed back. It belongs after that branch's own content, so the
+      // return curve leaves the end of the branch line instead of cutting across it.
+      const lastOnBranch = listed
+        .filter((row) => row.kind === 'topic' && row.branchId === merge.branch)
+        .reduce((last, row) => Math.max(last, row.at), at(merge.anchor))
       listed.push({
         key: `merge-${merge.id}`,
         kind: 'merge',
         merge,
         lane: 0,
-        at: at(merge.anchor) + 0.8,
+        at: lastOnBranch + 0.8,
         branch: merge.branch,
       })
     }
@@ -206,6 +209,8 @@ export function LineGraph({
         }
       }
       const paths: { d: string; live: boolean }[] = []
+      // Where each branch lane ends: below the branch's last topic, so the lane runs beside the content it holds.
+      const laneEnds = new Map<string, { x: number; y: number }>()
       const trunk = rows.filter((row) => row.lane === 0)
       const first = center(trunk[0]?.key)
       const last = center(trunk[trunk.length - 1]?.key)
@@ -214,7 +219,7 @@ export function LineGraph({
       }
       for (const row of rows) {
         if (row.kind !== 'branch') continue
-        const from = center(sourceKeyOf.get(row.from) ?? `anchor-${row.from}`)
+        const from = center(`anchor-${row.from}`) ?? center(sourceKeyOf.get(row.from))
         const to = center(row.key)
         if (from === undefined || to === undefined) continue
         paths.push({
@@ -224,20 +229,28 @@ export function LineGraph({
         const line = rows.filter(
           (item) => item.kind === 'topic' && item.branchId === row.session.id,
         )
-        const end = center(line.at(-1)?.key)
+        const lastKey = line.at(-1)?.key
+        const end = center(lastKey)
         if (end !== undefined && end.y > to.y) {
-          paths.push({ d: `M${to.x} ${to.y} L${end.x} ${end.y}`, live: false })
+          const node = panel.querySelector<HTMLElement>(`[data-key="${lastKey ?? ''}"]`)
+          const bottom =
+            node === null ? end.y : node.getBoundingClientRect().bottom - svgBox.top - 3
+          const laneEnd = { x: to.x, y: Math.max(end.y, bottom) }
+          laneEnds.set(row.session.id, laneEnd)
+          paths.push({ d: `M${to.x} ${to.y} L${laneEnd.x} ${laneEnd.y}`, live: false })
         } else {
           paths.push({ d: `M${to.x} ${to.y} L${to.x} ${to.y + 20}`, live: true })
         }
       }
       for (const row of rows) {
         if (row.kind !== 'merge') continue
-        const branch = center(`branch-${row.branch}`)
+        const own = rows.filter((item) => item.kind === 'topic' && item.branchId === row.branch)
+        const from =
+          laneEnds.get(row.branch) ?? center(own.at(-1)?.key) ?? center(`branch-${row.branch}`)
         const to = center(row.key)
-        if (branch === undefined || to === undefined) continue
+        if (from === undefined || to === undefined) continue
         paths.push({
-          d: `M${branch.x} ${branch.y} C${branch.x} ${branch.y + 18} ${to.x} ${to.y - 16} ${to.x} ${to.y}`,
+          d: `M${from.x} ${from.y} C${from.x} ${from.y + 18} ${to.x} ${to.y - 16} ${to.x} ${to.y}`,
           live: true,
         })
       }
@@ -249,6 +262,7 @@ export function LineGraph({
           return path
         }),
       )
+      svg.setAttribute('width', String(panel.clientWidth))
       svg.setAttribute('height', String(panel.offsetHeight))
     }
     draw()
@@ -283,7 +297,7 @@ export function LineGraph({
               style={{ '--lane': row.lane } as CSSProperties}
             >
               <span className="line-dot" aria-hidden="true" />
-              <h4>{row.topic.title}</h4>
+              {!row.named && <h4>{row.topic.title}</h4>}
               {row.showGist && <p className="line-gist">{row.topic.gist}</p>}
               <ul className="line-points">
                 {row.points.map((point) => (

@@ -34,6 +34,7 @@ import {
 } from './api.js'
 import { Commons, SignIn } from './Commons.js'
 import { AgentSessionsPage } from './AgentSessions.js'
+import { forkAndOpen } from './branching.js'
 import { ConnectPage } from './Connect.js'
 import { ConversationsPage } from './Conversations.js'
 import { UnfiledPage } from './Unfiled.js'
@@ -56,7 +57,7 @@ import {
   type Place,
   type Section,
 } from './routes.js'
-import { AgentTurn, LearnerTurn, Links, messageOf } from './Turns.js'
+import { AgentTurn, LearnerTurn, Links, MarkdownPreview, messageOf } from './Turns.js'
 import { PendingList } from './Pending.js'
 import { Rail } from './Rail.js'
 import { UnderstandingPanel } from './Understanding.js'
@@ -266,6 +267,14 @@ function Desk({
   )
   const [notice, setNotice] = useState<string>()
   const [asking, setAsking] = useState(false)
+  const [pendingAnswer, setPendingAnswer] = useState<
+    | {
+        readonly space: string
+        readonly thread: string | undefined
+        readonly text: string
+      }
+    | undefined
+  >()
   const [askSeed, setAskSeed] = useState<{ readonly text: string; readonly nonce: number }>()
   const [failed, setFailed] = useState<{ question: string; failure: Failure }>()
   const [library, setLibrary] = useState<{
@@ -501,11 +510,15 @@ function Desk({
     let current = true
     void api
       .organize(spaceId, threadId)
-      .then(async (next) => {
-        if (!current) return
-        setOutline(next)
+      .catch(() => undefined)
+      .then(async () => {
+        // The outline endpoint reads the stored summary; the organizer may have just failed on a background call.
+        const shown = await api.outline(spaceId, threadId)
         const listed = await api.sessions(spaceId)
-        if (current) setSessions(listed.sessions)
+        if (current) {
+          setOutline(shown)
+          setSessions(listed.sessions)
+        }
       })
       .catch(() => {
         if (current) setOutline({ topics: [] })
@@ -576,6 +589,7 @@ function Desk({
   const ask = (question: string, retry: boolean): void => {
     if (spaceId === undefined) return
     setAsking(true)
+    setPendingAnswer({ space: spaceId, thread: threadId, text: '' })
     setFailed(undefined)
     if (panel.turn !== undefined) {
       const { turn: _dropped, ...rest } = panel
@@ -586,9 +600,12 @@ function Desk({
     }
     guard(async () => {
       try {
-        const asked = await api.ask(spaceId, question, threadId, retry)
+        const asked = await api.ask(spaceId, question, threadId, retry, (text) =>
+          setPendingAnswer({ space: spaceId, thread: threadId, text }),
+        )
         setTurns((await api.session(asked.thread)).turns)
         setTurnsOf(asked.thread)
+        setPendingAnswer(undefined)
         setSessions((await api.sessions(spaceId)).sessions)
         if (asked.thread !== threadId) {
           threadInHand.current = asked.thread
@@ -672,9 +689,19 @@ function Desk({
   /** A new line of the conversation on show, opened at once. The original stays where it was. */
   const forkAt = async (turn: string): Promise<void> => {
     if (spaceId === undefined || threadId === undefined) return
-    const { session } = await api.fork(spaceId, threadId, turn)
-    setSessions((await api.sessions(spaceId)).sessions)
-    moveTo({ kind: 'thread', space: spaceId, thread: session.id })
+    const shown = turnsOf === threadId ? turns : []
+    const at = shown.findIndex((candidate) => candidate.id === turn)
+    const source = shown[at]
+    const answer = source?.speaker === 'learner' ? shown[at + 1] : undefined
+    // A branch from a question keeps the answer that belongs to it; the answer continues on the new line.
+    const point = answer?.speaker === 'agent' ? answer.id : turn
+    await forkAndOpen(
+      spaceId,
+      threadId,
+      point,
+      (id) => moveTo({ kind: 'thread', space: spaceId, thread: id }),
+      setSessions,
+    )
   }
   const canFork =
     spaceId !== undefined &&
@@ -1214,6 +1241,13 @@ function Desk({
               onForkPoint={(parent) => jumpTo(parent.thread, parent.turn)}
               turns={turnsOf === threadId ? turns : undefined}
               asking={asking}
+              pendingText={
+                pendingAnswer !== undefined &&
+                pendingAnswer.space === spaceId &&
+                pendingAnswer.thread === threadId
+                  ? pendingAnswer.text
+                  : undefined
+              }
               failed={failed}
               onAsk={ask}
               onCite={cite}
@@ -1498,7 +1532,7 @@ function Shelf(props: {
       <div className="shelf-head">
         <h1 className="wordmark">
           <img src="./icon.svg" alt="" />
-          Episteme
+          MindLink
         </h1>
         <button
           type="button"
@@ -1854,6 +1888,7 @@ function Conversation(props: {
   /** Undefined while the conversation's turns are being read, so another conversation's never show under its name. */
   turns: readonly Turn[] | undefined
   asking: boolean
+  pendingText: string | undefined
   failed: { question: string; failure: Failure } | undefined
   onAsk: (question: string, retry: boolean) => void
   onCite: (citation: Citation, evidence?: Evidence) => void
@@ -1865,7 +1900,7 @@ function Conversation(props: {
   /** Called once the seed is in the composer, so returning to the page does not write over what was typed since. */
   onSeedUsed?: () => void
 }) {
-  const { space, asking, failed } = props
+  const { space, asking, pendingText, failed } = props
   const loading = props.turns === undefined
   const turns = props.turns ?? []
   const [draft, setDraft] = useState('')
@@ -1982,10 +2017,15 @@ function Conversation(props: {
         )}
         {turns.length > 0 && props.extract}
         {own.map(shown)}
-        {asking && (
+        {pendingText === '' && (
           <p className="working" role="status">
-            正在查材料并回答…
+            正在回答…
           </p>
+        )}
+        {pendingText !== undefined && pendingText !== '' && (
+          <div className="pending-answer" aria-busy="true">
+            <MarkdownPreview text={pendingText} />
+          </div>
         )}
         {failed !== undefined && (
           <div className="failed" role="alert">
