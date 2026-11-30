@@ -244,6 +244,13 @@ export function organizerState(view: SceneView, thread: string): Pick<Organized,
   return { merges }
 }
 
+/** The branches whose conclusions the organizer already brought back to their parent. */
+export function mergedBranchIds(view: SceneView): ReadonlySet<string> {
+  return new Set(
+    view.records.list(MERGE_PREFIX).map((record) => (record.value as OrganizerMerge).branch),
+  )
+}
+
 function latestSummary(
   view: SceneView,
   thread: string,

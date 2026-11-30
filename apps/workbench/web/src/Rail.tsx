@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { BlockPanel } from './BlockPanel.js'
+import { BranchIcon } from './BranchIcon.js'
 import type {
   BlockInfo,
   LayerInfo,
@@ -317,27 +318,7 @@ function LineButton({ chip, onOpen }: { chip: LineChip; onOpen: (thread: string)
         if (!chip.active) onOpen(chip.id)
       }}
     >
-      <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" fill="none">
-        {chip.kind === 'root' ? (
-          <circle cx="8" cy="8" r="3" stroke="currentColor" strokeWidth="1.4" />
-        ) : chip.kind === 'parent' ? (
-          <path
-            d="M13 8H3m3.2-3.5L3 8l3.2 3.5"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ) : (
-          <path
-            d="M4 13V8.5A2.5 2.5 0 0 1 6.5 6H13m-2.6-2.5L13 6l-2.6 2.5"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-      </svg>
+      <BranchIcon state={chip.state} size={13} />
       <span>{chip.label}</span>
     </button>
   )

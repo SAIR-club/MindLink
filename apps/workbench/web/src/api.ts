@@ -50,6 +50,8 @@ export interface Session {
   readonly parent?: { readonly thread: string; readonly turn: string }
   /** Turns said on this line itself, not carried over from the one it left. */
   readonly ownTurns?: number
+  /** Whether the organizer has merged this branch back into the line it left. */
+  readonly merged?: boolean
 }
 
 export interface AgentSetup {
