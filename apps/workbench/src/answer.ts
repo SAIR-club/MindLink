@@ -1,5 +1,6 @@
+import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { SearchHit } from './materials.js'
-import type { ModelClient, ModelMessage } from './model.js'
+import type { CompletionOptions, ModelClient, ModelMessage } from './model.js'
 import { coverage } from './tokens.js'
 
 /**
@@ -366,6 +367,12 @@ export interface AskInput {
   readonly recalled?: readonly RecalledUnderstanding[]
   /** Receives the plain answer so far while the model writes. */
   readonly onText?: (soFar: string) => void
+  /** MCP tools the agent may call while answering. */
+  readonly tools?: readonly AgentTool[]
+  /** Named system sections, used for the person's enabled skills. */
+  readonly sections?: Readonly<Record<string, string>>
+  /** Called when the agent starts a tool call. */
+  readonly onToolCall?: (label: string) => void
 }
 
 /** Answers from `hits`, or reports that the material does not cover the question. A model failure propagates. */
@@ -377,6 +384,9 @@ export async function answerFrom({
   instruction,
   recalled = [],
   onText,
+  tools,
+  sections,
+  onToolCall,
 }: AskInput): Promise<Answer> {
   const cleanPreview = (text: string): string =>
     text
@@ -384,6 +394,18 @@ export async function answerFrom({
       .replaceAll(INFERENCE_MARK, '')
       .replace(/\[\d+\]/g, '')
       .trim()
+  const completion = (): CompletionOptions | undefined =>
+    onText === undefined &&
+    tools === undefined &&
+    sections === undefined &&
+    onToolCall === undefined
+      ? undefined
+      : {
+          ...(onText === undefined ? {} : { onText: (text: string) => onText(cleanPreview(text)) }),
+          ...(tools === undefined ? {} : { tools }),
+          ...(sections === undefined ? {} : { sections }),
+          ...(onToolCall === undefined ? {} : { onToolCall }),
+        }
   const withRecalled = (answer: Answer): Answer =>
     recalled.length === 0 ? answer : { ...answer, recalled }
   const usable = relevant(hits)
@@ -396,7 +418,7 @@ export async function answerFrom({
         ...history.slice(-MAX_HISTORY),
         { role: 'user', content: question },
       ],
-      onText === undefined ? undefined : { onText: (text: string) => onText(cleanPreview(text)) },
+      completion(),
     )
     const segments: AnswerSegment[] = parse(reply.text).map(({ marks: _marks, ...sentence }) => ({
       ...sentence,
@@ -415,7 +437,7 @@ export async function answerFrom({
   }
   const reply = await model.complete(
     promptFor(question, usable, history, instruction, recalled),
-    onText === undefined ? undefined : { onText: (text: string) => onText(cleanPreview(text)) },
+    completion(),
   )
   return withRecalled(checkReply(reply.text, citationsOf(usable), model))
 }
