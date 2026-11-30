@@ -195,7 +195,7 @@ export function HomeOverview(props: {
 
   return (
     <div className="page home-overview">
-      <h2 className="space-title">今日概览</h2>
+      <h2 className="space-title">所有空间概览</h2>
       <p className="hint page-hint">
         当前共 {snapshots.length} 个未归档空间，使用{modelName}
         。待确认的候选只有由你决定后才会写入图谱。
@@ -211,7 +211,7 @@ export function HomeOverview(props: {
           <strong data-stat="home-pending">{String(totalPending)}</strong>
         </div>
         <div className="overview-stat">
-          <span>已学时长</span>
+          <span>累计已学时长</span>
           <strong data-stat="home-minutes">{`${totalMinutes} 分钟`}</strong>
         </div>
         <div className="overview-stat">

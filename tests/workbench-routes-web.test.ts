@@ -107,7 +107,7 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
     await page.getByRole('button', { name: '线性代数', exact: true }).waitFor()
     // With a space there is nothing to welcome to: the home address shows the cross-space overview.
     await page.goto(service.workspaceUrl ?? '')
-    await main().getByRole('heading', { name: '今日概览' }).waitFor()
+    await main().getByRole('heading', { name: '所有空间概览' }).waitFor()
     await main().getByText('线性代数').first().waitFor()
     expect(await page.getByText('把读过的东西').count()).toBe(0)
   }, 60_000)
@@ -413,7 +413,7 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
     const fresh = await page.context().newPage()
     await fresh.goto('about:blank')
     await fresh.goto(`${service.workspaceUrl ?? ''}#/`)
-    await fresh.getByRole('heading', { name: '今日概览' }).waitFor()
+    await fresh.getByRole('heading', { name: '所有空间概览' }).waitFor()
     await fresh.getByRole('main').getByText('机器学习').first().waitFor()
 
     // Staying on `/` keeps history clean, so going back leaves instead of bouncing.
