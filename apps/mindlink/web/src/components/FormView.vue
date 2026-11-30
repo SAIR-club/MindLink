@@ -7,7 +7,7 @@ import { initialValues, missingMessage, type Field, type Values } from '../form.
  * A form: labelled fields, a submit button, and the refusal's text when the service says no.
  *
  * While `submit` runs the button is disabled, so a slow request is not sent twice. A required field left empty
- * is caught here, before anything is sent. Build a level or dimension field with `levelField` / `dimensionField`,
+ * is caught here, before anything is sent. Build a level field with `levelField`,
  * so it offers what the vocabulary lists.
  */
 
@@ -74,7 +74,7 @@ async function send(): Promise<void> {
         :required="field.required === true"
         :placeholder="field.placeholder"
       />
-      <input
+      <input class="ui-input"
         v-else
         v-model="values[field.name]"
         type="text"
@@ -84,6 +84,6 @@ async function send(): Promise<void> {
       />
     </label>
     <p class="form-error" role="alert">{{ message }}</p>
-    <button type="submit" :disabled="busy">{{ submitLabel }}</button>
+    <button class="ui-button" type="submit" :disabled="busy">{{ submitLabel }}</button>
   </form>
 </template>
