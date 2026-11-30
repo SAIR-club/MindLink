@@ -29,8 +29,11 @@ type Row =
       readonly key: string
       readonly kind: 'topic'
       readonly topic: Outline['topics'][number]
+      readonly points: readonly { readonly text: string; readonly turn: string }[]
+      readonly showGist: boolean
       readonly lane: number
       readonly at: number
+      readonly branchId?: string
     }
   | {
       readonly key: string
@@ -49,6 +52,40 @@ type Row =
       readonly branch: string
     }
 
+function grams(text: string): ReadonlySet<string> {
+  const clean = text.replace(/[^\p{L}\p{N}]/gu, '')
+  const found = new Set<string>()
+  for (let index = 0; index + 1 < clean.length; index += 1) found.add(clean.slice(index, index + 2))
+  return found
+}
+
+/** The gist and a point that say the same thing should appear once. */
+function repeats(left: string, right: string): boolean {
+  const a = grams(left)
+  const b = grams(right)
+  if (a.size === 0 || b.size === 0) return false
+  let shared = 0
+  for (const gram of a) if (b.has(gram)) shared += 1
+  return shared / Math.min(a.size, b.size) >= 0.58
+}
+
+function uniquePoints(
+  points: readonly { readonly text: string; readonly turn: string }[],
+): readonly { readonly text: string; readonly turn: string }[] {
+  const kept: { readonly text: string; readonly turn: string }[] = []
+  for (const point of points) {
+    if (kept.some((other) => repeats(other.text, point.text))) continue
+    kept.push(point)
+  }
+  return kept
+}
+
+function sameLine(left: string, right: string): boolean {
+  const a = left.replace(/[^\p{L}\p{N}]/gu, '')
+  const b = right.replace(/[^\p{L}\p{N}]/gu, '')
+  return a !== '' && b !== '' && (a.includes(b) || b.includes(a))
+}
+
 export function LineGraph({
   outline,
   sessions,
@@ -64,21 +101,55 @@ export function LineGraph({
     indexOf.get(turn ?? '') ?? Number.MAX_SAFE_INTEGER
 
   const rows = useMemo<readonly Row[]>(() => {
-    const topics = outline.topics
-      .map((topic) => ({
-        ...topic,
-        sort: Math.min(...topic.points.map((point) => at(point.turn))),
-      }))
-      .sort((a, b) => a.sort - b.sort)
-    const listed: Row[] = topics.map((topic) => ({
-      key: topic.id,
-      kind: 'topic',
-      topic,
-      lane: 0,
-      at: topic.sort,
-    }))
     const children = sessions.filter((session) => session.parent?.thread === current)
-    const covered = new Set(topics.flatMap((topic) => topic.points.map((point) => point.turn)))
+    const byFork = new Map(children.map((session) => [session.parent?.turn ?? '', session]))
+    const byId = new Map(children.map((session) => [session.id, session]))
+    const branchFor = (topic: Outline['topics'][number]): Session | undefined => {
+      const mark = topic.branch
+      if (mark !== undefined) {
+        const fork = byFork.get(mark.turn)
+        if (fork !== undefined) return fork
+        const direct = byId.get(mark.turn)
+        if (direct !== undefined) return direct
+        const named = children.find((session) => sameLine(session.title, mark.title))
+        if (named !== undefined) return named
+      }
+      return children.find((session) => sameLine(session.title, topic.title))
+    }
+
+    const listed: Row[] = []
+    const counters = new Map<string, number>()
+    for (const topic of outline.topics) {
+      const points = uniquePoints(
+        topic.points.filter((point) => !repeats(topic.title, point.text)),
+      ).slice(0, 3)
+      if (points.length === 0) continue
+      const showGist =
+        topic.gist.trim() !== '' &&
+        !repeats(topic.title, topic.gist) &&
+        !points.some((point) => repeats(topic.gist, point.text))
+      const branch = branchFor(topic)
+      const sort =
+        branch === undefined
+          ? Math.min(...points.map((point) => at(point.turn)))
+          : at(branch.parent?.turn) + 1 + (counters.get(branch.id) ?? 0) * 0.01
+      if (branch !== undefined) counters.set(branch.id, (counters.get(branch.id) ?? 0) + 1)
+      listed.push({
+        key: topic.id,
+        kind: 'topic',
+        topic,
+        points,
+        showGist,
+        lane: branch === undefined ? 0 : 1,
+        at: sort,
+        ...(branch === undefined ? {} : { branchId: branch.id }),
+      })
+    }
+    const covered = new Set(
+      listed
+        .filter((row) => row.kind === 'topic' && row.lane === 0)
+        .flatMap((row) => (row.kind === 'topic' ? row.points.map((point) => point.turn) : [])),
+    )
     const anchored = new Set<string>()
     for (const session of children) {
       const turn = session.parent?.turn ?? ''
@@ -114,7 +185,7 @@ export function LineGraph({
     const found = new Map<string, string>()
     for (const row of rows) {
       if (row.kind !== 'topic') continue
-      for (const point of row.topic.points) found.set(point.turn, row.key)
+      for (const point of row.points) found.set(point.turn, row.key)
     }
     return found
   }, [rows])
@@ -150,7 +221,15 @@ export function LineGraph({
           d: `M${from.x} ${from.y} C${from.x} ${from.y + 18} ${to.x} ${to.y - 16} ${to.x} ${to.y}`,
           live: false,
         })
-        paths.push({ d: `M${to.x} ${to.y} L${to.x} ${to.y + 20}`, live: true })
+        const line = rows.filter(
+          (item) => item.kind === 'topic' && item.branchId === row.session.id,
+        )
+        const end = center(line.at(-1)?.key)
+        if (end !== undefined && end.y > to.y) {
+          paths.push({ d: `M${to.x} ${to.y} L${end.x} ${end.y}`, live: false })
+        } else {
+          paths.push({ d: `M${to.x} ${to.y} L${to.x} ${to.y + 20}`, live: true })
+        }
       }
       for (const row of rows) {
         if (row.kind !== 'merge') continue
@@ -205,9 +284,9 @@ export function LineGraph({
             >
               <span className="line-dot" aria-hidden="true" />
               <h4>{row.topic.title}</h4>
-              {row.topic.gist !== '' && <p className="line-gist">{row.topic.gist}</p>}
+              {row.showGist && <p className="line-gist">{row.topic.gist}</p>}
               <ul className="line-points">
-                {row.topic.points.map((point) => (
+                {row.points.map((point) => (
                   <li key={`${row.key}-${point.turn}`}>
                     <button
                       type="button"

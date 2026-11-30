@@ -3280,13 +3280,18 @@ li[data-status="skipped"] > span:first-child {
 }
 
 .line-anchor {
-  min-height: 22px;
+  min-height: 0;
   padding-top: 0;
   padding-bottom: 0;
+  border-top: 0;
 }
 
 .line-anchor .line-dot {
-  top: 7px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  background: transparent;
 }
 
 .line-node h4 {
