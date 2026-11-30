@@ -139,7 +139,6 @@ export interface Outline {
     readonly gist: string
     readonly points: readonly { readonly text: string; readonly turn: string }[]
     readonly blocks?: readonly SummaryBlock[]
-    readonly branch?: { readonly title: string; readonly turn: string }
   }[]
   readonly branches?: readonly {
     readonly id: string

@@ -34,6 +34,7 @@ import {
 } from './api.js'
 import { Commons, SignIn } from './Commons.js'
 import { AgentSessionsPage } from './AgentSessions.js'
+import { forkAndOpen } from './branching.js'
 import { ConnectPage } from './Connect.js'
 import { ConversationsPage } from './Conversations.js'
 import { UnfiledPage } from './Unfiled.js'
@@ -672,9 +673,13 @@ function Desk({
   /** A new line of the conversation on show, opened at once. The original stays where it was. */
   const forkAt = async (turn: string): Promise<void> => {
     if (spaceId === undefined || threadId === undefined) return
-    const { session } = await api.fork(spaceId, threadId, turn)
-    setSessions((await api.sessions(spaceId)).sessions)
-    moveTo({ kind: 'thread', space: spaceId, thread: session.id })
+    await forkAndOpen(
+      spaceId,
+      threadId,
+      turn,
+      (id) => moveTo({ kind: 'thread', space: spaceId, thread: id }),
+      setSessions,
+    )
   }
   const canFork =
     spaceId !== undefined &&

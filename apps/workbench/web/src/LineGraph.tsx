@@ -102,20 +102,8 @@ export function LineGraph({
 
   const rows = useMemo<readonly Row[]>(() => {
     const children = sessions.filter((session) => session.parent?.thread === current)
-    const byFork = new Map(children.map((session) => [session.parent?.turn ?? '', session]))
-    const byId = new Map(children.map((session) => [session.id, session]))
-    const branchFor = (topic: Outline['topics'][number]): Session | undefined => {
-      const mark = topic.branch
-      if (mark !== undefined) {
-        const fork = byFork.get(mark.turn)
-        if (fork !== undefined) return fork
-        const direct = byId.get(mark.turn)
-        if (direct !== undefined) return direct
-        const named = children.find((session) => sameLine(session.title, mark.title))
-        if (named !== undefined) return named
-      }
-      return children.find((session) => sameLine(session.title, topic.title))
-    }
+    const branchFor = (topic: Outline['topics'][number]): Session | undefined =>
+      children.find((session) => sameLine(session.title, topic.title))
 
     const listed: Row[] = []
     const counters = new Map<string, number>()
