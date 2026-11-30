@@ -264,6 +264,18 @@ describe('candidates', () => {
     expect(node?.origin).toMatchObject({ speaker: 'model', basis: 'inferred', turn: asked.reply })
   })
 
+  it('strips Markdown bold markers from distilled candidate labels', async () => {
+    const model = new ScriptedModel()
+    model.reply = '**位置编码**把序列的**顺序**告诉模型。[1]'
+    await start(model)
+    const space = await spaceWithNotes()
+    const asked = await ask(space, '位置编码的作用是什么')
+    await call(`${scene}/candidates`, { space: space.id, thread: asked.thread, reply: asked.reply })
+    const { pending } = await held(space)
+    expect(pending[0]?.proposal.label).toBe('位置编码把序列的顺序告诉模型。')
+    expect(pending[0]?.proposal.label).not.toContain('**')
+  })
+
   it('decides whose words a thread candidate is by where the quote is, not what the model says', async () => {
     const model = new ScriptedModel()
     await start(model)
@@ -914,8 +926,9 @@ describe('reusing', () => {
       { nodeId: node.nodeId, label: node.label, conflict: false },
     ])
     const prompt = model.calls.at(-1)?.at(-1)?.content ?? ''
-    expect(prompt).toContain(`<prior>\n- ${node.label}`)
-    expect(prompt).toContain('不是材料')
+    expect(prompt).toContain(`<confirmed>\n- ${node.label}`)
+    expect(prompt).not.toContain('<prior>')
+    expect(prompt).toContain('不要提到任何标签名')
     // Being recalled does not make it a citation.
     expect(asked.answer?.citations.every((citation) => citation.quote !== node.label)).toBe(true)
   })
