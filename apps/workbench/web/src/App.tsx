@@ -689,10 +689,16 @@ function Desk({
   /** A new line of the conversation on show, opened at once. The original stays where it was. */
   const forkAt = async (turn: string): Promise<void> => {
     if (spaceId === undefined || threadId === undefined) return
+    const shown = turnsOf === threadId ? turns : []
+    const at = shown.findIndex((candidate) => candidate.id === turn)
+    const source = shown[at]
+    const answer = source?.speaker === 'learner' ? shown[at + 1] : undefined
+    // A branch from a question keeps the answer that belongs to it; the answer continues on the new line.
+    const point = answer?.speaker === 'agent' ? answer.id : turn
     await forkAndOpen(
       spaceId,
       threadId,
-      turn,
+      point,
       (id) => moveTo({ kind: 'thread', space: spaceId, thread: id }),
       setSessions,
     )

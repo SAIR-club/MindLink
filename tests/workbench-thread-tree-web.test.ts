@@ -176,7 +176,9 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
       .getByRole('button', { name: /^回到《位置编码有什么用 · 分支 1》的分叉处$/ })
       .click()
     await page.waitForURL(new RegExp(`\\?turn=turn_[^#]+#/spaces/[^/]+/threads/${first}$`))
-    await page.locator('[data-focused="true"]').getByText('顺序为什么重要').waitFor()
+    await main()
+      .getByRole('button', { name: /^回到《位置编码有什么用》的分叉处$/ })
+      .waitFor()
 
     // A refresh and a restart keep the tree.
     await page.reload()

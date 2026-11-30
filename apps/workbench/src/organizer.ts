@@ -244,10 +244,23 @@ export function organizerState(view: SceneView, thread: string): Pick<Organized,
   return { merges }
 }
 
-function latestSummaries(view: SceneView, thread: string): readonly OrganizerTopic[] {
+function latestSummary(
+  view: SceneView,
+  thread: string,
+): { topics: readonly OrganizerTopic[]; upTo: string | undefined } {
   const record = view.records.get(`${SUMMARY_PREFIX}${thread}`)
-  if (record === undefined) return []
-  return (record.value as { topics?: readonly OrganizerTopic[] }).topics ?? []
+  if (record === undefined) return { topics: [], upTo: undefined }
+  const value = record.value as { topics?: readonly OrganizerTopic[]; upTo?: string }
+  return { topics: value.topics ?? [], upTo: value.upTo }
+}
+
+export async function saveSummary(
+  view: SceneView,
+  thread: string,
+  topics: readonly OrganizerTopic[],
+  upTo: string | undefined,
+): Promise<void> {
+  await view.records.put(`${SUMMARY_PREFIX}${thread}`, { topics, upTo })
 }
 
 function parseReply(
@@ -340,8 +353,16 @@ async function runOrganizer(
   }
   const turns = ownTurns(current.turns, thread)
   const state = organizerState(view, thread)
-  const topics = latestSummaries(view, thread)
-  if (turns.length < MIN_TURNS || model.simulated) return { topics, ...state }
+  const stored = latestSummary(view, thread)
+  const topics = stored.topics
+  const latestTurn = turns.at(-1)?.id
+  if (
+    turns.length < MIN_TURNS ||
+    model.simulated ||
+    (topics.length > 0 && stored.upTo === latestTurn)
+  ) {
+    return { topics, ...state }
+  }
   const children = childrenOf(view, thread)
   const reply = await model.complete([
     { role: 'system', content: SYSTEM },
@@ -408,7 +429,7 @@ async function runOrganizer(
   }
 
   if (parsed.topics.length > 0) {
-    await view.records.put(`${SUMMARY_PREFIX}${thread}`, { topics: parsed.topics })
+    await saveSummary(view, thread, parsed.topics, latestTurn)
   }
   return {
     topics: parsed.topics.length > 0 ? parsed.topics : topics,
@@ -439,11 +460,11 @@ export function organizerRoutes(options: {
     } catch (error) {
       if (!(error instanceof ModelFailure)) throw error
       return {
-        topics: latestSummaries(view, thread),
+        topics: latestSummary(view, thread).topics,
         ...organizerState(view, thread),
         failure: { code: error.code, message: error.message, retryable: error.retryable },
       }
     }
   }
-  return { organize, organizerState, latestSummaries }
+  return { organize, organizerState, latestSummary, saveSummary }
 }

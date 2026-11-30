@@ -83,7 +83,13 @@ function uniquePoints(
 function sameLine(left: string, right: string): boolean {
   const a = left.replace(/[^\p{L}\p{N}]/gu, '')
   const b = right.replace(/[^\p{L}\p{N}]/gu, '')
-  return a !== '' && b !== '' && (a.includes(b) || b.includes(a))
+  if (a === '' || b === '') return false
+  if (a.includes(b) || b.includes(a)) return true
+  const one = grams(left)
+  const two = grams(right)
+  let shared = 0
+  for (const gram of one) if (two.has(gram)) shared += 1
+  return shared / Math.min(one.size, two.size) >= 0.4
 }
 
 export function LineGraph({

@@ -632,9 +632,12 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       }
       const turns = ownTurns(thread.turns, thread.thread.id).slice(-60)
       const state = organizer.organizerState(view, thread.thread.id)
+      const stored = organizer.latestSummary(view, thread.thread.id)
+      const latestTurn = turns.at(-1)?.id
       if (turns.length === 0) return { topics: [], ...state }
-      if (model.simulated)
-        return { topics: organizer.latestSummaries(view, thread.thread.id), ...state }
+      if (model.simulated || (stored.topics.length > 0 && stored.upTo === latestTurn)) {
+        return { topics: stored.topics, ...state }
+      }
       const dialogue = turns
         .map(
           (turn) =>
@@ -646,11 +649,13 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
           { role: 'system', content: OUTLINE_SYSTEM },
           { role: 'user', content: dialogue },
         ])
-        return { ...outlineOf(reply.text, new Set(turns.map((turn) => turn.id))), ...state }
+        const next = outlineOf(reply.text, new Set(turns.map((turn) => turn.id)))
+        await organizer.saveSummary(view, thread.thread.id, next.topics, latestTurn)
+        return { ...next, ...state }
       } catch (error) {
         if (!(error instanceof ModelFailure)) throw error
         return {
-          topics: [],
+          topics: stored.topics,
           ...state,
           failure: { code: error.code, message: error.message, retryable: error.retryable },
         }
