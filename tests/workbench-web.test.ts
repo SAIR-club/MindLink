@@ -140,6 +140,8 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await close()
     await open()
 
+    await page.getByRole('heading', { name: '今日概览' }).waitFor()
+    await page.getByRole('button', { name: '进入概览' }).click()
     await page.getByRole('heading', { name: '机器学习' }).waitFor()
     await page.getByRole('button', { name: '材料（1）' }).click()
     await page
@@ -335,6 +337,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
 
     await close()
     await open()
+    await page.getByRole('button', { name: '进入概览' }).click()
     await page.getByRole('button', { name: '回到“注意力”' }).click()
     await page.getByRole('heading', { name: '注意力' }).waitFor()
     await page.locator('.answer', { hasText: '举一个例子' }).waitFor()
