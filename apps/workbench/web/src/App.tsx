@@ -1149,6 +1149,14 @@ function Desk({
                 const saved = await api.saveSkills(ids)
                 setAgent((held) => ({ ...held, skills: saved.skills }))
               }}
+              spaces={spaces}
+              currentSpace={space}
+              model={model}
+              unfiledCount={unfiled}
+              onOpen={(target) => {
+                moveTo(target)
+                setPane('talk')
+              }}
             />
           ) : place.kind === 'model' ? (
             <ModelPage me={me} model={model} onChanged={setModel} />
