@@ -35,7 +35,9 @@ import {
   type WorkflowInfo,
 } from './api.js'
 import { ComposerMenu, type PickerItem } from './ComposerMenu.js'
-import { Commons, SignIn } from './Commons.js'
+import { Commons } from './Commons.js'
+import { LoginPage } from './Login.js'
+import { keptDemoPerson, keepDemoPerson, type DemoPerson } from './demo.js'
 import { AgentSessionsPage } from './AgentSessions.js'
 import { AllMaterialsPage } from './AllMaterials.js'
 import { forkAndOpen } from './branching.js'
@@ -126,7 +128,10 @@ interface Cited {
 }
 
 export function App() {
+  const place = usePlace()
+  const [, navigate] = useLocation()
   const [me, setMe] = useState<Me>()
+  const [demo, setDemo] = useState<DemoPerson | undefined>(() => keptDemoPerson())
   const [signingIn, setSigningIn] = useState(false)
   const [problem, setProblem] = useState<string>()
 
@@ -146,6 +151,26 @@ export function App() {
 
   useEffect(enter, [enter])
 
+  const startSignIn = useCallback(() => {
+    if (me?.mode === 'local') navigate('/login')
+    else setSigningIn(true)
+  }, [me?.mode, navigate])
+
+  const chooseDemo = useCallback(
+    (person: DemoPerson) => {
+      keepDemoPerson(person)
+      setDemo(person)
+      navigate('/')
+    },
+    [navigate],
+  )
+
+  const leaveDemo = useCallback(() => {
+    keepDemoPerson(undefined)
+    setDemo(undefined)
+    navigate('/login')
+  }, [navigate])
+
   // An installed window can open while the service is away; coming back to it tries again.
   const away = problem !== undefined
   useEffect(() => {
@@ -160,7 +185,8 @@ export function App() {
 
   if (signingIn) {
     return (
-      <SignIn
+      <LoginPage
+        mode="shared"
         onSignedIn={enter}
         {...(me === undefined ? {} : { onCancel: () => setSigningIn(false) })}
       />
@@ -177,9 +203,26 @@ export function App() {
     )
   }
   if (me === undefined) return null
+  if (place.kind === 'login') {
+    return (
+      <LoginPage
+        mode={me.mode}
+        current={demo}
+        onDemo={chooseDemo}
+        onSignedIn={enter}
+        onCancel={() => navigate('/')}
+        onSignOut={leaveDemo}
+      />
+    )
+  }
+  // A demonstration name is shown instead of the local actor's; the graph and everything written stay theirs.
+  const shown =
+    demo !== undefined && me.mode === 'local'
+      ? { ...me, names: { ...me.names, [me.actorId]: demo.name } }
+      : me
   return (
     // Everything held on the page is one person's, so changing person starts it over.
-    <Desk key={me.actorId} me={me} onNames={setMe} onSignIn={() => setSigningIn(true)} />
+    <Desk key={shown.actorId} me={shown} onNames={setMe} onSignIn={startSignIn} />
   )
 }
 
@@ -1553,14 +1596,25 @@ function Identity(props: {
   onSignIn: () => void
 }) {
   const { me } = props
-  if (!me.sharing && me.mode !== 'shared') return null
+  const named = me.names[me.actorId]
+  if (!me.sharing && me.mode !== 'shared' && named === undefined) {
+    return (
+      <section className="identity">
+        <p className="hint">
+          <button type="button" className="link" onClick={props.onSignIn}>
+            登录 / 切换演示身份
+          </button>
+        </p>
+      </section>
+    )
+  }
   return (
     <section className="identity">
-      {me.mode === 'shared' && (
+      {(me.mode === 'shared' || named !== undefined) && (
         <p className="hint">
-          现在是 {me.names[me.actorId] ?? '你'}。{' '}
+          现在是 {named ?? '你'}。{' '}
           <button type="button" className="link" onClick={props.onSignIn}>
-            换一个身份
+            {me.mode === 'shared' ? '换一个身份' : '切换演示身份'}
           </button>
         </p>
       )}

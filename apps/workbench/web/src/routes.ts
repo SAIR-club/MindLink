@@ -8,6 +8,8 @@ import { useRoute } from 'wouter'
 
 export type Place =
   | { readonly kind: 'home' }
+  /** The way in when a course service has accounts, or a demonstration identity on one machine. */
+  | { readonly kind: 'login' }
   | { readonly kind: 'commons'; readonly publication?: string }
   /** How an agent connects to this service. */
   | { readonly kind: 'connect' }
@@ -111,6 +113,7 @@ export function useLegacyVisionPlace(): Place | undefined {
 }
 
 export function usePlace(): Place {
+  const [login] = useRoute('/login')
   const [connect] = useRoute('/connect')
   const [modelPage] = useRoute('/model')
   const [conversations] = useRoute('/conversations')
@@ -125,6 +128,7 @@ export function usePlace(): Place {
   const [, review] = useRoute('/spaces/:space/review')
   const [, understanding] = useRoute('/spaces/:space/understanding/:node?')
   const [, space] = useRoute('/spaces/:space')
+  if (login) return { kind: 'login' }
   if (connect) return { kind: 'connect' }
   if (modelPage) return { kind: 'model' }
   if (conversations) return { kind: 'conversations' }
@@ -162,6 +166,8 @@ function pathOf(place: Place): string {
   switch (place.kind) {
     case 'home':
       return '/'
+    case 'login':
+      return '/login'
     case 'commons':
       return place.publication === undefined ? '/commons' : `/commons/${part(place.publication)}`
     case 'connect':
