@@ -47,6 +47,8 @@ export type Place =
   | { readonly kind: 'model' }
   /** Every conversation of the workbench, to rename and archive. */
   | { readonly kind: 'conversations' }
+  /** Every uploaded material across open spaces, grouped by space. */
+  | { readonly kind: 'all-materials' }
   /** What waits for the person's decision but was proposed outside any space. */
   | { readonly kind: 'unfiled' }
   /** The conversations the agents of this computer keep, or one of them. */
@@ -103,6 +105,7 @@ export function usePlace(): Place {
   const [connect] = useRoute('/connect')
   const [modelPage] = useRoute('/model')
   const [conversations] = useRoute('/conversations')
+  const [allMaterials] = useRoute('/materials')
   const [unfiled] = useRoute('/unfiled')
   const [, agentSessions] = useRoute('/agent-sessions/:agent?/:session?')
   const [, commons] = useRoute('/commons/:publication?')
@@ -163,6 +166,7 @@ export function usePlace(): Place {
   if (connect) return { kind: 'connect' }
   if (modelPage) return { kind: 'model' }
   if (conversations) return { kind: 'conversations' }
+  if (allMaterials) return { kind: 'all-materials' }
   if (unfiled) return { kind: 'unfiled' }
   if (agentSessions !== null) {
     const { agent, session } = agentSessions
@@ -218,6 +222,8 @@ function pathOf(place: Place): string {
       return '/model'
     case 'conversations':
       return '/conversations'
+    case 'all-materials':
+      return '/materials'
     case 'unfiled':
       return '/unfiled'
     case 'agent-sessions':

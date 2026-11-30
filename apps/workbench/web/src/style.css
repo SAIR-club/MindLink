@@ -4028,6 +4028,25 @@ li[data-status="skipped"] > span:first-child {
   border-radius: var(--radius-control);
 }
 
+.all-materials-groups {
+  display: grid;
+  gap: 18px;
+}
+
+.all-materials-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.all-materials-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 /*
  * The published workbench. The first-level navigation and its four main pages use one blue-green card theme;
  * every count and label they show comes from the service's REST reads.
