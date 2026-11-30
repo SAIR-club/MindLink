@@ -6,6 +6,8 @@ import {
   type Citation,
   type Evidence,
   type Failure,
+  type HeldNode,
+  type MaterialSummary,
   type Plan,
   type PlanDetail,
   type PlanProposal,
@@ -179,6 +181,9 @@ interface Sent {
 
 export function PlanView(props: {
   plan: string
+  space?: string | undefined
+  heldNodes?: readonly HeldNode[] | undefined
+  materials?: readonly MaterialSummary[] | undefined
   blocks: readonly BlockInfo[]
   workflows: readonly WorkflowInfo[]
   notice: string | undefined
@@ -186,6 +191,8 @@ export function PlanView(props: {
   onChanged: () => void
   onCite: (citation: Citation, evidence?: Evidence) => void
   onCandidates: (thread: string, reply: string) => Promise<string | undefined>
+  onOpenMaterial?: (material: MaterialSummary) => void
+  onSavedUnderstanding?: () => Promise<void>
   onShowOverview: () => void
   /** A way to turn what was said here into items for review. */
   extract?: ReactNode
@@ -195,12 +202,17 @@ export function PlanView(props: {
   const [working, setWorking] = useState(false)
   const [failed, setFailed] = useState<{ sent: Sent; failure: Failure }>()
   const [editing, setEditing] = useState(false)
+  const [noteDraft, setNoteDraft] = useState('')
+  const [savingNote, setSavingNote] = useState(false)
+  const [savedNote, setSavedNote] = useState<string>()
   const end = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setDetail(undefined)
     setFailed(undefined)
     setEditing(false)
+    setNoteDraft('')
+    setSavedNote(undefined)
     guard(async () => setDetail(await api.plan(props.plan)))
   }, [props.plan, guard])
 
@@ -219,8 +231,35 @@ export function PlanView(props: {
   const titleOf = (id: string): string => props.blocks.find((block) => block.id === id)?.title ?? id
   const started = plan.steps.some((step) => step.status !== 'pending' && step.status !== 'skipped')
   const step = plan.steps.find((candidate) => candidate.status === 'active')
+  const focusStep =
+    step ?? plan.steps.find((candidate) => candidate.status === 'pending') ?? plan.steps[0]
+  const doneCount = plan.steps.filter((candidate) => candidate.status === 'done').length
+  const progress = plan.steps.length === 0 ? 0 : Math.round((doneCount / plan.steps.length) * 100)
+  const keyConcepts = (props.heldNodes ?? [])
+    .filter((node) => node.revisedTo === undefined && !node.withdrawn)
+    .slice(0, 6)
+  const quickMaterials = (props.materials ?? []).slice(0, 4)
+  const hasNotes = plan.steps.some((candidate) => candidate.note !== undefined)
   const block = props.blocks.find((candidate) => candidate.id === step?.block)
   const workflow = props.workflows.find((candidate) => candidate.id === plan.workflow)
+
+  const saveUnderstanding = (): void => {
+    const words = noteDraft.trim()
+    if (props.space === undefined || words === '' || savingNote) return
+    const targetSpace = props.space
+    setSavingNote(true)
+    setSavedNote(undefined)
+    guard(async () => {
+      try {
+        await api.saveUnderstanding(targetSpace, words)
+        setNoteDraft('')
+        setSavedNote(words)
+        await props.onSavedUnderstanding?.()
+      } finally {
+        setSavingNote(false)
+      }
+    })
+  }
 
   const reload = async (): Promise<void> => {
     setDetail(await api.plan(plan.id))
@@ -298,36 +337,133 @@ export function PlanView(props: {
             }
           />
         ) : (
-          <details className="plan-steps" open={!started}>
-            <summary>
-              计划（{plan.steps.filter((candidate) => candidate.status === 'done').length} /{' '}
-              {plan.steps.length}）
-            </summary>
-            <ol>
-              {plan.steps.map((candidate) => (
-                <li key={candidate.id} data-status={candidate.status}>
-                  <span>
-                    {titleOf(candidate.block)}：{candidate.focus}
-                  </span>
-                  <span className="hint">
-                    {candidate.status === 'skipped'
-                      ? (candidate.note ?? '跳过')
-                      : `${candidate.minutes} 分钟${candidate.note === undefined ? '' : `。${candidate.note}`}`}
-                  </span>
-                  <Disputable
-                    attempt={detail.attempts?.find((attempt) => attempt.step === candidate.id)}
-                    onChange={dispute}
-                  />
-                </li>
-              ))}
-            </ol>
-            {plan.status !== 'done' && (
-              <button type="button" className="link" onClick={() => setEditing(true)}>
-                修改计划
-              </button>
-            )}
-          </details>
+          <section className="flow-steps-section" aria-label="步骤进度">
+            <div className="flow-progress">
+              <h3 className="flow-steps-heading">步骤进度</h3>
+              <div
+                className="flow-progress-bar"
+                role="progressbar"
+                aria-label="学习进度"
+                aria-valuenow={progress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <span style={{ width: `${progress}%` }} />
+              </div>
+              <span className="hint">{`${doneCount} / ${plan.steps.length} 步`}</span>
+            </div>
+            <details className="plan-steps" open={!started || hasNotes}>
+              <summary>
+                计划（{doneCount} / {plan.steps.length}）
+              </summary>
+              <ol>
+                {plan.steps.map((candidate) => (
+                  <li key={candidate.id} data-status={candidate.status}>
+                    <span>
+                      {titleOf(candidate.block)}：{candidate.focus}
+                    </span>
+                    <span className="hint">
+                      {candidate.status === 'skipped'
+                        ? (candidate.note ?? '跳过')
+                        : `${candidate.minutes} 分钟${candidate.note === undefined ? '' : `。${candidate.note}`}`}
+                    </span>
+                    <Disputable
+                      attempt={detail.attempts?.find((attempt) => attempt.step === candidate.id)}
+                      onChange={dispute}
+                    />
+                  </li>
+                ))}
+              </ol>
+              {plan.status !== 'done' && (
+                <button type="button" className="link" onClick={() => setEditing(true)}>
+                  修改计划
+                </button>
+              )}
+            </details>
+          </section>
         )}
+        <details className="panel flow-panel" open={!started}>
+          <summary>学习流程面板（本轮目标、关键概念与直接保存理解）</summary>
+          <div className="flow-grid">
+            <div className="flow-card">
+              <h4>本轮目标</h4>
+              <p>
+                {focusStep === undefined
+                  ? plan.topic
+                  : `${titleOf(focusStep.block)}：${focusStep.focus}`}
+              </p>
+            </div>
+            <div className="flow-card">
+              <h4>关键概念</h4>
+              {keyConcepts.length === 0 ? (
+                <p className="hint">还没有已确认概念。</p>
+              ) : (
+                <ul className="flow-chips">
+                  {keyConcepts.map((node) => (
+                    <li key={node.nodeId}>{node.label}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="flow-card">
+              <h4>快速参考资料</h4>
+              {quickMaterials.length === 0 ? (
+                <p className="hint">当前空间还没有资料。</p>
+              ) : (
+                <ul className="flow-materials">
+                  {quickMaterials.map((material) => (
+                    <li key={material.id}>
+                      {props.onOpenMaterial === undefined ? (
+                        material.title
+                      ) : (
+                        <button
+                          type="button"
+                          className="link"
+                          onClick={() => props.onOpenMaterial?.(material)}
+                        >
+                          {material.title}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+          {props.space !== undefined && (
+            <div className="flow-note-form">
+              <label>
+                记下你的理解
+                <textarea
+                  aria-label="记下你的理解"
+                  rows={3}
+                  value={noteDraft}
+                  placeholder="用自己的话总结当前理解，保存为可复用的理解节点…"
+                  onChange={(event) => setNoteDraft(event.target.value)}
+                />
+              </label>
+              <p className="hint">
+                最终输出预览：
+                {noteDraft.trim() === '' ? '你的总结会显示在这里。' : noteDraft.trim()}
+              </p>
+              <div className="flow-note-actions">
+                <button
+                  type="button"
+                  className="ui-button"
+                  disabled={savingNote || noteDraft.trim() === ''}
+                  onClick={saveUnderstanding}
+                >
+                  {savingNote ? '正在保存…' : '保存为可复用的理解节点'}
+                </button>
+              </div>
+              {savedNote !== undefined && (
+                <p className="banner" role="status">
+                  已保存为可复用节点：{savedNote}
+                </p>
+              )}
+            </div>
+          )}
+        </details>
         {turns.map((turn: Turn) =>
           turn.speaker === 'learner' ? (
             <LearnerTurn key={turn.id} turn={turn} thread={plan.thread} />
