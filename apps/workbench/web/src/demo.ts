@@ -24,12 +24,16 @@ export interface DemoPerson {
 export interface DemoNode {
   readonly id: string
   readonly label: string
+  /** Who first confirmed it. */
   readonly person: string
+  /** Others who confirmed or cited it since, so several hands show on one node. */
+  readonly also?: readonly string[]
   /** The space the understanding lives in, for the detail card. */
   readonly space: string
-  readonly x: number
-  readonly y: number
-  readonly size: number
+  /** The day it was first confirmed, as month-day: the drawing grows along these. */
+  readonly day: string
+  /** The person's own words for it. */
+  readonly words: string
 }
 
 export interface DemoEdge {
@@ -81,75 +85,107 @@ export const DEMO_PEOPLE: readonly DemoPerson[] = [
   },
 ]
 
+/** In the order the four spaces are drawn, top to bottom. */
+export const DEMO_SPACES: readonly string[] = ['具身智能', '机器学习基础', '课程答疑', '课程设计']
+
 export const DEMO_NODES: readonly DemoNode[] = [
-  { id: 'embodied', label: '具身智能', person: 'lin', space: '具身智能', x: 404, y: 262, size: 33 },
-  {
-    id: 'world-model',
-    label: '世界模型',
-    person: 'lin',
-    space: '具身智能',
-    x: 268,
-    y: 160,
-    size: 27,
-  },
   {
     id: 'predictive',
     label: '预测编码',
     person: 'chen',
     space: '机器学习基础',
-    x: 154,
-    y: 264,
-    size: 25,
+    day: '11-10',
+    words: '大脑一直在猜下一刻会看到什么，只把猜错的部分往上传。',
   },
   {
     id: 'free-energy',
     label: '自由能原理',
     person: 'chen',
     space: '机器学习基础',
-    x: 170,
-    y: 398,
-    size: 22,
+    day: '11-11',
+    words: '生物体在减少“意外”，预测编码是它的一种实现方式。',
+  },
+  {
+    id: 'world-model',
+    label: '世界模型',
+    person: 'lin',
+    also: ['chen'],
+    space: '具身智能',
+    day: '11-12',
+    words: '世界模型不是预测下一个词，是预测下一步会发生什么。',
+  },
+  {
+    id: 'embodied',
+    label: '具身智能',
+    person: 'lin',
+    space: '具身智能',
+    day: '11-14',
+    words: '智能要在身体和环境的来回里长出来，不只在文本里。',
   },
   {
     id: 'representation',
     label: '表征学习',
     person: 'chen',
     space: '机器学习基础',
-    x: 326,
-    y: 414,
-    size: 24,
+    day: '11-16',
+    words: '好的表征让下游任务变简单，预测得准是一个信号。',
   },
   {
     id: 'generalize',
     label: '泛化',
     person: 'chen',
     space: '机器学习基础',
-    x: 470,
-    y: 438,
-    size: 20,
+    day: '11-18',
+    words: '表征抓住的是规律而不是样本，才谈得上泛化。',
   },
   {
     id: 'self-improve',
     label: '自我改进',
     person: 'lin',
     space: '具身智能',
-    x: 560,
-    y: 154,
-    size: 25,
+    day: '11-20',
+    words: '能用世界模型在脑子里试错，才能不靠人教也变好。',
   },
-  { id: 'policy', label: '策略梯度', person: 'zhou', space: '课程答疑', x: 682, y: 250, size: 27 },
+  {
+    id: 'goal',
+    label: '课程目标',
+    person: 'su',
+    space: '课程设计',
+    day: '11-21',
+    words: '本周要能说清楚：为什么预测能力不等于理解。',
+  },
+  {
+    id: 'policy',
+    label: '策略梯度',
+    person: 'zhou',
+    space: '课程答疑',
+    day: '11-23',
+    words: '策略梯度卡住时，先回去看奖励是怎么定义的。',
+  },
   {
     id: 'feedback',
     label: '人类反馈',
     person: 'zhou',
     space: '课程答疑',
-    x: 642,
-    y: 392,
-    size: 24,
+    day: '11-25',
+    words: '人类反馈补的是奖励里说不清的那部分偏好。',
   },
-  { id: 'reward', label: '奖励建模', person: 'zhou', space: '课程答疑', x: 738, y: 462, size: 20 },
-  { id: 'goal', label: '课程目标', person: 'su', space: '课程设计', x: 566, y: 66, size: 22 },
-  { id: 'assessment', label: '评估', person: 'su', space: '课程设计', x: 700, y: 98, size: 20 },
+  {
+    id: 'assessment',
+    label: '评估',
+    person: 'su',
+    space: '课程设计',
+    day: '11-27',
+    words: '评估要看同学能不能把具身的例子讲回到课程目标上。',
+  },
+  {
+    id: 'reward',
+    label: '奖励建模',
+    person: 'zhou',
+    space: '课程答疑',
+    day: '11-30',
+    words: '奖励模型学的是人更喜欢哪一个，不是哪一个对。',
+  },
 ]
 
 export interface DemoActivity {
@@ -202,11 +238,13 @@ export function keepDemoPerson(person: DemoPerson | undefined): void {
   }
 }
 
-/** Nodes this person contributed, for highlighting one hand in the shared drawing. */
+/** Nodes this person contributed to, first or since, for highlighting one hand in the shared drawing. */
 export function demoNodesOf(person: string | undefined): ReadonlySet<string> {
   return new Set(
     person === undefined
       ? []
-      : DEMO_NODES.filter((node) => node.person === person).map((node) => node.id),
+      : DEMO_NODES.filter(
+          (node) => node.person === person || node.also?.includes(person) === true,
+        ).map((node) => node.id),
   )
 }

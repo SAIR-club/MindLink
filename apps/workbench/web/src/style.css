@@ -4970,10 +4970,10 @@ li[data-status="skipped"] > span:first-child {
 .login-visual .demo-graph {
   width: 100%;
   height: 100%;
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 
-.login-visual .demo-graph > svg {
+.login-visual .demo-graph-stage > svg {
   height: 100%;
   max-height: none;
   min-height: 0;
@@ -5351,118 +5351,227 @@ li[data-status="skipped"] > span:first-child {
   color: var(--login-soft);
 }
 
-/* The drawing of the shared graph, used on the sign-in page and above shared outcomes. */
+/* The drawing of the shared graph, used on the sign-in page and above shared outcomes: lanes by space, time left to right. */
 .demo-graph {
   display: grid;
   min-width: 0;
-  gap: 8px;
+  gap: 6px;
 }
 
-.demo-graph > svg {
+.demo-graph-stage {
+  position: relative;
+  min-height: 0;
+}
+
+.demo-graph-stage > svg {
+  display: block;
   width: 100%;
   height: auto;
-  display: block;
   overflow: visible;
 }
 
+.demo-ground {
+  fill: transparent;
+}
+
+.demo-lane-rule {
+  stroke: #d8ece8;
+  stroke-width: 1;
+  stroke-dasharray: 4 6;
+}
+
+.demo-lane-tag {
+  fill: #ffffff;
+  stroke: #d8ece8;
+  stroke-width: 1;
+}
+
+.demo-lane-name {
+  fill: #335b57;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.demo-axis {
+  stroke: #b7d3cf;
+  stroke-width: 1.5;
+}
+
+.demo-axis-arrow {
+  fill: #b7d3cf;
+}
+
+.demo-tick-rule {
+  stroke: #e3f0ed;
+  stroke-width: 1;
+  stroke-dasharray: 2 6;
+}
+
+.demo-tick {
+  fill: #ffffff;
+  stroke: #13998f;
+  stroke-width: 2;
+}
+
+.demo-tick-label {
+  fill: #5f7f7c;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* An arrow from earlier understanding to what was built on it, in the colour of the later hand. */
+.demo-edge {
+  transition: opacity 160ms var(--ml-ease-out);
+}
+
+.demo-edge path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  opacity: 0.8;
+}
+
+.demo-edge .demo-edge-head {
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.9;
+}
+
+.demo-edge-contradicts path:first-child {
+  stroke-dasharray: 5 4;
+}
+
+.demo-edge-belongs path:first-child {
+  stroke-dasharray: 2 5;
+}
+
+.demo-edge[data-dim="true"] {
+  opacity: 0.16;
+}
+
+/* A node: white, ringed in the colours of everyone who confirmed or cited it. */
 .demo-node {
   cursor: pointer;
   outline: none;
   transition: opacity 160ms var(--ml-ease-out);
 }
 
-.demo-node:focus-visible circle {
-  stroke-width: 3;
+.demo-node[data-dim="true"] {
+  opacity: 0.32;
+}
+
+.demo-node-face {
+  fill: #ffffff;
+}
+
+.demo-node[data-pinned="true"] .demo-node-face,
+.demo-node:focus-visible .demo-node-face {
+  filter: drop-shadow(0 0 7px rgba(19, 153, 143, 0.45));
+}
+
+.demo-node-ring {
+  fill: none;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+}
+
+.demo-node:is(:hover, :focus-visible, [data-pinned="true"]) .demo-node-ring {
+  stroke-width: 6;
 }
 
 .demo-node-initial {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
   pointer-events: none;
 }
 
 .demo-node-label {
-  fill: #335b57;
-  font-size: 11.5px;
+  fill: #234a46;
+  font-size: 12.5px;
   font-weight: 600;
+  paint-order: stroke;
+  stroke: #f4fbfa;
+  stroke-width: 4px;
+  stroke-linejoin: round;
   pointer-events: none;
 }
 
-.demo-edge {
-  fill: none;
-  stroke: #8aa8a4;
-  stroke-width: 1.35;
-  transition: opacity 160ms var(--ml-ease-out);
-}
-
-.demo-edge-contradicts {
-  stroke: #c06253;
-  stroke-dasharray: 5 4;
-}
-
-.demo-edge-evolves {
-  stroke: #5b7f7b;
-  stroke-width: 1.6;
-}
-
-.demo-edge-belongs {
-  stroke-dasharray: 2 5;
-  opacity: 0.56;
-}
-
-.demo-graph-foot {
+/* Who said it: shown on pointing, pinned by a click, never a legend to decode. */
+.demo-graph-card {
+  position: absolute;
+  z-index: 2;
   display: grid;
-  gap: 8px;
-}
-
-.demo-graph-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  color: var(--login-soft, #5f7f7c);
-  font-size: 11px;
-}
-
-.demo-graph-legend span {
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
+  width: 232px;
+  padding: 11px 13px 12px;
+  transform: translate(-50%, calc(-100% - 30px));
+  border: 1px solid #d8ece8;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(29, 102, 96, 0.14);
+  color: #335b57;
+  font-size: 12px;
+  line-height: 1.55;
+  pointer-events: none;
 }
 
-.demo-graph-legend i {
-  width: 7px;
-  height: 7px;
+.demo-graph-card[data-below="true"] {
+  transform: translate(-50%, 34px);
+}
+
+.demo-graph-card strong {
+  color: #173c3a;
+  font-size: 14px;
+}
+
+.demo-graph-card ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.demo-graph-card li {
+  display: grid;
+  grid-template-columns: 9px auto 1fr;
+  align-items: center;
+  gap: 7px;
+}
+
+.demo-graph-card li i {
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
 }
 
-.demo-graph-note {
-  display: grid;
-  gap: 2px;
-  padding: 10px 13px;
-  border: 1px solid var(--login-line, #d8ece8);
-  border-radius: 13px;
-  background: rgba(255, 255, 255, 0.72);
+.demo-graph-card li span {
+  color: #173c3a;
+  font-weight: 600;
+}
+
+.demo-graph-card li small {
+  color: #5f7f7c;
+  font-size: 11px;
+}
+
+.demo-graph-card p {
+  margin: 0;
+  color: #5f7f7c;
+}
+
+.demo-graph-card blockquote {
+  margin: 0;
+  padding-top: 6px;
+  border-top: 1px solid #e3f0ed;
+  color: #173c3a;
+}
+
+.demo-graph-hint {
+  margin: 0;
   color: var(--login-soft, #5f7f7c);
-  font-size: 12px;
-}
-
-.demo-graph-note strong {
-  color: var(--login-ink, #173c3a);
-  font-size: 13px;
-}
-
-.demo-graph-note em {
-  font-style: normal;
-}
-
-.demo-graph[data-compact] .demo-graph-note {
-  grid-template-columns: max-content 1fr;
-  column-gap: 10px;
-  align-items: baseline;
-}
-
-.demo-graph[data-compact] .demo-graph-note em {
-  grid-column: 1 / -1;
+  font-size: 11.5px;
 }
 
 .vision-shared-page {
@@ -5474,22 +5583,8 @@ li[data-status="skipped"] > span:first-child {
   margin-top: 8px;
 }
 
-.vision-shared-graph .demo-graph > svg {
+.vision-shared-graph .demo-graph-stage > svg {
   max-height: 360px;
-}
-
-.vision-shared-graph .demo-graph-legend {
-  color: #4d6b67;
-}
-
-.vision-shared-graph .demo-graph-note {
-  border-color: var(--vision-line);
-  background: #f7fcfa;
-  color: var(--vision-soft);
-}
-
-.vision-shared-graph .demo-graph-note strong {
-  color: var(--vision-ink);
 }
 
 .vision-avatar {
@@ -5553,7 +5648,7 @@ li[data-status="skipped"] > span:first-child {
     height: auto;
   }
 
-  .login-visual .demo-graph > svg {
+  .login-visual .demo-graph-stage > svg {
     height: auto;
     max-height: 340px;
   }
@@ -5593,7 +5688,7 @@ li[data-status="skipped"] > span:first-child {
     display: none;
   }
 
-  .login-visual .demo-graph > svg {
+  .login-visual .demo-graph-stage > svg {
     max-height: 280px;
   }
 
