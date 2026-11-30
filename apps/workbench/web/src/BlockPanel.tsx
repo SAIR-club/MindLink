@@ -96,104 +96,106 @@ export function BlockPanel(props: {
         onChange={(event) => setQuery(event.target.value)}
       />
 
-      {composing ? (
-        <section
-          className="palette-compose"
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={drop}
-        >
-          <div className="palette-compose-head">
-            <strong>新流程</strong>
+      <div className="palette-sticky">
+        {composing ? (
+          <section
+            className="palette-compose"
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={drop}
+          >
+            <div className="palette-compose-head">
+              <strong>新流程</strong>
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  setComposing(false)
+                  setDraft([])
+                  setTitle('')
+                  setError(undefined)
+                }}
+              >
+                取消
+              </button>
+            </div>
+            <input
+              className="ui-input"
+              value={title}
+              placeholder="给这个流程起个名字"
+              aria-label="流程名字"
+              onChange={(event) => setTitle(event.target.value)}
+            />
+            {draft.length === 0 ? (
+              <p className="hint">把下面的积木拖进来，或者点一下积木。</p>
+            ) : (
+              <ol className="palette-draft">
+                {draft.map((id, index) => {
+                  const block = blockOf.get(id)
+                  return (
+                    <li key={`${id}-${index}`}>
+                      <span>{block?.title ?? id}</span>
+                      <span className="palette-draft-actions">
+                        <button
+                          type="button"
+                          className="link"
+                          aria-label="上移"
+                          disabled={index === 0}
+                          onClick={() => move(index, index - 1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          className="link"
+                          aria-label="下移"
+                          disabled={index === draft.length - 1}
+                          onClick={() => move(index, index + 1)}
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          className="link"
+                          aria-label="移除"
+                          onClick={() => setDraft((held) => held.filter((_, at) => at !== index))}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    </li>
+                  )
+                })}
+              </ol>
+            )}
             <button
               type="button"
-              className="link"
-              onClick={() => {
-                setComposing(false)
-                setDraft([])
-                setTitle('')
-                setError(undefined)
-              }}
+              className="ui-button"
+              data-variant="primary"
+              disabled={saving || title.trim() === '' || draft.length === 0}
+              onClick={() => void save()}
             >
-              取消
+              {saving ? '保存中…' : '保存流程'}
             </button>
-          </div>
-          <input
-            className="ui-input"
-            value={title}
-            placeholder="给这个流程起个名字"
-            aria-label="流程名字"
-            onChange={(event) => setTitle(event.target.value)}
-          />
-          {draft.length === 0 ? (
-            <p className="hint">把下面的积木拖进来，或者点一下积木。</p>
-          ) : (
-            <ol className="palette-draft">
-              {draft.map((id, index) => {
-                const block = blockOf.get(id)
-                return (
-                  <li key={`${id}-${index}`}>
-                    <span>{block?.title ?? id}</span>
-                    <span className="palette-draft-actions">
-                      <button
-                        type="button"
-                        className="link"
-                        aria-label="上移"
-                        disabled={index === 0}
-                        onClick={() => move(index, index - 1)}
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        className="link"
-                        aria-label="下移"
-                        disabled={index === draft.length - 1}
-                        onClick={() => move(index, index + 1)}
-                      >
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        className="link"
-                        aria-label="移除"
-                        onClick={() => setDraft((held) => held.filter((_, at) => at !== index))}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  </li>
-                )
-              })}
-            </ol>
-          )}
+            {note !== undefined && <p className="hint">{note}</p>}
+            {error !== undefined && (
+              <p className="palette-error" role="alert">
+                {error}
+              </p>
+            )}
+          </section>
+        ) : (
           <button
             type="button"
-            className="ui-button"
-            data-variant="primary"
-            disabled={saving || title.trim() === '' || draft.length === 0}
-            onClick={() => void save()}
+            className="ui-button palette-new"
+            onClick={() => {
+              setComposing(true)
+              setNote(undefined)
+            }}
           >
-            {saving ? '保存中…' : '保存流程'}
+            新建流程
           </button>
-          {note !== undefined && <p className="hint">{note}</p>}
-          {error !== undefined && (
-            <p className="palette-error" role="alert">
-              {error}
-            </p>
-          )}
-        </section>
-      ) : (
-        <button
-          type="button"
-          className="ui-button palette-new"
-          onClick={() => {
-            setComposing(true)
-            setNote(undefined)
-          }}
-        >
-          新建流程
-        </button>
-      )}
+        )}
+      </div>
 
       {shown.length === 0 && flows.length === 0 ? (
         <p className="hint">没有匹配的积木。</p>
@@ -211,6 +213,7 @@ export function BlockPanel(props: {
                   <li
                     className="palette-block"
                     key={block.id}
+                    title={[block.title, block.description].filter(Boolean).join('：')}
                     draggable
                     onDragStart={(event) => {
                       event.dataTransfer.setData('text/plain', block.id)
@@ -244,7 +247,11 @@ export function BlockPanel(props: {
               <p className="hint">把积木串成一次完整的学习。</p>
               <ul className="palette-list">
                 {flows.map((flow) => (
-                  <li className="palette-block" key={flow.id}>
+                  <li
+                    className="palette-block"
+                    key={flow.id}
+                    title={`${flow.title}：${flow.description}`}
+                  >
                     <div className="palette-block-head">
                       <strong>{flow.title}</strong>
                       <span className="palette-kind">
