@@ -876,9 +876,24 @@ button:disabled {
 }
 
 .answer,
+.answer-list,
 .no-evidence {
   font-size: 16px;
   line-height: 1.85;
+}
+
+.answer-list {
+  margin: 6px 0 8px;
+  padding-left: 26px;
+  list-style: disc;
+}
+
+.answer-list li {
+  padding-left: 2px;
+}
+
+.answer strong {
+  font-weight: 650;
 }
 
 /* The one loud mark on the page: what the material does not support. */
@@ -934,6 +949,15 @@ button:disabled {
 
 .talk > .working {
   padding: 32px 40px;
+}
+
+.pending-answer {
+  max-width: none;
+  margin: 4px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
 }
 
 .failed {

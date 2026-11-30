@@ -23,6 +23,7 @@ import type {
 export type {
   AgentUse,
   Answer,
+  AnswerSegment,
   Challenge,
   Citation,
   Evidence,
@@ -410,11 +411,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
+async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {
     response = await fetch(`/api/v1${path}`, {
       method: body === undefined ? 'GET' : 'POST',
+      ...(signal === undefined ? {} : { signal }),
       ...(body === undefined
         ? {}
         : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
@@ -658,13 +660,48 @@ export const api = {
       turn,
       ...(title === undefined ? {} : { title }),
     }) as Promise<{ session: Session }>,
-  ask: (space: string, question: string, thread: string | undefined, retry: boolean) =>
-    scene('/ask', {
+  ask(
+    space: string,
+    question: string,
+    thread: string | undefined,
+    retry: boolean,
+    onText?: (soFar: string) => void,
+  ): Promise<Asked> {
+    if (onText === undefined) {
+      return scene('/ask', {
+        space,
+        question,
+        ...(thread === undefined ? {} : { thread }),
+        ...(retry ? { retry } : {}),
+      }) as Promise<Asked>
+    }
+    const id = crypto.randomUUID().replaceAll('-', '').slice(0, 32)
+    const controller = new AbortController()
+    const poll = async (): Promise<void> => {
+      while (!controller.signal.aborted) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 160))
+        try {
+          const progress = await request<{ text: string; done: boolean }>(
+            `/scene/workbench/ask/progress?id=${encodeURIComponent(id)}`,
+            undefined,
+            controller.signal,
+          )
+          if (progress.text !== '') onText(progress.text)
+          if (progress.done) return
+        } catch {
+          return
+        }
+      }
+    }
+    void poll()
+    return scene('/ask', {
       space,
       question,
       ...(thread === undefined ? {} : { thread }),
       ...(retry ? { retry } : {}),
-    }) as Promise<Asked>,
+      progress: id,
+    }).finally(() => controller.abort()) as Promise<Asked>
+  },
   candidates: (space: string, thread: string, reply: string) =>
     scene('/candidates', { space, thread, reply }) as Promise<Offered>,
   candidatesFromTurn: (space: string, thread: string, turn: string) =>

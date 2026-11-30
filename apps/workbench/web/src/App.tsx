@@ -57,7 +57,7 @@ import {
   type Place,
   type Section,
 } from './routes.js'
-import { AgentTurn, LearnerTurn, Links, messageOf } from './Turns.js'
+import { AgentTurn, LearnerTurn, Links, MarkdownPreview, messageOf } from './Turns.js'
 import { PendingList } from './Pending.js'
 import { Rail } from './Rail.js'
 import { UnderstandingPanel } from './Understanding.js'
@@ -267,6 +267,14 @@ function Desk({
   )
   const [notice, setNotice] = useState<string>()
   const [asking, setAsking] = useState(false)
+  const [pendingAnswer, setPendingAnswer] = useState<
+    | {
+        readonly space: string
+        readonly thread: string | undefined
+        readonly text: string
+      }
+    | undefined
+  >()
   const [askSeed, setAskSeed] = useState<{ readonly text: string; readonly nonce: number }>()
   const [failed, setFailed] = useState<{ question: string; failure: Failure }>()
   const [library, setLibrary] = useState<{
@@ -577,6 +585,7 @@ function Desk({
   const ask = (question: string, retry: boolean): void => {
     if (spaceId === undefined) return
     setAsking(true)
+    setPendingAnswer({ space: spaceId, thread: threadId, text: '' })
     setFailed(undefined)
     if (panel.turn !== undefined) {
       const { turn: _dropped, ...rest } = panel
@@ -587,9 +596,12 @@ function Desk({
     }
     guard(async () => {
       try {
-        const asked = await api.ask(spaceId, question, threadId, retry)
+        const asked = await api.ask(spaceId, question, threadId, retry, (text) =>
+          setPendingAnswer({ space: spaceId, thread: threadId, text }),
+        )
         setTurns((await api.session(asked.thread)).turns)
         setTurnsOf(asked.thread)
+        setPendingAnswer(undefined)
         setSessions((await api.sessions(spaceId)).sessions)
         if (asked.thread !== threadId) {
           threadInHand.current = asked.thread
@@ -1219,6 +1231,13 @@ function Desk({
               onForkPoint={(parent) => jumpTo(parent.thread, parent.turn)}
               turns={turnsOf === threadId ? turns : undefined}
               asking={asking}
+              pendingText={
+                pendingAnswer !== undefined &&
+                pendingAnswer.space === spaceId &&
+                pendingAnswer.thread === threadId
+                  ? pendingAnswer.text
+                  : undefined
+              }
               failed={failed}
               onAsk={ask}
               onCite={cite}
@@ -1859,6 +1878,7 @@ function Conversation(props: {
   /** Undefined while the conversation's turns are being read, so another conversation's never show under its name. */
   turns: readonly Turn[] | undefined
   asking: boolean
+  pendingText: string | undefined
   failed: { question: string; failure: Failure } | undefined
   onAsk: (question: string, retry: boolean) => void
   onCite: (citation: Citation, evidence?: Evidence) => void
@@ -1870,7 +1890,7 @@ function Conversation(props: {
   /** Called once the seed is in the composer, so returning to the page does not write over what was typed since. */
   onSeedUsed?: () => void
 }) {
-  const { space, asking, failed } = props
+  const { space, asking, pendingText, failed } = props
   const loading = props.turns === undefined
   const turns = props.turns ?? []
   const [draft, setDraft] = useState('')
@@ -1987,10 +2007,15 @@ function Conversation(props: {
         )}
         {turns.length > 0 && props.extract}
         {own.map(shown)}
-        {asking && (
+        {pendingText === '' && (
           <p className="working" role="status">
-            正在查材料并回答…
+            正在回答…
           </p>
+        )}
+        {pendingText !== undefined && pendingText !== '' && (
+          <div className="pending-answer" aria-busy="true">
+            <MarkdownPreview text={pendingText} />
+          </div>
         )}
         {failed !== undefined && (
           <div className="failed" role="alert">
