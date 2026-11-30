@@ -3482,10 +3482,14 @@ li[data-status="skipped"] > span:first-child {
 
 .sum-ladder li {
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: 22px minmax(0, 1fr);
   gap: 6px;
   padding: 3px 0;
   font-size: 12px;
+}
+
+.sum-ladder .sum-note {
+  grid-column: 2;
 }
 
 .sum-code {
