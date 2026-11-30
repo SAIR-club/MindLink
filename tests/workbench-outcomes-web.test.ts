@@ -137,6 +137,7 @@ describe.skipIf(browser === undefined)('outcomes in a browser', () => {
     })
 
     await page.goto(service.workspaceUrl ?? '')
+    await page.getByRole('button', { name: '进入概览' }).click()
     await page.getByRole('heading', { name: '现在的情况' }).waitFor()
     const main = page.getByRole('main')
     const reading = main.locator('.reading')

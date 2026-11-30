@@ -105,9 +105,10 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
     await page.waitForURL(/#\/spaces\/sp_/)
     await page.getByRole('heading', { name: '线性代数' }).waitFor()
     await page.getByRole('button', { name: '线性代数', exact: true }).waitFor()
-    // With a space there is nothing to welcome to: the home address opens the space.
+    // With a space there is nothing to welcome to: the home address shows the cross-space overview.
     await page.goto(service.workspaceUrl ?? '')
-    await page.getByRole('heading', { name: '线性代数' }).waitFor()
+    await main().getByRole('heading', { name: '今日概览' }).waitFor()
+    await main().getByText('线性代数').first().waitFor()
     expect(await page.getByText('把读过的东西').count()).toBe(0)
   }, 60_000)
 
@@ -407,15 +408,15 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
     expect(page.url()).not.toContain('node=')
   }, 60_000)
 
-  it('starts at the first space and does not trap the back button', async () => {
+  it('opens the home overview at root and does not trap the back button', async () => {
     await newSpace('机器学习')
     const fresh = await page.context().newPage()
     await fresh.goto('about:blank')
     await fresh.goto(`${service.workspaceUrl ?? ''}#/`)
-    await fresh.waitForURL(/#\/spaces\/[^/]+\/new/)
-    await fresh.getByRole('heading', { name: '机器学习' }).waitFor()
+    await fresh.getByRole('heading', { name: '今日概览' }).waitFor()
+    await fresh.getByRole('main').getByText('机器学习').first().waitFor()
 
-    // The address it settled on replaced the ones that led there, so going back leaves instead of bouncing.
+    // Staying on `/` keeps history clean, so going back leaves instead of bouncing.
     await fresh.goBack()
     await fresh.waitForURL('about:blank')
     await fresh.close()
