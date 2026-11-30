@@ -115,18 +115,18 @@ describe('the shell', () => {
       ['学习项目', '/projects'],
       ['线程', '/threads'],
     ])
-    expect(link('MindLink').getAttribute('href')).toBe('/')
+    expect(link('Episteme').getAttribute('href')).toBe('/')
   })
 
   it('shows the route, with its title and the current link marked', async () => {
     const { page, go, link } = await harness([projects], {})
     await go('/projects')
     expect(page().textContent).toBe('项目列表')
-    expect(document.title).toBe('学习项目 · MindLink')
+    expect(document.title).toBe('学习项目 · Episteme')
     expect(link('学习项目').getAttribute('aria-current')).toBe('page')
     await go('/elsewhere')
     expect(link('学习项目').hasAttribute('aria-current')).toBe(false)
-    expect(document.title).toBe('MindLink')
+    expect(document.title).toBe('Episteme')
   })
 
   it('gives a page its decoded parameters, its query and the request client', async () => {
@@ -156,11 +156,11 @@ describe('the shell', () => {
 
   it('welcomes a person at the root and says when a page does not exist', async () => {
     const { page, go } = await harness([projects], {})
-    expect(page().textContent).toBe('欢迎使用 MindLink。')
+    expect(page().textContent).toBe('欢迎使用 Episteme。')
     await go('/nowhere/at/all')
     expect(page().textContent).toBe('找不到这个页面。回到首页')
     const empty = await harness([], {})
-    expect(empty.page().textContent).toBe('欢迎使用 MindLink。还没有可用的页面。')
+    expect(empty.page().textContent).toBe('欢迎使用 Episteme。还没有可用的页面。')
   })
 
   it('offers what the vocabulary lists when the page opens, so a changed vocabulary changes the form', async () => {

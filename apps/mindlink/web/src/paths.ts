@@ -53,5 +53,5 @@ export function isCurrent(entry: string, path: string): boolean {
 
 /** The document title for a page. */
 export function titleOf(title: string | undefined): string {
-  return title === undefined || title === '' ? 'MindLink' : `${title} · MindLink`
+  return title === undefined || title === '' ? 'Episteme' : `${title} · Episteme`
 }

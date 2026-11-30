@@ -37,7 +37,7 @@ describe('route paths', () => {
   })
 
   it('titles a page after its name', () => {
-    expect(titleOf('学习项目')).toBe('学习项目 · MindLink')
-    expect(titleOf(undefined)).toBe('MindLink')
+    expect(titleOf('学习项目')).toBe('学习项目 · Episteme')
+    expect(titleOf(undefined)).toBe('Episteme')
   })
 })

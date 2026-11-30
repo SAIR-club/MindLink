@@ -17,7 +17,7 @@ const question = confirmer.current
 
 <template>
   <header class="top">
-    <RouterLink class="brand" to="/">MindLink</RouterLink>
+    <RouterLink class="brand" to="/">Episteme</RouterLink>
     <nav class="nav" aria-label="主导航">
       <RouterLink
         v-for="item in nav"
