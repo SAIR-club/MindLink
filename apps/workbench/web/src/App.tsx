@@ -1290,7 +1290,14 @@ function Desk({
                 <p className="hint page-hint">
                   这些是从对话里提出来的理解。只有你确认的才会成为你的理解，Agent 不能替你确认。
                 </p>
-                <PendingList pending={understanding.pending} guard={guard} onDecided={decided} />
+                <PendingList
+                  pending={understanding.pending}
+                  space={place.space}
+                  spaceName={space.name}
+                  heldNodes={understanding.nodes}
+                  guard={guard}
+                  onDecided={decided}
+                />
               </div>
             ) : (
               <div className="page understanding">
