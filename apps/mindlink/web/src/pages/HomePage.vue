@@ -7,5 +7,5 @@ defineProps<{ readonly pages: boolean }>()
 </script>
 
 <template>
-  <EmptyState :text="pages ? '欢迎使用 MindLink。' : '欢迎使用 MindLink。还没有可用的页面。'" />
+  <EmptyState :text="pages ? '欢迎使用 Episteme。' : '欢迎使用 Episteme。还没有可用的页面。'" />
 </template>
