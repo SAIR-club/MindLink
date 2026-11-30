@@ -119,7 +119,7 @@ export function MaterialsPage(props: {
       {space.archived ? (
         <p className="hint">这个空间已归档，不能再加材料。</p>
       ) : (
-        <label className="upload" aria-disabled={uploading}>
+        <label className="ui-button upload" aria-disabled={uploading}>
           {uploading ? '正在读取…' : '上传材料'}
           <input
             type="file"

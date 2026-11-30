@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from 'react'
-import type { Answer, Citation, Evidence, HeldNode, Turn } from './api.js'
+import type { Answer, AnswerSegment, Citation, Evidence, HeldNode, Turn } from './api.js'
 
 /** What the agent said, shared by a conversation and a plan. */
 
@@ -190,6 +190,40 @@ function Recalled({ answer }: { answer: Answer }) {
   )
 }
 
+/** Plain text while the answer streams. Markdown is rendered the same limited way as a finished answer. */
+export function MarkdownPreview({ text }: { text: string }) {
+  const lines = text.split(/\r?\n/)
+  const blocks: { list: boolean; lines: string[] }[] = []
+  for (const line of lines) {
+    const trimmed = line.trim()
+    const list = /^[-*•]\s+/.test(trimmed)
+    const body = list ? trimmed.replace(/^[-*•]\s+/, '') : trimmed
+    if (body === '') continue
+    const last = blocks.at(-1)
+    if (last === undefined || last.list !== list || !list) blocks.push({ list, lines: [body] })
+    else last.lines.push(body)
+  }
+  return (
+    <>
+      {blocks.map((block, index) =>
+        block.list ? (
+          <ul className="answer-list" key={index}>
+            {block.lines.map((line, lineIndex) => (
+              <li key={lineIndex}>
+                <InlineText text={line} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="answer" key={index}>
+            <InlineText text={block.lines[0] ?? ''} />
+          </p>
+        ),
+      )}
+    </>
+  )
+}
+
 export function AgentTurn(props: {
   turn: Turn
   onCite: (citation: Citation, evidence?: Evidence) => void
@@ -292,6 +326,107 @@ function Sources({
   )
 }
 
+function InlineText({ text }: { text: string }) {
+  return (
+    <>
+      {text
+        .split('**')
+        .map((part, index) => (index % 2 === 1 ? <strong key={index}>{part}</strong> : part))}
+    </>
+  )
+}
+
+function Segment({
+  segment,
+  index,
+  byNumber,
+  onCite,
+}: {
+  segment: AnswerSegment
+  index: number
+  byNumber: ReadonlyMap<number, Citation>
+  onCite: (citation: Citation, evidence?: Evidence) => void
+}) {
+  const kind =
+    segment.basis === 'question'
+      ? 'asked'
+      : segment.basis === 'inference'
+        ? 'inferred'
+        : segment.weak === true
+          ? 'weak'
+          : 'sourced'
+  return (
+    // Segments never move: an answer is stored once and only read after that.
+    // biome-ignore lint: index is the identity here
+    <span key={index} className={kind}>
+      {kind === 'inferred' && <span className="visually-hidden">（模型推断）</span>}
+      {kind === 'weak' && <span className="visually-hidden">（引用待核对）</span>}
+      <InlineText text={segment.text} />
+      {segment.citations.map((n) => {
+        const citation = byNumber.get(n)
+        return citation === undefined ? null : (
+          <button
+            type="button"
+            key={n}
+            className="cite"
+            aria-label={`查看引用 ${n}：${citation.title}`}
+            onClick={() =>
+              onCite(
+                citation,
+                segment.evidence?.find((found) => found.n === n),
+              )
+            }
+          >
+            {n}
+          </button>
+        )
+      })}
+    </span>
+  )
+}
+
+/** Paragraphs and list items come from the model's block markers; the rest of the answer is plain inline text. */
+function AnswerBlocks({
+  answer,
+  onCite,
+}: {
+  answer: Answer
+  onCite: (citation: Citation, evidence?: Evidence) => void
+}) {
+  const byNumber = new Map(answer.citations.map((citation) => [citation.n, citation]))
+  const groups: { list: boolean; segments: AnswerSegment[] }[] = []
+  for (const segment of answer.segments) {
+    const list = segment.block === 'item'
+    const last = groups.at(-1)
+    if (last === undefined || segment.block !== undefined || last.list !== list) {
+      groups.push({ list, segments: [segment] })
+    } else {
+      last.segments.push(segment)
+    }
+  }
+  return (
+    <>
+      {groups.map((group, groupIndex) =>
+        group.list ? (
+          <ul className="answer-list" key={groupIndex}>
+            {group.segments.map((segment, index) => (
+              <li key={index}>
+                <Segment segment={segment} index={index} byNumber={byNumber} onCite={onCite} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="answer" key={groupIndex}>
+            {group.segments.map((segment, index) => (
+              <Segment segment={segment} index={index} byNumber={byNumber} onCite={onCite} />
+            ))}
+          </p>
+        ),
+      )}
+    </>
+  )
+}
+
 function AnswerBody({
   answer,
   onCite,
@@ -304,52 +439,12 @@ function AnswerBody({
       <p className="no-evidence">材料里没有足够的依据讲这一点。可以换个问法，或者上传相关材料。</p>
     )
   }
-  const byNumber = new Map(answer.citations.map((citation) => [citation.n, citation]))
   return (
     <>
       {answer.status === 'inference_only' && (
         <p className="hint">这条回答没有一句能在材料里找到依据。下面全是模型的推断。</p>
       )}
-      <p className="answer">
-        {answer.segments.map((segment, index) => {
-          const kind =
-            segment.basis === 'question'
-              ? 'asked'
-              : segment.basis === 'inference'
-                ? 'inferred'
-                : segment.weak === true
-                  ? 'weak'
-                  : 'sourced'
-          return (
-            // Segments never move: an answer is stored once and only read after that.
-            // biome-ignore lint: index is the identity here
-            <span key={index} className={kind}>
-              {kind === 'inferred' && <span className="visually-hidden">（模型推断）</span>}
-              {kind === 'weak' && <span className="visually-hidden">（引用待核对）</span>}
-              {segment.text}
-              {segment.citations.map((n) => {
-                const citation = byNumber.get(n)
-                return citation === undefined ? null : (
-                  <button
-                    type="button"
-                    key={n}
-                    className="cite"
-                    aria-label={`查看引用 ${n}：${citation.title}`}
-                    onClick={() =>
-                      onCite(
-                        citation,
-                        segment.evidence?.find((found) => found.n === n),
-                      )
-                    }
-                  >
-                    {n}
-                  </button>
-                )
-              })}
-            </span>
-          )
-        })}
-      </p>
+      <AnswerBlocks answer={answer} onCite={onCite} />
       {answer.invalidCitations.length > 0 && (
         <p className="hint">
           模型引用了不存在的片段（{answer.invalidCitations.join('、')}），相应的句子已按推断处理。
