@@ -1,65 +1,63 @@
-import { parseServeArgs, wantsHelp } from '@mindlink/app/cli'
+import { spawnSync } from 'node:child_process'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-describe('mindlink serve', () => {
-  it('defaults to local mode', () => {
-    expect(parseServeArgs(['serve'])).toEqual({ mode: 'local' })
+const SERVE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '..',
+  'apps',
+  'workbench',
+  'dist',
+  'serve.js',
+)
+
+function runCli(...args: string[]): {
+  readonly status: number | null
+  readonly stdout: string
+  readonly stderr: string
+} {
+  const env = { ...process.env }
+  delete env['EPISTEME_USERS']
+  const result = spawnSync(process.execPath, [SERVE, ...args], {
+    encoding: 'utf8',
+    env,
+  })
+  return {
+    status: result.status,
+    stdout: result.stdout ?? '',
+    stderr: result.stderr ?? '',
+  }
+}
+
+describe('workbench CLI (serve.js)', () => {
+  it('prints usage with --help or -h', () => {
+    for (const flag of ['--help', '-h']) {
+      const res = runCli(flag)
+      expect(res.status).toBe(0)
+      expect(res.stdout).toContain('pnpm workbench')
+    }
   })
 
-  it('reads a local run’s graph, port and host', () => {
-    expect(
-      parseServeArgs([
-        'serve',
-        '--local',
-        '--graph',
-        'g.db',
-        '--port',
-        '4400',
-        '--host',
-        '127.0.0.1',
-      ]),
-    ).toEqual({ mode: 'local', graph: 'g.db', port: 4400, host: '127.0.0.1' })
+  it('refuses --shared without a users file', () => {
+    const res = runCli('--shared')
+    expect(res.status).toBe(1)
+    expect(res.stderr).toContain('多人使用需要用户文件')
   })
 
-  it('reads a shared run', () => {
-    expect(
-      parseServeArgs([
-        'serve',
-        '--shared',
-        '--users',
-        'users.json',
-        '--public-origin',
-        'https://mindlink.example',
-        '--sharing',
-      ]),
-    ).toEqual({
-      mode: 'shared',
-      users: 'users.json',
-      publicOrigin: 'https://mindlink.example',
-      sharing: true,
-    })
+  it('refuses add-person without a name or users file', () => {
+    const res = runCli('add-person')
+    expect(res.status).toBe(1)
+    expect(res.stderr).toContain('add-person')
   })
 
-  it('refuses a shared run without its users file or origin', () => {
-    expect(() => parseServeArgs(['serve', '--shared'])).toThrow(/needs --users and --public-origin/)
-  })
+  it('refuses export without file and import without --graph', () => {
+    const exported = runCli('export')
+    expect(exported.status).toBe(1)
+    expect(exported.stderr).toContain('pnpm workbench export')
 
-  it('refuses shared-only flags in local mode', () => {
-    expect(() => parseServeArgs(['serve', '--users', 'u.json'])).toThrow(/are for --shared/)
-  })
-
-  it('refuses both modes at once, an unknown flag, a bad port and a missing command', () => {
-    expect(() => parseServeArgs(['serve', '--local', '--shared'])).toThrow(/cannot both be given/)
-    expect(() => parseServeArgs(['serve', '--verbose'])).toThrow()
-    expect(() => parseServeArgs(['serve', '--port', 'eighty'])).toThrow(/must be a port number/)
-    expect(() => parseServeArgs([])).toThrow(/usage/)
-  })
-
-  it('recognises a request for the usage, before or after serve', () => {
-    expect(wantsHelp(['--help'])).toBe(true)
-    expect(wantsHelp(['-h'])).toBe(true)
-    expect(wantsHelp(['help'])).toBe(true)
-    expect(wantsHelp(['serve', '--help'])).toBe(true)
-    expect(wantsHelp(['serve', '--port', '4400'])).toBe(false)
+    const imported = runCli('import', 'backup.json')
+    expect(imported.status).toBe(1)
+    expect(imported.stderr).toContain('pnpm workbench import')
   })
 })

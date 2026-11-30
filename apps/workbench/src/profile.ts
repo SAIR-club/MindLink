@@ -3,7 +3,6 @@ import { asId, defineDomainPack, type DimensionId } from '@episteme/core'
 import { learnDomainPack, learnPresentations, learnStateDimensions } from '@episteme/domain-learn'
 import { learnDistillationPolicy } from '@episteme/domain-learn/distillation'
 import { BLANK_TOPIC, type SceneProfile } from '@episteme/service'
-import type { SceneRoute, SceneTool } from '@mindlink/platform'
 import { agentRoutes } from './agent-routes.js'
 import { agentSessionRoutes } from './agent-sessions.js'
 import type { AgentEnvironment, Agents } from './agents.js'
@@ -91,26 +90,6 @@ export const workbenchScene: SessionScene = {
 }
 
 /**
- * The MCP tools and REST routes of learning projects and skills (`apps/workbench/src/profile.ts` is the composition root).
- */
-export function skillAndProjectExtensions(options?: { readonly registry?: RegistryProvider }): {
-  readonly tools: readonly SceneTool[]
-  readonly routes: readonly SceneRoute[]
-} {
-  const registry = options?.registry ?? builtinRegistry
-  // The project feature (L1) cannot see the flow library (L2), so it is handed the flows instead.
-  const workflows: WorkflowCatalog = async (ports) =>
-    (await registry(ports))
-      .list()
-      .filter((skill) => skill.level === 'flow')
-      .map((skill) => skill.key)
-  return {
-    tools: [...projectTools(workflows), ...workflowTools({ registry }), ...skillReadTools],
-    routes: [...projectRoutes(workflows), ...workflowRoutes({ registry })],
-  }
-}
-
-/**
  * The workbench as a scene of the service, on the learning vocabulary, starting from an empty graph.
  *
  * Make one per service start: its routes hold a store on that graph's connection.
@@ -128,9 +107,13 @@ export function workbenchProfile(options: {
   /** This computer, for reading the conversations its agents keep. Without it there is no such page. */
   readonly agentEnvironment?: AgentEnvironment
 }): SceneProfile {
-  const extensions = skillAndProjectExtensions(
-    options.registry === undefined ? undefined : { registry: options.registry },
-  )
+  const registry = options.registry ?? builtinRegistry
+  // The project feature (L1) cannot see the flow library (L2), so it is handed the flows instead.
+  const workflows: WorkflowCatalog = async (ports) =>
+    (await registry(ports))
+      .list()
+      .filter((skill) => skill.level === 'flow')
+      .map((skill) => skill.key)
   return {
     name: WORKBENCH_SCENE,
     proposingRoutes: PROPOSING_ROUTES,
@@ -144,14 +127,17 @@ export function workbenchProfile(options: {
       ...(options.agentEnvironment === undefined
         ? []
         : agentSessionRoutes(options.agentEnvironment)),
-      ...extensions.routes,
+      ...projectRoutes(workflows),
+      ...workflowRoutes({ registry }),
     ],
     mcpTools: [
       ...hostLearningTools({
         library: options.library ?? BUILT_IN_LIBRARY,
         now: Date.now,
       }),
-      ...extensions.tools,
+      ...projectTools(workflows),
+      ...workflowTools({ registry }),
+      ...skillReadTools,
     ],
   }
 }

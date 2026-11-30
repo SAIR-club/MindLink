@@ -2,23 +2,22 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { addPerson, addToken } from '@episteme/service'
+import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
 import { openSqliteStorage } from '@episteme/storage-sqlite'
-import { startMindLink, type StartOptions } from '@mindlink/app'
-import type { Launched } from '@mindlink/platform'
+import { SimulatedModel, workbenchProfile } from '@mindlink/workbench'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { serviceCaller } from './mcp-wire.js'
 
 /**
- * The launcher, driven over HTTP (ADR 0013, step M5).
- *
- * MindLink opens no graph itself: every test here reaches the graph only through the service the launcher starts.
+ * The workbench launcher, driven over HTTP and MCP: every test here reaches the graph only through the running
+ * Episteme service started with `workbenchProfile`.
  */
 
 type Json = Record<string, unknown>
 
 let directory: string
-let service: Launched | undefined
+let service: EpistemeService | undefined
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'mindlink-launcher-'))
@@ -30,12 +29,23 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true })
 })
 
-async function serve(options: Partial<StartOptions> = {}): Promise<Launched> {
-  service = await startMindLink({
-    mode: 'local',
-    graph: join(directory, 'graph.db'),
+async function serve(
+  options: {
+    readonly mode?: 'local' | 'shared'
+    readonly graph?: string
+    readonly users?: string
+    readonly publicOrigin?: string
+  } = {},
+): Promise<EpistemeService> {
+  service = await startService({
     port: 0,
-    ...options,
+    graph: options.graph ?? join(directory, 'graph.db'),
+    profile: workbenchProfile({ model: new SimulatedModel() }),
+    ...(options.mode === 'shared' &&
+    options.users !== undefined &&
+    options.publicOrigin !== undefined
+      ? { mode: 'shared' as const, users: options.users, publicOrigin: options.publicOrigin }
+      : {}),
   })
   return service
 }
@@ -143,7 +153,7 @@ describe('the review loop through the launcher', () => {
         .filter((dimension) => dimension.recordable)
         .map((dimension) => dimension.id)
         .sort(),
-    ).toEqual(['articulation', 'confidence', 'conflict', 'evidence'])
+    ).toEqual(['articulation', 'confidence', 'conflict', 'evidence', 'stance'])
     // Old graphs still open on these levels, and nothing offers them for new input.
     const legacy = (id: string) =>
       byId
@@ -152,6 +162,21 @@ describe('the review loop through the launcher', () => {
         .map((level) => level.id)
     expect(legacy('evidence')).toEqual(['weak', 'derived'])
     expect(legacy('transfer')).toEqual(['none', 'near', 'far'])
+  })
+
+  it('mounts host learning, project, and skill routes and MCP tools together', async () => {
+    const on = await serve()
+    const workflows = await call('GET', '/api/v1/scene/workbench/projects/workflows')
+    expect(workflows.status).toBe(200)
+    expect(workflows.body['workflows']).toContain('builtin:speedrun')
+
+    const mcp = serviceCaller(
+      () => on.mcpUrl,
+      { name: 'launcher-test', version: '1' },
+      on.humanToken,
+    )
+    expect((await mcp('learn_context', {})).isError).not.toBe(true)
+    expect((await mcp('project_list', {})).isError).not.toBe(true)
   })
 })
 
@@ -166,7 +191,7 @@ describe('a graph written by v0.1.0', () => {
     'v0.1',
   )
 
-  it('opens under the MindLink scene and reads as it did', async () => {
+  it('opens under the workbench scene and reads as it did', async () => {
     const lines = async (name: string) =>
       (await readFile(join(GOLDEN, name), 'utf8'))
         .split(/\r?\n/)
