@@ -41,6 +41,7 @@ body,
 #root {
   height: 100%;
   margin: 0;
+  overflow: hidden;
 }
 
 body {
@@ -147,7 +148,9 @@ select {
   position: relative;
   display: grid;
   grid-template-columns: var(--shelf) minmax(0, 1fr);
-  height: 100%;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
   background: var(--canvas);
 }
 
@@ -552,6 +555,8 @@ button:not(
   .line-branch button,
   .line-merge button,
   .rail-line-list button,
+  .branch-back,
+  .conversation-branch-hint,
   [role="tab"]
 ),
 .upload {
@@ -585,6 +590,8 @@ button:not(
   .line-branch button,
   .line-merge button,
   .rail-line-list button,
+  .branch-back,
+  .conversation-branch-hint,
   [role="tab"]
 ):hover:not(:disabled),
 .upload:hover {
@@ -2957,38 +2964,31 @@ li[data-status="skipped"] > span:first-child {
   font-weight: 500;
 }
 
-/* A branch page: what it carries over sits behind a rule, apart from what was said on it. */
-.branch-of {
-  max-width: 62ch;
-  margin-bottom: 8px;
-}
-
-.carried {
-  max-width: 62ch;
-  padding-left: 14px;
-  border-left: 2px solid var(--rule-strong);
-  color: var(--ink-soft);
-}
-
-.carried .question {
-  color: var(--ink-soft);
-}
-
-.fork-line {
-  display: flex;
+/* A branch leaves its mark on the line it came from; its own turns stay on their own line. */
+.branch-back,
+.conversation-branch-hint {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  max-width: 62ch;
-  margin: 20px 0 4px;
-  color: var(--ink-soft);
-  font-size: 13px;
+  gap: 7px;
+  max-width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
 }
 
-.fork-line::after {
-  flex: 1;
-  height: 1px;
-  background: var(--rule-strong);
-  content: "";
+.branch-back {
+  margin-bottom: 10px;
+}
+
+.conversation-branch-hint {
+  margin: 2px 0 8px 44px;
+  padding-left: 10px;
+  border-left: 1px solid var(--accent);
 }
 
 /* What can be done with a turn waits quietly until the turn is pointed at or reached by keyboard. */

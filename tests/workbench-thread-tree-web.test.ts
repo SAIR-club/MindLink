@@ -67,7 +67,7 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
       .click()
     await expect.poll(() => page.url()).not.toBe(before)
     await page.waitForURL(THREAD)
-    await main().getByRole('separator').waitFor()
+    await main().locator('.branch-back').waitFor()
     return threadOf(page.url())
   }
 
@@ -111,16 +111,14 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
     await ask('位置编码有什么用')
     await ask('注意力是什么')
     const original = threadOf(page.url())
-    // A conversation that never branched carries nothing over.
-    expect(await main().getByRole('separator').count()).toBe(0)
+    // A conversation that never branched has no back mark.
+    expect(await main().locator('.branch-back').count()).toBe(0)
 
-    // The first answer: the branch carries the first question and its answer, not what followed.
+    // The branch opens on its own turns; the original words stay on the original line.
     const branch = await forkFrom('', 1)
     expect(branch).not.toBe(original)
-    await main().getByText('以上继承自《位置编码有什么用》，以下是这个分支自己的对话').waitFor()
-    await main().getByText('这是《位置编码有什么用》的一个分支，原对话不受影响。').waitFor()
-    expect(await main().locator('.carried .learner-turn').count()).toBe(1)
-    expect(await main().locator('.carried .answer-block').count()).toBe(1)
+    await main().getByRole('button', { name: '回到《位置编码有什么用》的分叉处' }).waitFor()
+    expect(await main().locator('.carried').count()).toBe(0)
     expect(await main().innerText()).not.toContain('注意力是什么')
 
     // The shelf holds it under the line it left, and it is the one on show.
@@ -134,14 +132,15 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
     // Going on here stays on the branch.
     await ask('顺序为什么重要')
     expect(threadOf(page.url())).toBe(branch)
-    expect(await main().locator('.carried').innerText()).not.toContain('顺序为什么重要')
+    expect(await main().locator('.carried').count()).toBe(0)
+    await main().getByText('顺序为什么重要').first().waitFor()
 
     // The original still ends where it did.
     await shelf().getByRole('button', { name: '位置编码有什么用', exact: true }).click()
     await page.waitForURL(new RegExp(`/threads/${original}$`))
     await main().getByText('注意力是什么').first().waitFor()
     expect(await main().innerText()).not.toContain('顺序为什么重要')
-    expect(await main().getByRole('separator').count()).toBe(0)
+    await main().getByRole('button', { name: '进入分支《位置编码有什么用 · 分支 1》' }).waitFor()
     expect(await current.getAttribute('aria-current')).toBe('false')
   }, 120_000)
 
@@ -153,64 +152,56 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
     const first = await forkFrom('位置编码有什么用')
     await ask('顺序为什么重要')
 
-    // From a turn said on the branch: the new one carries both lines, the root's and the branch's.
+    // A branch from a turn said on the branch leaves the first branch alone.
     const deep = await forkFrom('顺序为什么重要')
     expect(deep).not.toBe(first)
-    const carried = await main().locator('.carried').innerText()
-    expect(carried).toContain('位置编码有什么用')
-    expect(carried).toContain('顺序为什么重要')
     await main()
-      .getByText('以上继承自《位置编码有什么用 · 分支 1》，以下是这个分支自己的对话')
+      .getByRole('button', { name: /^回到《位置编码有什么用 · 分支 1》的分叉处$/ })
       .waitFor()
-    // Two levels down on the shelf.
+    expect(await main().locator('.carried').count()).toBe(0)
     await shelf()
       .locator('.thread-tree.graph li[data-lane="2"]')
       .getByRole('button', { name: '位置编码有什么用 · 分支 1 · 分支 1' })
       .waitFor()
 
-    // From a turn the branch only carries over: that works too.
-    const back = await forkFrom('位置编码有什么用')
-    expect(await main().locator('.carried').innerText()).not.toContain('顺序为什么重要')
-    await page.goBack()
-    await page.waitForURL(new RegExp(`/threads/${deep}$`))
-
     // Folding a line hides its branches and says how many; the line itself stays.
     await shelf().getByRole('button', { name: '收起《位置编码有什么用》的分支' }).click()
-    await shelf().getByText('3 个分支').waitFor()
+    await shelf().getByText('2 个分支').waitFor()
     expect(await shelf().locator('.thread-tree.graph li[data-lane="1"]').count()).toBe(0)
     await shelf().getByRole('button', { name: '展开《位置编码有什么用》的分支' }).click()
     await shelf().locator('.thread-tree.graph li[data-lane="1"]').first().waitFor()
 
     // The way back to where the branch left its line, with that turn marked.
-    await main().getByRole('button', { name: '回到分叉处' }).click()
+    await main()
+      .getByRole('button', { name: /^回到《位置编码有什么用 · 分支 1》的分叉处$/ })
+      .click()
     await page.waitForURL(new RegExp(`\\?turn=turn_[^#]+#/spaces/[^/]+/threads/${first}$`))
     await page.locator('[data-focused="true"]').getByText('顺序为什么重要').waitFor()
 
-    // A refresh and a restart keep the tree and what each branch carries.
+    // A refresh and a restart keep the tree.
     await page.reload()
-    await main().getByText('以上继承自《位置编码有什么用》，以下是这个分支自己的对话').waitFor()
+    await main().locator('.branch-back').waitFor()
     const address = new URL(page.url())
     await service.close()
     await start()
     await page.goto(`${service.workspaceUrl ?? ''}${address.hash}`)
-    await main().getByText('以上继承自《位置编码有什么用》，以下是这个分支自己的对话').waitFor()
+    await main().locator('.branch-back').waitFor()
     const titles = await shelf().locator('.thread-tree .row').allInnerTexts()
     expect(titles.length).toBeGreaterThanOrEqual(2)
     expect(titles[0]).toBe('位置编码有什么用')
     expect(titles.some((title) => title.includes('位置编码有什么用 · 分支 1'))).toBe(true)
-    expect([root, first, deep, back].every((id) => id.startsWith('thr_'))).toBe(true)
+    expect([root, first, deep].every((id) => id.startsWith('thr_'))).toBe(true)
   }, 120_000)
 
   it('goes back from an understanding made on a branch to the words where they were said', async () => {
     await newSpace('机器学习')
     await upload('编码笔记.md')
+    await ask('位置编码有什么用')
+    const branch = await forkFrom('位置编码有什么用')
     await ask('我认为位置编码告诉模型词的顺序')
-    const root = threadOf(page.url())
-    const branch = await forkFrom('我认为位置编码告诉模型词的顺序')
 
-    // Carried words made the person's own on the branch.
     await main()
-      .locator('.carried .learner-turn', { hasText: '我认为位置编码告诉模型词的顺序' })
+      .locator('.learner-turn', { hasText: '我认为位置编码告诉模型词的顺序' })
       .getByRole('button', { name: '这是我的理解' })
       .click()
     await page.getByRole('button', { name: '待确认（1）' }).click()
@@ -218,26 +209,17 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
     await page.getByRole('button', { name: /我的理解（/ }).click()
     await page.locator('.node-row', { hasText: '我认为位置编码告诉模型词的顺序' }).click()
 
-    // Back to the words: the conversation they were said in, at that turn, not the branch that carries them.
+    // Back to the words on their own line.
     await page.getByRole('button', { name: '回到当时的对话' }).click()
-    await page.waitForURL(new RegExp(`\\?turn=turn_[^#]+#/spaces/[^/]+/threads/${root}$`))
+    await page.waitForURL(new RegExp(`\\?turn=turn_[^#]+#/spaces/[^/]+/threads/${branch}$`))
     await page
       .locator('.learner-turn[data-focused="true"]', { hasText: '我认为位置编码告诉模型词的顺序' })
       .waitFor()
-    expect(await main().getByRole('separator').count()).toBe(0)
+    expect(await main().locator('.branch-back').count()).toBe(1)
     await page
       .locator('.learner-turn', { hasText: '我认为位置编码告诉模型词的顺序' })
       .getByRole('button', { name: '已记成理解，去看看' })
       .click()
-
-    // The trail names the branch it was made on, and leads there too.
-    await page.locator('.trail').getByRole('button', { name: '看提炼时的分支' }).click()
-    await page.waitForURL(new RegExp(`/threads/${branch}$`))
-    await page
-      .locator('.carried .learner-turn[data-focused="true"]', {
-        hasText: '我认为位置编码告诉模型词的顺序',
-      })
-      .waitFor()
   }, 120_000)
 
   it('shows no other conversation while one opens', async () => {
@@ -265,7 +247,7 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
 
     await main().getByText('位置编码有什么用').first().waitFor()
     expect(await main().innerText()).not.toContain('顺序为什么重要')
-    expect(await main().getByRole('separator').count()).toBe(0)
+    expect(await main().locator('.branch-back').count()).toBe(0)
   }, 120_000)
 
   it('offers no branching in an archived space, and none in another space', async () => {
@@ -318,6 +300,6 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
     await shelf().getByRole('button', { name: '位置编码有什么用', exact: true }).click()
     await page.waitForURL(new RegExp(`/threads/${original}$`))
     await main().getByText('位置编码有什么用').first().waitFor()
-    expect(await main().getByRole('separator').count()).toBe(0)
+    expect(await main().locator('.branch-back').count()).toBe(0)
   }, 120_000)
 })

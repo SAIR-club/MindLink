@@ -1209,6 +1209,8 @@ function Desk({
               hasMaterial={materials.length > 0}
               thread={threadId}
               branchOf={branchOf(sessions, threadId)}
+              branches={sessions.filter((session) => session.parent?.thread === threadId)}
+              onOpenThread={(id) => moveTo({ kind: 'thread', space: spaceId ?? '', thread: id })}
               onForkPoint={(parent) => jumpTo(parent.thread, parent.turn)}
               turns={turnsOf === threadId ? turns : undefined}
               asking={asking}
@@ -1846,7 +1848,9 @@ function Conversation(props: {
   hasMaterial: boolean
   thread: string | undefined
   branchOf: BranchOf | undefined
+  branches: readonly Session[]
   onForkPoint: (parent: BranchOf['parent']) => void
+  onOpenThread: (thread: string) => void
   /** Undefined while the conversation's turns are being read, so another conversation's never show under its name. */
   turns: readonly Turn[] | undefined
   asking: boolean
@@ -1895,37 +1899,67 @@ function Conversation(props: {
     props.onAsk(question, false)
   }
 
-  const { branchOf } = props
-  // A conversation from before branching, or one that never branched, carries nothing over.
-  const carried = turns.filter((turn) => turn.inherited === true)
   const own = turns.filter((turn) => turn.inherited !== true)
-  const shown = (turn: Turn) =>
-    turn.speaker === 'learner' ? (
-      <LearnerTurn key={turn.id} turn={turn} thread={props.thread} />
-    ) : (
-      <AgentTurn
-        key={turn.id}
-        turn={turn}
-        onCite={props.onCite}
-        onCandidates={props.onCandidates}
-      />
+  const shown = (turn: Turn) => {
+    const here = props.branches.filter((branch) => branch.parent?.turn === turn.id)
+    return (
+      <>
+        {turn.speaker === 'learner' ? (
+          <LearnerTurn key={turn.id} turn={turn} thread={props.thread} />
+        ) : (
+          <AgentTurn
+            key={turn.id}
+            turn={turn}
+            onCite={props.onCite}
+            onCandidates={props.onCandidates}
+          />
+        )}
+        {here.map((branch) => (
+          <button
+            key={branch.id}
+            type="button"
+            className="conversation-branch-hint"
+            aria-label={`进入分支《${branch.title}》`}
+            onClick={() => props.onOpenThread(branch.id)}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M4 13V8.5A2.5 2.5 0 0 1 6.5 6H13m-2.6-2.5L13 6l-2.6 2.5"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            {branch.title}
+          </button>
+        ))}
+      </>
     )
+  }
 
   return (
     <>
       <div className="page conversation-page">
         <h2 className="space-title">{space.name}</h2>
-        {branchOf !== undefined && (
-          <p className="hint branch-of">
-            这是《{branchOf.title}》的一个分支，原对话不受影响。{' '}
-            <button
-              type="button"
-              className="link"
-              onClick={() => props.onForkPoint(branchOf.parent)}
-            >
-              回到分叉处
-            </button>
-          </p>
+        {props.branchOf !== undefined && (
+          <button
+            type="button"
+            className="branch-back"
+            aria-label={`回到《${props.branchOf.title}》的分叉处`}
+            onClick={() => props.onForkPoint(props.branchOf?.parent ?? { thread: '', turn: '' })}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M13 3V8.5A2.5 2.5 0 0 1 10.5 11H4m2.6-2.5L4 11l2.6 2.5"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            {props.branchOf.title}
+          </button>
         )}
         {loading && (
           <p className="working" role="status">
@@ -1947,22 +1981,6 @@ function Conversation(props: {
           </p>
         )}
         {turns.length > 0 && props.extract}
-        {carried.length > 0 && (
-          <>
-            <section
-              className="carried"
-              aria-label={`继承自《${branchOf?.title ?? '原对话'}》的对话`}
-            >
-              {carried.map(shown)}
-            </section>
-            <p className="fork-line" role="separator">
-              以上继承自《{branchOf?.title ?? '原对话'}》，以下是这个分支自己的对话
-            </p>
-            {own.length === 0 && !asking && (
-              <p className="hint page-hint">在下面接着问，对话从这里继续。</p>
-            )}
-          </>
-        )}
         {own.map(shown)}
         {asking && (
           <p className="working" role="status">
