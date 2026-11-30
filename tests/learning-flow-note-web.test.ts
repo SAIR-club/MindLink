@@ -126,7 +126,7 @@ describe('the learning-flow page and a doubt note', () => {
     })
     expect(plan.steps.some((step) => step.note === NOTE)).toBe(true)
 
-    await page.goto(`${service.workspaceUrl ?? ''}#/learning-flow/${space.id}`)
+    await page.goto(`${service.workspaceUrl ?? ''}#/spaces/${space.id}/plans/${plan.id}`)
     await page.getByRole('heading', { name: '步骤进度' }).waitFor()
     await page.getByText(NOTE, { exact: false }).first().waitFor()
     await page.reload()

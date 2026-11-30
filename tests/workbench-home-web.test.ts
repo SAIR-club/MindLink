@@ -128,7 +128,7 @@ describe.skipIf(browser === undefined)('cross-space home overview at #/', () => 
     ).body.space
 
     await page.goto(`${service.workspaceUrl ?? ''}#/`)
-    await page.getByRole('heading', { name: '今日概览' }).waitFor()
+    await page.getByRole('heading', { name: '所有空间概览' }).waitFor()
     await expect.poll(() => page.locator('[data-stat="home-materials"]').textContent()).toBe('1')
     await expect.poll(() => page.locator('[data-stat="home-nodes"]').textContent()).toBe('1')
     await expect
@@ -143,6 +143,6 @@ describe.skipIf(browser === undefined)('cross-space home overview at #/', () => 
     await page.getByRole('heading', { name: '材料' }).waitFor()
 
     await page.getByRole('button', { name: '首页', exact: true }).click()
-    await page.getByRole('heading', { name: '今日概览' }).waitFor()
+    await page.getByRole('heading', { name: '所有空间概览' }).waitFor()
   }, 120_000)
 })
