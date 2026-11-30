@@ -337,7 +337,7 @@ const THREAD_SYSTEM = `你从一段学习对话里挑出值得保留的理解单
 只输出一个 JSON 对象，不要任何别的文字：
 {"items":[{"ref":"a","role":"claim","label":"一句完整的话","quote":"对话里的原文"}],"relations":[{"from":"a","to":"b","relation":"supports","quote":"对话里的原文"}]}
 规则：
-1. role 只能是 claim 或 concept。relation 只能是 supports 或 contradicts。只是在提问、没有表达看法的话不要挑。
+1. role 固定为 claim。relation 只能是 supports 或 contradicts。只是在提问、没有表达看法的话不要挑。
 2. quote 必须从对话中一字不差地复制，不跨行，不包含“学习者:”“助手:”这样的前缀。
 3. 优先挑学习者自己说的话；学习者说错的也可以挑，不要替他改对。
 4. 不要判断学习者懂不懂，也不要输出掌握程度。
@@ -917,21 +917,26 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
     view: SceneView,
     space: string,
     suggestions: readonly { readonly id: string; readonly proposal: Proposal }[],
-  ): Promise<number> {
-    if (model.simulated) return 0
+  ): Promise<readonly string[]> {
+    if (model.simulated) return []
     const fresh = suggestions.flatMap(({ id, proposal }) =>
-      proposal.kind === 'node' && view.records.get(`${RELATED_PREFIX}${id}`) === undefined
+      proposal.kind === 'node' &&
+      proposal.nodeType === 'claim' &&
+      view.records.get(`${RELATED_PREFIX}${id}`) === undefined
         ? [{ id, label: proposal.label }]
         : [],
     )
-    if (fresh.length === 0) return 0
-    const held = stillHeld(heldNodes(view, space)).slice(-MAX_RELATE_HELD)
+    if (fresh.length === 0) return []
+    // `supports` and `contradicts` can only end at a claim. Concepts stay in the graph without these links.
+    const held = stillHeld(heldNodes(view, space))
+      .filter((node) => node.type === 'claim')
+      .slice(-MAX_RELATE_HELD)
     const asked = async () => {
       for (const { id } of fresh) await view.records.put(`${RELATED_PREFIX}${id}`, { at: now() })
     }
     if (held.length === 0) {
       await asked()
-      return 0
+      return []
     }
     const listed = [
       '新的待确认理解：',
@@ -949,7 +954,7 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
         ])
       ).text
     } catch (error) {
-      if (error instanceof ModelFailure) return 0
+      if (error instanceof ModelFailure) return []
       throw error
     }
     await asked()
@@ -962,7 +967,7 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
     }
     const per = new Map<number, number>()
     const pairs = new Set<string>()
-    let made = 0
+    const made: string[] = []
     for (const each of raw) {
       const relation = each as Record<string, unknown>
       const from = numbered(relation['from'], 'N', fresh.length)
@@ -993,7 +998,7 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
       if (!proposed.ok) continue
       per.set(from, (per.get(from) ?? 0) + 1)
       pairs.add(`${from}/${to}`)
-      made += 1
+      made.push(proposed.suggestion.id)
     }
     return made
   }
@@ -1177,7 +1182,7 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
       items.push({
         kind: 'node',
         ref,
-        role: typeof item['role'] === 'string' ? item['role'] : 'claim',
+        role: 'claim',
         label,
         quote,
         occurrence: occurrenceAt(material, quote, startOf.get(held.turn.id) ?? 0),
@@ -1244,7 +1249,8 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
     const waiting = view
       .pendingSuggestions()
       .filter((suggestion) => suggestion.scope === scope && ids.includes(suggestion.id))
-    return { related: await proposeRelations(view, space.id, waiting) }
+    const made = await proposeRelations(view, space.id, waiting)
+    return { related: made.length, suggestions: made }
   }
 
   /**
@@ -1310,6 +1316,9 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
     const space = openSpaceOf(view, text(body, 'space'))
     const from = nodeIn(view, space.id, text(body, 'from'))
     const to = nodeIn(view, space.id, text(body, 'to'))
+    if (from.type !== 'claim' || to.type !== 'claim') {
+      refuse('not_claim', '只有两条理解能建立这种关系。')
+    }
     const relation = body['relation'] === 'supports' ? 'supports' : 'contradicts'
     const words = `${LEARNER}: ${from.label}\n${LEARNER}: ${to.label}\n`
     const outcome = await submit(

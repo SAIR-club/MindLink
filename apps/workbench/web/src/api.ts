@@ -23,6 +23,7 @@ import type {
 export type {
   AgentUse,
   Answer,
+  AnswerSegment,
   Challenge,
   Citation,
   Evidence,
@@ -49,6 +50,17 @@ export interface Session {
   readonly parent?: { readonly thread: string; readonly turn: string }
   /** Turns said on this line itself, not carried over from the one it left. */
   readonly ownTurns?: number
+}
+
+export interface AgentSetup {
+  readonly servers: readonly { id: string; url: string; enabled: boolean }[]
+  readonly skills: readonly {
+    id: string
+    title: string
+    instruction?: string
+    enabled: boolean
+  }[]
+  readonly tools: readonly { server: string; name: string; description?: string }[]
 }
 
 export interface Turn {
@@ -81,6 +93,83 @@ export interface Asked {
   readonly turn: string
   readonly reply?: string
   readonly answer?: Answer
+  readonly failure?: Failure
+}
+
+export type SummaryBlock =
+  | {
+      readonly type: 'table'
+      readonly label?: string
+      readonly note?: string
+      readonly columns: readonly string[]
+      readonly rows: readonly (readonly string[])[]
+    }
+  | {
+      readonly type: 'chart'
+      readonly label?: string
+      readonly note?: string
+      readonly rows: readonly {
+        readonly label: string
+        readonly value: number
+        readonly pct: number
+      }[]
+    }
+  | {
+      readonly type: 'decision'
+      readonly label?: string
+      readonly note?: string
+      readonly rows: readonly (readonly [string, string])[]
+    }
+  | {
+      readonly type: 'ladder'
+      readonly label?: string
+      readonly note?: string
+      readonly rows: readonly {
+        readonly code: string
+        readonly name: string
+        readonly note?: string
+      }[]
+    }
+  | {
+      readonly type: 'note'
+      readonly label?: string
+      readonly note?: string
+      readonly text: string
+      readonly stats?: readonly (readonly [string, string])[]
+    }
+  | {
+      readonly type: 'columns'
+      readonly label?: string
+      readonly note?: string
+      readonly columns: readonly { readonly title: string; readonly items: readonly string[] }[]
+    }
+
+export interface Outline {
+  readonly topics: readonly {
+    readonly id: string
+    readonly title: string
+    readonly gist: string
+    readonly points: readonly { readonly text: string; readonly turn: string }[]
+    readonly blocks?: readonly SummaryBlock[]
+  }[]
+  readonly branches?: readonly {
+    readonly id: string
+    readonly parent: string
+    readonly turn: string
+    readonly title: string
+    readonly at: number
+    readonly by: string
+  }[]
+  readonly merges?: readonly {
+    readonly id: string
+    readonly parent: string
+    readonly branch: string
+    readonly anchor: string
+    readonly turn: string
+    readonly summary: string
+    readonly at: number
+    readonly by: string
+  }[]
   readonly failure?: Failure
 }
 
@@ -152,6 +241,10 @@ export interface WorkflowInfo {
   readonly id: string
   readonly title: string
   readonly description: string
+  /** The blocks it runs, in order: once at the start, for each focus, and once at the end. */
+  readonly opening: readonly string[]
+  readonly perFocus: readonly string[]
+  readonly closing: readonly string[]
 }
 
 export interface BlockInfo {
@@ -329,11 +422,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
+async function request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {
     response = await fetch(`/api/v1${path}`, {
       method: body === undefined ? 'GET' : 'POST',
+      ...(signal === undefined ? {} : { signal }),
       ...(body === undefined
         ? {}
         : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
@@ -564,17 +658,84 @@ export const api = {
   sessions: (space: string) =>
     scene(`/sessions?space=${encoded(space)}`) as Promise<{ sessions: readonly Session[] }>,
   session: (thread: string) =>
-    scene(`/session?thread=${encoded(thread)}`) as Promise<{ turns: readonly Turn[] }>,
+    scene(`/session?thread=${encoded(thread)}`) as Promise<{
+      turns: readonly Turn[]
+      rewound?: string
+    }>,
+  outline: (space: string, thread: string) =>
+    scene('/outline', { space, thread }) as Promise<Outline>,
+  organize: (space: string, thread: string) =>
+    scene('/organize', { space, thread }) as Promise<Outline>,
   /** A new line of a conversation from one of the turns it shows. The original stays as it is. */
-  fork: (space: string, thread: string, turn: string) =>
-    scene('/sessions/fork', { space, thread, turn }) as Promise<{ session: Session }>,
-  ask: (space: string, question: string, thread: string | undefined, retry: boolean) =>
-    scene('/ask', {
+  fork: (space: string, thread: string, turn: string, title?: string) =>
+    scene('/sessions/fork', {
+      space,
+      thread,
+      turn,
+      ...(title === undefined ? {} : { title }),
+    }) as Promise<{ session: Session }>,
+  agent: () => scene('/agent') as Promise<AgentSetup>,
+  saveMcp: (servers: readonly { id: string; url: string; enabled: boolean }[]) =>
+    scene('/agent/mcp', { servers }) as Promise<{
+      servers: readonly { id: string; url: string; enabled: boolean }[]
+      tools: readonly { server: string; name: string; description?: string }[]
+    }>,
+  saveSkills: (ids: readonly string[]) =>
+    scene('/agent/skills', { ids }) as Promise<{
+      skills: readonly { id: string; title: string; instruction?: string; enabled: boolean }[]
+    }>,
+  rewind: (space: string, thread: string, turn: string) =>
+    scene('/rewind', { space, thread, turn }) as Promise<{
+      thread: string
+      turn: string
+      hidden: number
+    }>,
+  clearRewind: (space: string, thread: string) =>
+    scene('/rewind/clear', { space, thread }) as Promise<{ thread: string }>,
+  ask(
+    space: string,
+    question: string,
+    thread: string | undefined,
+    retry: boolean,
+    onText?: (soFar: string) => void,
+    onTool?: (label: string) => void,
+  ): Promise<Asked> {
+    if (onText === undefined) {
+      return scene('/ask', {
+        space,
+        question,
+        ...(thread === undefined ? {} : { thread }),
+        ...(retry ? { retry } : {}),
+      }) as Promise<Asked>
+    }
+    const id = crypto.randomUUID().replaceAll('-', '').slice(0, 32)
+    const controller = new AbortController()
+    const poll = async (): Promise<void> => {
+      while (!controller.signal.aborted) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 160))
+        try {
+          const progress = await request<{ text: string; done: boolean; tool?: string }>(
+            `/scene/workbench/ask/progress?id=${encodeURIComponent(id)}`,
+            undefined,
+            controller.signal,
+          )
+          if (progress.text !== '') onText(progress.text)
+          if (progress.tool !== undefined) onTool?.(progress.tool)
+          if (progress.done) return
+        } catch {
+          return
+        }
+      }
+    }
+    void poll()
+    return scene('/ask', {
       space,
       question,
       ...(thread === undefined ? {} : { thread }),
       ...(retry ? { retry } : {}),
-    }) as Promise<Asked>,
+      progress: id,
+    }).finally(() => controller.abort()) as Promise<Asked>
+  },
   candidates: (space: string, thread: string, reply: string) =>
     scene('/candidates', { space, thread, reply }) as Promise<Offered>,
   candidatesFromTurn: (space: string, thread: string, turn: string) =>
@@ -583,7 +744,10 @@ export const api = {
     scene('/candidates/thread', { space, thread }) as Promise<Offered>,
   /** Has the model read what new candidates bear on among what is held; the links wait like any candidate. */
   relations: (space: string, suggestions: readonly string[]) =>
-    scene('/understanding/relations', { space, suggestions }) as Promise<{ related: number }>,
+    scene('/understanding/relations', { space, suggestions }) as Promise<{
+      related: number
+      suggestions?: readonly string[]
+    }>,
   trail: (space: string, node: string) =>
     scene(`/understanding/trail?space=${encoded(space)}&node=${encoded(node)}`) as Promise<{
       trail: readonly TrailEntry[]
