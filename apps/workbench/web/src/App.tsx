@@ -1171,6 +1171,21 @@ function Desk({
             <AgentSessionsPage
               agent={place.agent}
               session={place.session}
+              spaces={spaces}
+              currentSpace={spaceId}
+              onImported={async (targetSpace, offered) => {
+                if (targetSpace === spaceId) {
+                  await madeFromThread(offered)
+                } else if (offered.suggestions.length > 0) {
+                  void api
+                    .relations(
+                      targetSpace,
+                      offered.suggestions.map(({ id }) => id),
+                    )
+                    .catch(() => undefined)
+                }
+              }}
+              onOpenReview={(targetSpace) => moveTo({ kind: 'review', space: targetSpace })}
               onOpen={(agent, session) =>
                 moveTo({
                   kind: 'agent-sessions',
@@ -1227,8 +1242,12 @@ function Desk({
                 space={space}
                 materials={materials}
                 open={panel.material}
+                me={me}
                 guard={guard}
                 onChanged={refreshMaterials}
+                onImported={madeFromThread}
+                onOpenReview={() => moveTo({ kind: 'review', space: space.id })}
+                onOpenAgentSessions={() => moveTo({ kind: 'agent-sessions' })}
                 onOpen={(material) => {
                   showPanel({ ...panel, material: material.id })
                   setPane('side')
