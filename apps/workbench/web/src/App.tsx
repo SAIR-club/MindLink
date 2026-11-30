@@ -33,6 +33,7 @@ import {
   type Understanding,
   type WorkflowInfo,
 } from './api.js'
+import { ComposerMenu, type PickerItem } from './ComposerMenu.js'
 import { Commons, SignIn } from './Commons.js'
 import { AgentSessionsPage } from './AgentSessions.js'
 import { forkAndOpen } from './branching.js'
