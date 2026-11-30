@@ -1433,6 +1433,9 @@ function Desk({
           ) : (
             <PlanView
               plan={planId}
+              space={spaceId}
+              heldNodes={understanding.nodes}
+              materials={materials}
               blocks={library.blocks}
               workflows={library.workflows}
               notice={planNotice}
@@ -1445,6 +1448,11 @@ function Desk({
               }}
               onCite={cite}
               onCandidates={makeCandidates}
+              onOpenMaterial={(material) => {
+                showPanel({ ...panel, material: material.id })
+                setPane('side')
+              }}
+              onSavedUnderstanding={decided}
               onShowOverview={() => {
                 if (spaceId !== undefined) moveTo({ kind: 'space', space: spaceId })
               }}
