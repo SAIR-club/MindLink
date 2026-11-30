@@ -151,7 +151,7 @@ export function ModelPage(props: {
               <button
                 key={preset.label}
                 type="button"
-                className="secondary"
+                className="ui-button"
                 onClick={() => {
                   setBaseUrl(preset.baseUrl)
                   if (preset.model !== '') setName(preset.model)
@@ -164,6 +164,7 @@ export function ModelPage(props: {
           <label>
             服务地址
             <input
+              className="ui-input"
               value={baseUrl}
               onChange={(event) => setBaseUrl(event.target.value)}
               placeholder="https://api.deepseek.com"
@@ -175,6 +176,7 @@ export function ModelPage(props: {
           <label>
             模型名
             <input
+              className="ui-input"
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder="deepseek-chat"
@@ -185,6 +187,7 @@ export function ModelPage(props: {
           <label>
             密钥
             <input
+              className="ui-input"
               type="password"
               value={key}
               onChange={(event) => setKey(event.target.value)}
@@ -205,13 +208,19 @@ export function ModelPage(props: {
             关掉思考（本机思考型模型回答为空时勾上）
           </label>
           <div className="actions">
-            <button type="submit" disabled={working !== undefined}>
+            <button
+              type="submit"
+              className="ui-button"
+              data-variant="primary"
+              disabled={working !== undefined}
+            >
               {working === 'saving' ? '正在测试…' : '测试并保存'}
             </button>
             {saved && (
               <button
                 type="button"
-                className="secondary"
+                className="ui-button"
+                data-variant="danger"
                 disabled={working !== undefined}
                 onClick={clear}
               >

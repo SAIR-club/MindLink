@@ -129,6 +129,7 @@ export function PlanShelf(props: {
       ) : (
         <form className="plan-form" onSubmit={create}>
           <input
+            className="ui-input"
             aria-label="想学什么"
             placeholder="想学什么"
             value={topic}
@@ -137,6 +138,7 @@ export function PlanShelf(props: {
           <label className="minutes">
             可用时间
             <input
+              className="ui-input"
               type="number"
               min={5}
               max={600}
@@ -161,7 +163,12 @@ export function PlanShelf(props: {
           </fieldset>
           {chosen !== undefined && <p className="hint">{chosen.description}</p>}
           <p className="plan-form-actions">
-            <button type="submit" disabled={creating || topic.trim() === ''}>
+            <button
+              type="submit"
+              className="ui-button"
+              data-variant="primary"
+              disabled={creating || topic.trim() === ''}
+            >
               {creating ? '正在拟计划…' : '生成计划'}
             </button>
             <button type="button" className="link" onClick={() => setAdding(false)}>

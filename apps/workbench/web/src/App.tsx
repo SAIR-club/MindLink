@@ -9,9 +9,11 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type TouchEvent as ReactTouchEvent,
 } from 'react'
 import { useLocation, useSearch } from 'wouter'
 import { useHistoryState } from 'wouter/use-browser-location'
+import { branchLines, type LineChip } from './lines.js'
 import {
   api,
   ApiError,
@@ -1415,6 +1417,7 @@ function Desk({
               thread={threadId}
               branchOf={branchOf(sessions, threadId)}
               branches={sessions.filter((session) => session.parent?.thread === threadId)}
+              chips={branchLines(sessions, threadId)}
               onOpenThread={(id) => moveTo({ kind: 'thread', space: spaceId ?? '', thread: id })}
               onForkPoint={(parent) => jumpTo(parent.thread, parent.turn)}
               onRewind={(turn) => {
@@ -2099,12 +2102,14 @@ function ThreadTree(props: {
                 <span className="thread-dot" aria-hidden="true" />
                 <button
                   type="button"
-                  className="row"
+                  className={row.parent === undefined ? 'row root-row' : 'row'}
                   aria-current={row.session.id === current}
                   data-above={above.includes(row.session.id) ? 'true' : undefined}
                   onClick={() => props.onSelect(row.session.id)}
                 >
-                  {row.parent !== undefined && (
+                  {row.parent === undefined ? (
+                    <span className="branch-arrow-spacer" aria-hidden="true" />
+                  ) : (
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                       <path
                         d="M4 13V8.5A2.5 2.5 0 0 1 6.5 6H13m-2.6-2.5L13 6l-2.6 2.5"
@@ -2150,6 +2155,7 @@ function Conversation(props: {
   thread: string | undefined
   branchOf: BranchOf | undefined
   branches: readonly Session[]
+  chips: readonly LineChip[]
   onForkPoint: (parent: BranchOf['parent']) => void
   onOpenThread: (thread: string) => void
   onRewind: (turn: string) => void
@@ -2180,6 +2186,26 @@ function Conversation(props: {
   const [caret, setCaret] = useState(0)
   const composer = useRef<HTMLTextAreaElement>(null)
   const end = useRef<HTMLDivElement>(null)
+  const swipe = useRef<{ readonly x: number; readonly y: number } | undefined>(undefined)
+  const activeChip = props.chips.findIndex((chip) => chip.active)
+
+  // A horizontal swipe on the conversation is the same move as the branch strip: left goes to the next line,
+  // right to the previous one. Vertical scrolling stays with the page.
+  const swipeStart = (event: ReactTouchEvent): void => {
+    const touch = event.touches[0]
+    if (touch !== undefined) swipe.current = { x: touch.clientX, y: touch.clientY }
+  }
+  const swipeEnd = (event: ReactTouchEvent): void => {
+    const start = swipe.current
+    swipe.current = undefined
+    const touch = event.changedTouches[0]
+    if (start === undefined || touch === undefined || props.chips.length < 2) return
+    const dx = touch.clientX - start.x
+    const dy = touch.clientY - start.y
+    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4) return
+    const chip = props.chips[activeChip + (dx < 0 ? 1 : -1)]
+    if (chip !== undefined) props.onOpenThread(chip.id)
+  }
 
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' })
@@ -2270,8 +2296,22 @@ function Conversation(props: {
         ))}
         {!asking && props.rewound === undefined && (
           <p className="turn-actions">
-            <button type="button" className="link" onClick={() => props.onRewind(turn.id)}>
-              回到这一轮
+            <button
+              type="button"
+              className="link turn-icon"
+              aria-label="回到这一轮"
+              title="回到这一轮"
+              onClick={() => props.onRewind(turn.id)}
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M5.5 4 2 7.5 5.5 11M2.5 7.5H10a3.5 3.5 0 0 1 0 7"
+                  stroke="currentColor"
+                  strokeWidth="1.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
             </button>
           </p>
         )}
@@ -2281,7 +2321,7 @@ function Conversation(props: {
 
   return (
     <>
-      <div className="page conversation-page">
+      <div className="page conversation-page" onTouchStart={swipeStart} onTouchEnd={swipeEnd}>
         <h2 className="space-title">{space.name}</h2>
         {props.branchOf !== undefined && (
           <button
