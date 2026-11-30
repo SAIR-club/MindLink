@@ -1,12 +1,25 @@
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import type { Outline, Session, Turn } from './api.js'
 import { SummaryBlocks } from './SummaryBlocks.js'
 
 /**
- * The right rail as a git graph. The open line is the trunk; branches leave it at the turn where they began, and
- * a merge returns to that trunk. Topic nodes hang on the trunk, so the reader can see which discussion belongs to
- * which line without reading a second tree.
+ * The right rail as a minimap and the line it maps. Across the top, the open line runs as a straight track with a
+ * dot per topic; each branch drops below it from the topic where it began, in its own colour, and a branch that
+ * handed its conclusion back curves up to the track again. Below, the same line in words: topics already passed
+ * are ticked, the latest is the current one, and a branch's topics carry its colour.
  */
+
+/** One colour per branch, in the order the branches began. */
+const BRANCH_COLOURS = ['#3d9c8c', '#c48a35', '#9a6fd1', '#cf6479', '#4b9cc9']
+const MAP_WIDTH = 320
+const TRACK_Y = 40
+const DROP_Y = 92
+
+/** At most `count` characters, so a label fits the room between two dots. */
+const shortened = (text: string, count: number): string => {
+  const chars = Array.from(text)
+  return chars.length <= count ? text : `${chars.slice(0, Math.max(1, count - 1)).join('')}…`
+}
 
 interface LineGraphProps {
   readonly outline: Outline
@@ -102,8 +115,6 @@ export function LineGraph({
   onJump,
   onOpenThread,
 }: LineGraphProps) {
-  const box = useRef<HTMLDivElement>(null)
-  const rails = useRef<SVGSVGElement>(null)
   const indexOf = useMemo(() => new Map(turns.map((turn, index) => [turn.id, index])), [turns])
   const at = (turn: string | undefined): number =>
     indexOf.get(turn ?? '') ?? Number.MAX_SAFE_INTEGER
@@ -184,98 +195,198 @@ export function LineGraph({
     return listed.sort((a, b) => a.at - b.at)
   }, [outline, sessions, current, turns])
 
-  const sourceKeyOf = useMemo(() => {
+  /** Each branch's colour, by the order branches began on this line. */
+  const colourOf = useMemo(() => {
     const found = new Map<string, string>()
     for (const row of rows) {
-      if (row.kind !== 'topic') continue
-      for (const point of row.points) found.set(point.turn, row.key)
+      if (row.kind !== 'branch') continue
+      found.set(row.session.id, BRANCH_COLOURS[found.size % BRANCH_COLOURS.length]!)
     }
     return found
   }, [rows])
 
-  useEffect(() => {
-    const panel = box.current
-    const svg = rails.current
-    if (panel === null || svg === null) return
-    const draw = (): void => {
-      const svgBox = svg.getBoundingClientRect()
-      const center = (key: string | undefined): { x: number; y: number } | undefined => {
-        const dot = panel.querySelector<HTMLElement>(`[data-key="${key ?? ''}"] .line-dot`)
-        if (dot === null) return undefined
-        const rect = dot.getBoundingClientRect()
-        return {
-          x: rect.left + rect.width / 2 - svgBox.left,
-          y: rect.top + rect.height / 2 - svgBox.top,
-        }
-      }
-      const paths: { d: string; live: boolean }[] = []
-      // Where each branch lane ends: below the branch's last topic, so the lane runs beside the content it holds.
-      const laneEnds = new Map<string, { x: number; y: number }>()
-      const trunk = rows.filter((row) => row.lane === 0)
-      const first = center(trunk[0]?.key)
-      const last = center(trunk[trunk.length - 1]?.key)
-      if (first !== undefined && last !== undefined && first !== last) {
-        paths.push({ d: `M${first.x} ${first.y} L${last.x} ${last.y}`, live: false })
-      }
-      for (const row of rows) {
-        if (row.kind !== 'branch') continue
-        const from = center(`anchor-${row.from}`) ?? center(sourceKeyOf.get(row.from))
-        const to = center(row.key)
-        if (from === undefined || to === undefined) continue
-        paths.push({
-          d: `M${from.x} ${from.y} C${from.x} ${from.y + 18} ${to.x} ${to.y - 16} ${to.x} ${to.y}`,
-          live: false,
-        })
-        const line = rows.filter(
-          (item) => item.kind === 'topic' && item.branchId === row.session.id,
-        )
-        const lastKey = line.at(-1)?.key
-        const end = center(lastKey)
-        if (end !== undefined && end.y > to.y) {
-          const node = panel.querySelector<HTMLElement>(`[data-key="${lastKey ?? ''}"]`)
-          const bottom =
-            node === null ? end.y : node.getBoundingClientRect().bottom - svgBox.top - 3
-          const laneEnd = { x: to.x, y: Math.max(end.y, bottom) }
-          laneEnds.set(row.session.id, laneEnd)
-          paths.push({ d: `M${to.x} ${to.y} L${laneEnd.x} ${laneEnd.y}`, live: false })
-        } else {
-          paths.push({ d: `M${to.x} ${to.y} L${to.x} ${to.y + 20}`, live: true })
-        }
-      }
-      for (const row of rows) {
-        if (row.kind !== 'merge') continue
-        const own = rows.filter((item) => item.kind === 'topic' && item.branchId === row.branch)
-        const from =
-          laneEnds.get(row.branch) ?? center(own.at(-1)?.key) ?? center(`branch-${row.branch}`)
-        const to = center(row.key)
-        if (from === undefined || to === undefined) continue
-        paths.push({
-          d: `M${from.x} ${from.y} C${from.x} ${from.y + 18} ${to.x} ${to.y - 16} ${to.x} ${to.y}`,
-          live: true,
-        })
-      }
-      svg.replaceChildren(
-        ...paths.map(({ d, live }) => {
-          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
-          path.setAttribute('d', d)
-          path.setAttribute('class', live ? 'line-rail live' : 'line-rail')
-          return path
-        }),
-      )
-      svg.setAttribute('width', String(panel.clientWidth))
-      svg.setAttribute('height', String(panel.offsetHeight))
+  const merged = useMemo(
+    () => new Set((outline.merges ?? []).map((merge) => merge.branch)),
+    [outline.merges],
+  )
+
+  /** The topics of the open line itself, in order; the latest is where the person is. */
+  const trunk = useMemo(
+    () =>
+      rows.filter(
+        (row): row is Extract<Row, { kind: 'topic' }> => row.kind === 'topic' && row.lane === 0,
+      ),
+    [rows],
+  )
+  const currentKey = trunk.at(-1)?.key
+
+  const map = useMemo(() => {
+    const span = MAP_WIDTH - 40
+    const xOf = (index: number): number =>
+      trunk.length <= 1 ? MAP_WIDTH / 2 : 20 + (index * span) / (trunk.length - 1)
+    const dots = trunk.map((row, index) => ({ row, x: xOf(index) }))
+    /** The trunk dot a moment belongs to: the last topic that came before it. */
+    const before = (moment: number): number => {
+      let found = 0
+      trunk.forEach((row, index) => {
+        if (row.at <= moment) found = index
+      })
+      return found
     }
-    draw()
-    const observer = new ResizeObserver(draw)
-    observer.observe(panel)
-    return () => observer.disconnect()
-  }, [rows, sourceKeyOf])
+    const after = (moment: number): number | undefined => {
+      const index = trunk.findIndex((row) => row.at > moment)
+      return index < 0 ? undefined : index
+    }
+    const fromSameDot = new Map<number, number>()
+    const branches = rows
+      .filter((row): row is Extract<Row, { kind: 'branch' }> => row.kind === 'branch')
+      .map((row) => {
+        const anchor = before(row.at)
+        const nth = fromSameDot.get(anchor) ?? 0
+        fromSameDot.set(anchor, nth + 1)
+        const from = dots[anchor]?.x ?? MAP_WIDTH / 2
+        const x = Math.min(MAP_WIDTH - 24, Math.max(24, from + 30 + nth * 46))
+        const merge = rows.find(
+          (other): other is Extract<Row, { kind: 'merge' }> =>
+            other.kind === 'merge' && other.branch === row.session.id,
+        )
+        const back = merge === undefined ? undefined : after(merge.at)
+        return {
+          row,
+          from,
+          x,
+          colour: colourOf.get(row.session.id) ?? BRANCH_COLOURS[0]!,
+          merged: merged.has(row.session.id),
+          to:
+            back === undefined ? (merge === undefined ? undefined : MAP_WIDTH - 12) : dots[back]!.x,
+        }
+      })
+    // Characters a label may take so neighbours never touch. An end label leans inwards over a whole gap while a
+    // middle one spreads half each way, so with three or more dots each gap holds one and a half labels.
+    const gap = trunk.length <= 1 ? span : span / (trunk.length - 1)
+    const char = 11.5
+    const room =
+      trunk.length <= 1
+        ? 14
+        : trunk.length === 2
+          ? Math.max(3, Math.floor((gap + 10) / (2 * char)))
+          : Math.max(3, Math.floor((gap - 6) / (1.5 * char)))
+    return { dots, branches, room, height: branches.length > 0 ? 132 : 64 }
+  }, [rows, trunk, colourOf, merged])
 
   if (rows.length === 0) return <span className="git-empty" role="img" aria-label="还没有脉络" />
 
   return (
-    <div className="line-graph" ref={box}>
-      <svg className="line-rails" ref={rails} aria-hidden="true" />
+    <div className="line-graph">
+      <svg
+        className="line-map"
+        viewBox={`0 0 ${MAP_WIDTH} ${map.height}`}
+        role="group"
+        aria-label={`对话缩略图：主线 ${trunk.length} 个话题，${map.branches.length} 条分支`}
+      >
+        {map.dots.length > 1 && (
+          <line
+            className="line-map-track"
+            x1={map.dots[0]!.x}
+            y1={TRACK_Y}
+            x2={map.dots.at(-1)!.x}
+            y2={TRACK_Y}
+          />
+        )}
+        {map.branches.map((branch) => (
+          <g key={branch.row.key} style={{ '--branch': branch.colour } as CSSProperties}>
+            <path
+              className="line-map-branch"
+              d={`M${branch.from} ${TRACK_Y} C${branch.from} ${TRACK_Y + 30} ${branch.x} ${DROP_Y - 30} ${branch.x} ${DROP_Y}`}
+            />
+            {branch.to !== undefined && (
+              <path
+                className="line-map-branch"
+                d={`M${branch.x} ${DROP_Y} C${branch.x} ${DROP_Y - 30} ${branch.to} ${TRACK_Y + 30} ${branch.to} ${TRACK_Y}`}
+              />
+            )}
+          </g>
+        ))}
+        {map.dots.map(({ row, x }) => {
+          const first = row.points[0]?.turn
+          const here = row.key === currentKey
+          return (
+            <g
+              key={row.key}
+              className="line-map-stop"
+              data-current={here}
+              role="button"
+              tabIndex={0}
+              aria-label={`跳到话题「${row.topic.title}」`}
+              onClick={() => onJump(current ?? '', first)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onJump(current ?? '', first)
+                }
+              }}
+            >
+              <title>{row.topic.title}</title>
+              {/* The first and last labels lean inwards, so they stay inside the map. */}
+              <text
+                x={x}
+                y={TRACK_Y - 15}
+                textAnchor={
+                  map.dots.length <= 1
+                    ? 'middle'
+                    : row.key === map.dots[0]!.row.key
+                      ? 'start'
+                      : row.key === map.dots.at(-1)!.row.key
+                        ? 'end'
+                        : 'middle'
+                }
+                dx={
+                  map.dots.length <= 1
+                    ? 0
+                    : row.key === map.dots[0]!.row.key
+                      ? -8
+                      : row.key === map.dots.at(-1)!.row.key
+                        ? 8
+                        : 0
+                }
+              >
+                {shortened(row.topic.title, map.room)}
+              </text>
+              {here && <circle className="line-map-ring" cx={x} cy={TRACK_Y} r={9} />}
+              <circle className="line-map-dot" cx={x} cy={TRACK_Y} r={here ? 5 : 4.5} />
+            </g>
+          )
+        })}
+        {map.branches.map((branch) => (
+          <g
+            key={`${branch.row.key}-stop`}
+            className="line-map-stop line-map-branch-stop"
+            style={{ '--branch': branch.colour } as CSSProperties}
+            role="button"
+            tabIndex={0}
+            aria-label={`打开分支「${branch.row.session.title}」`}
+            onClick={() => onOpenThread(branch.row.session.id)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onOpenThread(branch.row.session.id)
+              }
+            }}
+          >
+            <title>{branch.row.session.title}</title>
+            <circle className="line-map-dot" cx={branch.x} cy={DROP_Y} r={4.5} />
+            <text x={branch.x} y={DROP_Y + 18} textAnchor="middle">
+              {shortened(branch.row.session.title, 6)}
+            </text>
+            <g className="line-map-tag" data-merged={branch.merged}>
+              <rect x={branch.x - 20} y={DROP_Y + 24} width={40} height={15} rx={7.5} />
+              <text x={branch.x} y={DROP_Y + 35} textAnchor="middle">
+                {branch.merged ? '已合并' : '进行中'}
+              </text>
+            </g>
+          </g>
+        ))}
+      </svg>
       <ol className="line-rows">
         {rows.map((row) =>
           row.kind === 'anchor' ? (
@@ -294,9 +405,18 @@ export function LineGraph({
               data-key={row.key}
               data-lane={row.lane}
               className="line-node"
-              style={{ '--lane': row.lane } as CSSProperties}
+              data-status={
+                row.lane !== 0 ? 'branch' : row.key === currentKey ? 'current' : 'passed'
+              }
+              style={
+                {
+                  '--lane': row.lane,
+                  '--branch': colourOf.get(row.branchId ?? '') ?? 'var(--accent)',
+                } as CSSProperties
+              }
             >
               <span className="line-dot" aria-hidden="true" />
+              {row.key === currentKey && <span className="line-here">当前位置</span>}
               {!row.named && <h4>{row.topic.title}</h4>}
               {row.showGist && <p className="line-gist">{row.topic.gist}</p>}
               <ul className="line-points">
@@ -320,7 +440,13 @@ export function LineGraph({
               data-key={row.key}
               data-lane={row.lane}
               className="line-node line-branch"
-              style={{ '--lane': row.lane } as CSSProperties}
+              data-merged={merged.has(row.session.id)}
+              style={
+                {
+                  '--lane': row.lane,
+                  '--branch': colourOf.get(row.session.id) ?? 'var(--accent)',
+                } as CSSProperties
+              }
             >
               <span className="line-dot" aria-hidden="true" />
               <button
@@ -339,6 +465,9 @@ export function LineGraph({
                 </svg>
                 {row.session.title}
               </button>
+              <span className="line-status">
+                {merged.has(row.session.id) ? '已合并' : '进行中'}
+              </span>
             </li>
           ) : (
             <li
