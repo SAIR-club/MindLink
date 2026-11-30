@@ -3,7 +3,7 @@
  *
  * Any feature reads a project with `getProject(ports, id)`, passing its own ports, and its course scope with
  * `scopeTag`. Writing needs the project feature's own ports, which only its tools and routes are given, so a feature
- * above cannot change a project. The tools and routes are in `mcp.ts` and `routes.ts`, wired by `app.ts` alone.
+ * above cannot change a project. The tools and routes are in `mcp.ts` and `routes.ts`, wired by `profile.ts` alone.
  */
 
 export {

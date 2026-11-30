@@ -7,15 +7,15 @@
     },
     {
       "name": "L1 base",
-      "modules": ["packages/skills", "apps/mindlink/src/project"]
+      "modules": ["packages/skills", "apps/workbench/src/project"]
     },
     {
       "name": "L2 features",
-      "modules": ["apps/mindlink/src/skills", "apps/workbench/src"]
+      "modules": ["apps/workbench/src/skills"]
     },
     {
       "name": "L3 assembly",
-      "modules": ["apps/mindlink/src/app.ts"]
+      "modules": ["apps/workbench/src", "apps/mindlink/src/app.ts"]
     },
     {
       "name": "L4 entry",
@@ -40,7 +40,7 @@
       "@episteme/service"
     ]
   },
-  "assembly": "apps/mindlink/src/app.ts",
+  "assembly": "apps/workbench/src/profile.ts",
   "web": "apps/workbench/web/src",
-  "skills": { "engine": "apps/mindlink/src/skills", "library": "skills" }
+  "skills": { "engine": "apps/workbench/src/skills", "library": "skills" }
 }

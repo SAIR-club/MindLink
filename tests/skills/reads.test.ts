@@ -5,7 +5,7 @@ import {
   recentTurns,
   stateGaps,
   skillToolNames,
-} from '@mindlink/app/skills'
+} from '@mindlink/workbench/skills'
 import type { PublicationView, StateReader, ThreadView } from '@mindlink/platform'
 import {
   fixedClock,
@@ -16,7 +16,7 @@ import {
 } from '@mindlink/platform/testing'
 import { describe, expect, it, vi } from 'vitest'
 // The tools themselves, to check their names against the list blocks are validated with.
-import { skillReadTools } from '../../apps/mindlink/src/skills/reads/mcp.js'
+import { skillReadTools } from '../../apps/workbench/src/skills/reads/mcp.js'
 
 /** The generic reads blocks use (MindLink#11), on in-memory ports. */
 

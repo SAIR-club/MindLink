@@ -1,15 +1,15 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mindlinkScene } from '@mindlink/app'
-import type { SkillRegistry } from '@mindlink/app/skills'
+import { workbenchScene } from '@mindlink/workbench'
+import type { SkillRegistry } from '@mindlink/workbench/skills'
 import { launch, type Launched } from '@mindlink/platform'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 // The engine's tools and routes over test skills; the app wires the same ones over the built-in library.
-import { workflowTools } from '../../apps/mindlink/src/skills/mcp.js'
-import { workflowRoutes } from '../../apps/mindlink/src/skills/routes.js'
-import { projectTools } from '../../apps/mindlink/src/project/mcp.js'
-import { projectRoutes } from '../../apps/mindlink/src/project/routes.js'
+import { workflowTools } from '../../apps/workbench/src/skills/mcp.js'
+import { workflowRoutes } from '../../apps/workbench/src/skills/routes.js'
+import { projectTools } from '../../apps/workbench/src/project/mcp.js'
+import { projectRoutes } from '../../apps/workbench/src/project/routes.js'
 import { serviceCaller, type ToolResult } from '../mcp-wire.js'
 import { fakeProjects, registryOf } from './engine-helpers.js'
 
@@ -43,7 +43,7 @@ beforeEach(async () => {
     name: `real_${tool.name}`,
   }))
   service = await launch({
-    scene: mindlinkScene,
+    scene: workbenchScene,
     tools: [...workflowTools(options), ...real, ...projectTools(catalog)],
     routes: [...workflowRoutes(options), ...projectRoutes(catalog)],
     mode: 'local',

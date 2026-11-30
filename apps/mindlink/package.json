@@ -12,14 +12,6 @@
     "./cli": {
       "types": "./dist/cli.d.ts",
       "default": "./dist/cli.js"
-    },
-    "./skills": {
-      "types": "./dist/skills/index.d.ts",
-      "default": "./dist/skills/index.js"
-    },
-    "./project": {
-      "types": "./dist/project/index.d.ts",
-      "default": "./dist/project/index.js"
     }
   },
   "bin": {
@@ -33,6 +25,6 @@
   "dependencies": {
     "@episteme/domain-learn": "workspace:*",
     "@mindlink/platform": "workspace:*",
-    "@mindlink/skills": "workspace:*"
+    "@mindlink/workbench": "workspace:*"
   }
 }

@@ -1,9 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { addPerson, addToken } from '@episteme/service'
-import { startMindLink } from '@mindlink/app'
-import type { Launched } from '@mindlink/platform'
+import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
+import { SimulatedModel, workbenchProfile } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { speedrunLibrary } from '../skills/engine-helpers.js'
 import { serviceCaller } from '../mcp-wire.js'
@@ -15,10 +14,10 @@ import { serviceCaller } from '../mcp-wire.js'
 
 type Json = Record<string, unknown>
 
-const API = '/api/v1/scene/mindlink'
+const API = '/api/v1/scene/workbench'
 
 let directory: string
-let service: Launched
+let service: EpistemeService
 let tokens: { linHuman: string; linAgent: string; meiHuman: string; meiAgent: string }
 
 beforeEach(async () => {
@@ -32,13 +31,16 @@ beforeEach(async () => {
     meiHuman: await addToken(users, mei, 'human', 'workspace'),
     meiAgent: await addToken(users, mei, 'agent', 'codex'),
   }
-  service = await startMindLink({
+  service = await startService({
     mode: 'shared',
     users,
     publicOrigin: 'https://mindlink.test',
     graph: join(directory, 'graph.db'),
     port: 0,
-    registry: () => speedrunLibrary,
+    profile: workbenchProfile({
+      model: new SimulatedModel(),
+      registry: () => speedrunLibrary,
+    }),
   })
 })
 

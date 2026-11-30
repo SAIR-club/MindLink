@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkSkills } from '@mindlink/app/skills'
+import { checkSkills } from '@mindlink/workbench/skills'
 import { describe, expect, it } from 'vitest'
 import { PRIMITIVE, VOCABULARY, baseBlocks, edit, inputsOf } from './helpers.js'
 

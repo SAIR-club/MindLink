@@ -14,7 +14,7 @@ import {
 } from './logic.js'
 
 /**
- * The project REST the person's pages call, under `/api/v1/scene/mindlink/projects`. Scene routes match exact paths,
+ * The project REST the person's pages call, under `/api/v1/scene/workbench/projects`. Scene routes match exact paths,
  * so the project id travels in the query or the body.
  */
 export function projectRoutes(workflows: WorkflowCatalog): readonly SceneRoute[] {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { PRIMITIVE, baseBlocks, check, edit, inputsOf, lineOf } from './helpers.js'
-import { checkSkills } from '@mindlink/app/skills'
+import { checkSkills } from '@mindlink/workbench/skills'
 
 /**
  * The frontmatter's YAML (block format, section 3.1), seen through the blocks it is read for: standard YAML 1.2 as an

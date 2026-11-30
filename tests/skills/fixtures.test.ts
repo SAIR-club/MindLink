@@ -9,7 +9,7 @@ import {
   formatIssue,
   loadSkillDirectory,
   type Skill,
-} from '@mindlink/app/skills'
+} from '@mindlink/workbench/skills'
 import { afterEach, describe, expect, it } from 'vitest'
 
 /**

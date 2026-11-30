@@ -1,4 +1,8 @@
-import { SKILL_ISSUE_CODES, type SkillIssueCode, type CheckOptions } from '@mindlink/app/skills'
+import {
+  SKILL_ISSUE_CODES,
+  type SkillIssueCode,
+  type CheckOptions,
+} from '@mindlink/workbench/skills'
 import { describe, expect, it } from 'vitest'
 import {
   NOTES,

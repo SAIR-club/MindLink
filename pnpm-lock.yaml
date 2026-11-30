@@ -62,9 +62,9 @@ importers:
       '@mindlink/platform':
         specifier: workspace:*
         version: link:../../packages/platform
-      '@mindlink/skills':
+      '@mindlink/workbench':
         specifier: workspace:*
-        version: link:../../packages/skills
+        version: link:../workbench
 
   apps/workbench:
     dependencies:
@@ -89,6 +89,12 @@ importers:
       '@episteme/service':
         specifier: link:../../../Episteme/apps/service
         version: link:../../../Episteme/apps/service
+      '@mindlink/platform':
+        specifier: workspace:*
+        version: link:../../packages/platform
+      '@mindlink/skills':
+        specifier: workspace:*
+        version: link:../../packages/skills
       jsonc-parser:
         specifier: 3.3.1
         version: 3.3.1

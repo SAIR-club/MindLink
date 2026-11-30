@@ -10,7 +10,7 @@ import {
   type Skill,
   type SkillRegistry,
   type ResultValues,
-} from '@mindlink/app/skills'
+} from '@mindlink/workbench/skills'
 import { fixedClock, memoryPorts, stubState } from '@mindlink/platform/testing'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { fakeProjects } from './engine-helpers.js'
