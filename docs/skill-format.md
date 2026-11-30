@@ -1,6 +1,6 @@
 # 技能格式（format 2）
 
-状态：**已实现**。核心在 `packages/skills/`，MindLink 的运行时适配在 `apps/mindlink/src/skills/`，内置内容在
+状态：**已实现**。核心在 `packages/skills/`，MindLink 的运行时适配在 `apps/workbench/src/skills/`，内置内容在
 `skills/`。本文取代旧的积木格式（MindLink#5）；旧格式的 `BLOCK.md` / `WORKFLOW.md`、旧的四个级别名和
 format 1 仍然可以读，但新内容一律写 `SKILL.md` 和 format 2。
 
@@ -43,7 +43,7 @@ skills/
 - 文本一律 UTF-8、不带 BOM、换行 `\n`（读入时 `\r\n` 会规整）。
 - 目录里出现脚本或其它文件报 `forbidden-file`：技能只当文本读，从不执行。
 - 内置技能平铺在根目录 `skills/<name>/`。检查命令是 `pnpm modules:check`，运行
-  `apps/mindlink/dist/skills/check-library.js`。
+  `apps/workbench/dist/skills/check-library.js`。
 - 课程技能和用户技能存在场景记录里，记录内容是“路径 → 文本”的映射，走同一个解析器。
 
 ## 3. Frontmatter
@@ -256,7 +256,7 @@ play:
 | `fragment` / `WORKFLOW.md` | `module` / `SKILL.md` |
 | `workflow` / `WORKFLOW.md` | `flow` / `SKILL.md` |
 | `id` / `summary` / `steps` | `name` / `description` / `uses`（旧写法仍可读） |
-| `apps/mindlink/src/blocks/` | `packages/skills/` + `apps/mindlink/src/skills/` |
+| `apps/mindlink/src/blocks/` | `packages/skills/` + `apps/workbench/src/skills/` |
 | `apps/mindlink/blocks/<id>/` | `skills/<id>/` |
 | `workflow_next` / `workflow_report` / `block_read` | `workflow_next` / `workflow_report` / `skill_read` |
 

@@ -63,7 +63,7 @@ Open decisions:
 - Repository README: `README.md`.
 - Architecture boundary: `architecture.json`, `tests/architecture.test.ts`.
 - Current web workbench: `apps/workbench/web/src`.
-- Service and domain logic: `apps/workbench/src`, `apps/mindlink`, `packages`.
+- Service and domain logic: `apps/workbench/src`, `packages`.
 - UI reference prototype: `prototypes/mindlink-live.html`.
 - PR #78 branch `feat/workbench-live-companion` carries the current live rail, topic tree, click-to-source, and general conversation behavior.
 - No real customer quotes, analytics, benchmark results, pricing, or legal/proof assets were provided.
