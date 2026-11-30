@@ -1,4 +1,3 @@
-import { fileURLToPath } from 'node:url'
 import { learnDomainPack, learnPresentations, learnStateDimensions } from '@episteme/domain-learn'
 import { learnDistillationPolicy } from '@episteme/domain-learn/distillation'
 import { launch, sceneOf, type LaunchOptions, type Launched } from '@mindlink/platform'
@@ -25,20 +24,14 @@ export const mindlinkScene = sceneOf({
   presentations: learnPresentations,
 })
 
-/**
- * The built front end (`apps/mindlink/web/dist`, from `vite build web`), served at `/`. Beside `src` and `dist`
- * alike, so either finds it.
- */
-export const WEB = fileURLToPath(new URL('../web/dist', import.meta.url))
-
 export type StartOptions = Omit<LaunchOptions, 'scene' | 'tools' | 'routes'> & {
   /** The skill library to run and to offer flows from; the built-in one unless a test passes its own. */
   readonly registry?: RegistryProvider
 }
 
 /**
- * Starts MindLink: Episteme's service, owning the graph, with the scene, tools and routes above, and the front end
- * at `/` unless `web` names another directory.
+ * Starts MindLink: Episteme's service, owning the graph, with the scene, tools and routes above. The workbench is the
+ * web front end and runs as its own service, so this one serves MCP and REST only.
  */
 export function startMindLink(options: StartOptions): Promise<Launched> {
   const { registry = builtinRegistry, ...launchOptions } = options
@@ -49,7 +42,6 @@ export function startMindLink(options: StartOptions): Promise<Launched> {
       .filter((skill) => skill.level === 'flow')
       .map((skill) => skill.key)
   return launch({
-    web: WEB,
     ...launchOptions,
     scene: mindlinkScene,
     tools: [...projectTools(workflows), ...workflowTools({ registry }), ...skillReadTools],

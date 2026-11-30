@@ -101,7 +101,7 @@ describe('the repository', () => {
         layers: [{ name: 'L2', modules: ['apps/mindlink/src/skills'] }],
         episteme: {},
         assembly: 'apps/mindlink/src/app.ts',
-        web: 'apps/mindlink/web/src',
+        web: 'apps/workbench/web/src',
         skills: { engine: 'apps/mindlink/src/skills', library: 'skills' },
       }
       await write('architecture.json', JSON.stringify(config))
@@ -142,7 +142,7 @@ describe('the repository reader', () => {
         layers: [{ name: 'L3', modules: ['apps/mindlink/src/app.ts'] }],
         episteme: {},
         assembly: 'apps/mindlink/src/app.ts',
-        web: 'apps/mindlink/web',
+        web: 'apps/workbench/web',
       }
       await write('architecture.json', JSON.stringify(config))
       await write('apps/mindlink/package.json', JSON.stringify({ name: '@mindlink/app' }))
@@ -174,7 +174,7 @@ const CONFIG: ArchitectureConfig = {
   ],
   episteme: { 'packages/platform': ['@episteme/application'] },
   assembly: 'apps/mindlink/src/app.ts',
-  web: 'apps/mindlink/web/src',
+  web: 'apps/workbench/web/src',
   skills: { engine: 'packages/platform/src/engine', library: 'packages/platform/library' },
 }
 const PACKAGES: PackageInfo[] = [
@@ -205,16 +205,16 @@ function violationsOf(extra: Record<string, string>): readonly number[] {
       'apps/mindlink/src/app.ts',
       "import { tools } from './project/mcp.js'\nimport { view } from './understanding/index.js'\nexport const all = [tools, view]",
     ],
-    ['apps/mindlink/web/src/paths.ts', 'export const route = 1'],
-    ['apps/mindlink/web/src/components/ListView.vue', '<template><ul /></template>'],
-    ['apps/mindlink/web/src/features/index.ts', "import './project/index.js'"],
+    ['apps/workbench/web/src/paths.ts', 'export const route = 1'],
+    ['apps/workbench/web/src/components/ListView.tsx', 'export const ListView = () => <ul />'],
+    ['apps/workbench/web/src/features/index.ts', "import './project/index.js'"],
     [
-      'apps/mindlink/web/src/features/project/index.ts',
-      "import { route } from '../../paths.js'\nimport ProjectList from './ProjectList.vue'\nexport const page = [route, ProjectList]",
+      'apps/workbench/web/src/features/project/index.ts',
+      "import { route } from '../../paths.js'\nimport { ProjectList } from './ProjectList.js'\nexport const page = [route, ProjectList]",
     ],
     [
-      'apps/mindlink/web/src/features/project/ProjectList.vue',
-      '<script setup lang="ts">\nimport ListView from \'../../components/ListView.vue\'\nimport { page } from \'./index.js\'\n</script>\n<!-- never v-html -->\n<template><ListView :items="page" /></template>',
+      'apps/workbench/web/src/features/project/ProjectList.tsx',
+      "import { ListView } from '../../components/ListView.js'\nimport { page } from './index.js'\nexport const ProjectList = () => <ListView items={page} />",
     ],
     ...Object.entries(extra),
   ])
@@ -289,7 +289,7 @@ describe('each rule catches its violation', () => {
   it('5: a page importing another feature’s pages', () => {
     expect(
       violationsOf({
-        'apps/mindlink/web/src/features/understanding/view.ts':
+        'apps/workbench/web/src/features/understanding/view.ts':
           "import { page } from '../project/index.js'\nexport const v = page",
       }),
     ).toEqual([5])
@@ -298,8 +298,8 @@ describe('each rule catches its violation', () => {
   it('5: a component importing another feature’s component', () => {
     expect(
       violationsOf({
-        'apps/mindlink/web/src/features/understanding/ReviewPage.vue':
-          '<script setup lang="ts">\nimport ProjectList from \'../project/ProjectList.vue\'\n</script>',
+        'apps/workbench/web/src/features/understanding/ReviewPage.tsx':
+          "import { ProjectList } from '../project/ProjectList.js'\nexport const ReviewPage = () => <ProjectList />",
       }),
     ).toEqual([5])
   })
@@ -307,7 +307,7 @@ describe('each rule catches its violation', () => {
   it('5: the front end importing past its own source', () => {
     expect(
       violationsOf({
-        'apps/mindlink/web/src/features/project/direct.ts':
+        'apps/workbench/web/src/features/project/direct.ts':
           "import { project } from '../../../../src/project/index.js'\nexport const d = project",
       }),
     ).toEqual([5])
@@ -325,17 +325,17 @@ describe('each rule catches its violation', () => {
   it('6: a page writing HTML', () => {
     expect(
       violationsOf({
-        'apps/mindlink/web/src/features/project/bad.ts':
+        'apps/workbench/web/src/features/project/bad.ts':
           'export function show(el: HTMLElement, text: string) { el.innerHTML = text }',
       }),
     ).toEqual([6])
   })
 
-  it('6: a component writing HTML with v-html', () => {
+  it('6: a component writing HTML with dangerouslySetInnerHTML', () => {
     expect(
       violationsOf({
-        'apps/mindlink/web/src/features/project/Bad.vue':
-          '<script setup lang="ts">\ndefineProps<{ text: string }>()\n</script>\n<template><p v-html="text" /></template>',
+        'apps/workbench/web/src/features/project/Bad.tsx':
+          'export const Bad = ({ text }: { text: string }) => <p dangerouslySetInnerHTML={{ __html: text }} />',
       }),
     ).toEqual([6])
   })
@@ -343,8 +343,8 @@ describe('each rule catches its violation', () => {
   it('6: the shell writing HTML too', () => {
     expect(
       violationsOf({
-        'apps/mindlink/web/src/components/Raw.vue':
-          '<template><div :innerHTML="html" /></template>',
+        'apps/workbench/web/src/components/Raw.tsx':
+          'export const Raw = ({ html }: { html: string }) => <div innerHTML={html} />',
       }),
     ).toEqual([6])
   })
@@ -352,7 +352,7 @@ describe('each rule catches its violation', () => {
   it('6: the skill engine naming a built-in skill', () => {
     expect(
       violationsOf({
-        'packages/platform/library/guide/BLOCK.md': '# guide',
+        'packages/platform/library/guide/SKILL.md': '# guide',
         'packages/platform/src/engine/next.ts':
           "export const first = (id: string) => id === 'guide'",
       }),

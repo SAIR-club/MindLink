@@ -41,6 +41,6 @@
     ]
   },
   "assembly": "apps/mindlink/src/app.ts",
-  "web": "apps/mindlink/web/src",
+  "web": "apps/workbench/web/src",
   "skills": { "engine": "apps/mindlink/src/skills", "library": "skills" }
 }

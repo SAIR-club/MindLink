@@ -9,10 +9,10 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -b && pnpm --filter @mindlink/app build:web && pnpm --filter @mindlink/workbench-web build",
+    "build": "tsc -b && pnpm --filter @mindlink/workbench-web build",
     "clean": "tsc -b --clean",
-    "typecheck": "tsc -b --force && pnpm --filter @mindlink/app typecheck:web",
-    "pretest": "tsc -b --force && pnpm --filter @mindlink/app build:web && pnpm --filter @mindlink/workbench-web build",
+    "typecheck": "tsc -b --force",
+    "pretest": "tsc -b --force && pnpm --filter @mindlink/workbench-web build",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
@@ -32,13 +32,11 @@
     "@biomejs/biome": "^2.5.15",
     "@eslint/js": "^9.15.0",
     "@types/node": "^22.10.0",
-    "@vitejs/plugin-vue": "6.0.9",
     "eslint": "^9.15.0",
     "globals": "^15.12.0",
     "simple-git-hooks": "^2.14.0",
     "typescript": "^5.7.0",
     "typescript-eslint": "^8.16.0",
-    "vitest": "^2.1.8",
-    "vue": "3.5.43"
+    "vitest": "^2.1.8"
   }
 }
