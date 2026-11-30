@@ -1,0 +1,360 @@
+import { useEffect, useMemo, useRef, type CSSProperties } from 'react'
+import type { Outline, Session, Turn } from './api.js'
+import { SummaryBlocks } from './SummaryBlocks.js'
+
+/**
+ * The right rail as a git graph. The open line is the trunk; branches leave it at the turn where they began, and
+ * a merge returns to that trunk. Topic nodes hang on the trunk, so the reader can see which discussion belongs to
+ * which line without reading a second tree.
+ */
+
+interface LineGraphProps {
+  readonly outline: Outline
+  readonly sessions: readonly Session[]
+  readonly turns: readonly Turn[]
+  readonly current: string | undefined
+  readonly onJump: (thread: string, turn: string | undefined) => void
+  readonly onOpenThread: (thread: string) => void
+}
+
+type Row =
+  | {
+      readonly key: string
+      readonly kind: 'anchor'
+      readonly lane: number
+      readonly at: number
+      readonly turn: string
+    }
+  | {
+      readonly key: string
+      readonly kind: 'topic'
+      readonly topic: Outline['topics'][number]
+      readonly points: readonly { readonly text: string; readonly turn: string }[]
+      readonly showGist: boolean
+      readonly lane: number
+      readonly at: number
+      readonly branchId?: string
+    }
+  | {
+      readonly key: string
+      readonly kind: 'branch'
+      readonly session: Session
+      readonly lane: number
+      readonly at: number
+      readonly from: string
+    }
+  | {
+      readonly key: string
+      readonly kind: 'merge'
+      readonly merge: NonNullable<Outline['merges']>[number]
+      readonly lane: number
+      readonly at: number
+      readonly branch: string
+    }
+
+function grams(text: string): ReadonlySet<string> {
+  const clean = text.replace(/[^\p{L}\p{N}]/gu, '')
+  const found = new Set<string>()
+  for (let index = 0; index + 1 < clean.length; index += 1) found.add(clean.slice(index, index + 2))
+  return found
+}
+
+/** The gist and a point that say the same thing should appear once. */
+function repeats(left: string, right: string): boolean {
+  const a = grams(left)
+  const b = grams(right)
+  if (a.size === 0 || b.size === 0) return false
+  let shared = 0
+  for (const gram of a) if (b.has(gram)) shared += 1
+  return shared / Math.min(a.size, b.size) >= 0.58
+}
+
+function uniquePoints(
+  points: readonly { readonly text: string; readonly turn: string }[],
+): readonly { readonly text: string; readonly turn: string }[] {
+  const kept: { readonly text: string; readonly turn: string }[] = []
+  for (const point of points) {
+    if (kept.some((other) => repeats(other.text, point.text))) continue
+    kept.push(point)
+  }
+  return kept
+}
+
+function sameLine(left: string, right: string): boolean {
+  const a = left.replace(/[^\p{L}\p{N}]/gu, '')
+  const b = right.replace(/[^\p{L}\p{N}]/gu, '')
+  return a !== '' && b !== '' && (a.includes(b) || b.includes(a))
+}
+
+export function LineGraph({
+  outline,
+  sessions,
+  turns,
+  current,
+  onJump,
+  onOpenThread,
+}: LineGraphProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const rails = useRef<SVGSVGElement>(null)
+  const indexOf = useMemo(() => new Map(turns.map((turn, index) => [turn.id, index])), [turns])
+  const at = (turn: string | undefined): number =>
+    indexOf.get(turn ?? '') ?? Number.MAX_SAFE_INTEGER
+
+  const rows = useMemo<readonly Row[]>(() => {
+    const children = sessions.filter((session) => session.parent?.thread === current)
+    const byFork = new Map(children.map((session) => [session.parent?.turn ?? '', session]))
+    const byId = new Map(children.map((session) => [session.id, session]))
+    const branchFor = (topic: Outline['topics'][number]): Session | undefined => {
+      const mark = topic.branch
+      if (mark !== undefined) {
+        const fork = byFork.get(mark.turn)
+        if (fork !== undefined) return fork
+        const direct = byId.get(mark.turn)
+        if (direct !== undefined) return direct
+        const named = children.find((session) => sameLine(session.title, mark.title))
+        if (named !== undefined) return named
+      }
+      return children.find((session) => sameLine(session.title, topic.title))
+    }
+
+    const listed: Row[] = []
+    const counters = new Map<string, number>()
+    for (const topic of outline.topics) {
+      const points = uniquePoints(
+        topic.points.filter((point) => !repeats(topic.title, point.text)),
+      ).slice(0, 3)
+      if (points.length === 0) continue
+      const showGist =
+        topic.gist.trim() !== '' &&
+        !repeats(topic.title, topic.gist) &&
+        !points.some((point) => repeats(topic.gist, point.text))
+      const branch = branchFor(topic)
+      const sort =
+        branch === undefined
+          ? Math.min(...points.map((point) => at(point.turn)))
+          : at(branch.parent?.turn) + 1 + (counters.get(branch.id) ?? 0) * 0.01
+      if (branch !== undefined) counters.set(branch.id, (counters.get(branch.id) ?? 0) + 1)
+      listed.push({
+        key: topic.id,
+        kind: 'topic',
+        topic,
+        points,
+        showGist,
+        lane: branch === undefined ? 0 : 1,
+        at: sort,
+        ...(branch === undefined ? {} : { branchId: branch.id }),
+      })
+    }
+    const covered = new Set(
+      listed
+        .filter((row) => row.kind === 'topic' && row.lane === 0)
+        .flatMap((row) => (row.kind === 'topic' ? row.points.map((point) => point.turn) : [])),
+    )
+    const anchored = new Set<string>()
+    for (const session of children) {
+      const turn = session.parent?.turn ?? ''
+      if (turn !== '' && !covered.has(turn) && !anchored.has(turn)) {
+        anchored.add(turn)
+        listed.push({ key: `anchor-${turn}`, kind: 'anchor', lane: 0, at: at(turn), turn })
+      }
+    }
+    for (const session of children) {
+      listed.push({
+        key: `branch-${session.id}`,
+        kind: 'branch',
+        session,
+        lane: 1,
+        at: at(session.parent?.turn) + 0.5,
+        from: session.parent?.turn ?? '',
+      })
+    }
+    for (const merge of outline.merges ?? []) {
+      listed.push({
+        key: `merge-${merge.id}`,
+        kind: 'merge',
+        merge,
+        lane: 0,
+        at: at(merge.anchor) + 0.8,
+        branch: merge.branch,
+      })
+    }
+    return listed.sort((a, b) => a.at - b.at)
+  }, [outline, sessions, current, turns])
+
+  const sourceKeyOf = useMemo(() => {
+    const found = new Map<string, string>()
+    for (const row of rows) {
+      if (row.kind !== 'topic') continue
+      for (const point of row.points) found.set(point.turn, row.key)
+    }
+    return found
+  }, [rows])
+
+  useEffect(() => {
+    const panel = box.current
+    const svg = rails.current
+    if (panel === null || svg === null) return
+    const draw = (): void => {
+      const svgBox = svg.getBoundingClientRect()
+      const center = (key: string | undefined): { x: number; y: number } | undefined => {
+        const dot = panel.querySelector<HTMLElement>(`[data-key="${key ?? ''}"] .line-dot`)
+        if (dot === null) return undefined
+        const rect = dot.getBoundingClientRect()
+        return {
+          x: rect.left + rect.width / 2 - svgBox.left,
+          y: rect.top + rect.height / 2 - svgBox.top,
+        }
+      }
+      const paths: { d: string; live: boolean }[] = []
+      const trunk = rows.filter((row) => row.lane === 0)
+      const first = center(trunk[0]?.key)
+      const last = center(trunk[trunk.length - 1]?.key)
+      if (first !== undefined && last !== undefined && first !== last) {
+        paths.push({ d: `M${first.x} ${first.y} L${last.x} ${last.y}`, live: false })
+      }
+      for (const row of rows) {
+        if (row.kind !== 'branch') continue
+        const from = center(sourceKeyOf.get(row.from) ?? `anchor-${row.from}`)
+        const to = center(row.key)
+        if (from === undefined || to === undefined) continue
+        paths.push({
+          d: `M${from.x} ${from.y} C${from.x} ${from.y + 18} ${to.x} ${to.y - 16} ${to.x} ${to.y}`,
+          live: false,
+        })
+        const line = rows.filter(
+          (item) => item.kind === 'topic' && item.branchId === row.session.id,
+        )
+        const end = center(line.at(-1)?.key)
+        if (end !== undefined && end.y > to.y) {
+          paths.push({ d: `M${to.x} ${to.y} L${end.x} ${end.y}`, live: false })
+        } else {
+          paths.push({ d: `M${to.x} ${to.y} L${to.x} ${to.y + 20}`, live: true })
+        }
+      }
+      for (const row of rows) {
+        if (row.kind !== 'merge') continue
+        const branch = center(`branch-${row.branch}`)
+        const to = center(row.key)
+        if (branch === undefined || to === undefined) continue
+        paths.push({
+          d: `M${branch.x} ${branch.y} C${branch.x} ${branch.y + 18} ${to.x} ${to.y - 16} ${to.x} ${to.y}`,
+          live: true,
+        })
+      }
+      svg.replaceChildren(
+        ...paths.map(({ d, live }) => {
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+          path.setAttribute('d', d)
+          path.setAttribute('class', live ? 'line-rail live' : 'line-rail')
+          return path
+        }),
+      )
+      svg.setAttribute('height', String(panel.offsetHeight))
+    }
+    draw()
+    const observer = new ResizeObserver(draw)
+    observer.observe(panel)
+    return () => observer.disconnect()
+  }, [rows, sourceKeyOf])
+
+  if (rows.length === 0) return <span className="git-empty" role="img" aria-label="还没有脉络" />
+
+  return (
+    <div className="line-graph" ref={box}>
+      <svg className="line-rails" ref={rails} aria-hidden="true" />
+      <ol className="line-rows">
+        {rows.map((row) =>
+          row.kind === 'anchor' ? (
+            <li
+              key={row.key}
+              data-key={row.key}
+              data-lane={row.lane}
+              className="line-node line-anchor"
+              style={{ '--lane': row.lane } as CSSProperties}
+            >
+              <span className="line-dot" aria-hidden="true" />
+            </li>
+          ) : row.kind === 'topic' ? (
+            <li
+              key={row.key}
+              data-key={row.key}
+              data-lane={row.lane}
+              className="line-node"
+              style={{ '--lane': row.lane } as CSSProperties}
+            >
+              <span className="line-dot" aria-hidden="true" />
+              <h4>{row.topic.title}</h4>
+              {row.showGist && <p className="line-gist">{row.topic.gist}</p>}
+              <ul className="line-points">
+                {row.points.map((point) => (
+                  <li key={`${row.key}-${point.turn}`}>
+                    <button
+                      type="button"
+                      aria-label={`定位到「${point.text}」的原对话`}
+                      onClick={() => onJump(current ?? '', point.turn)}
+                    >
+                      {point.text}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {row.topic.blocks !== undefined && <SummaryBlocks blocks={row.topic.blocks} />}
+            </li>
+          ) : row.kind === 'branch' ? (
+            <li
+              key={row.key}
+              data-key={row.key}
+              data-lane={row.lane}
+              className="line-node line-branch"
+              style={{ '--lane': row.lane } as CSSProperties}
+            >
+              <span className="line-dot" aria-hidden="true" />
+              <button
+                type="button"
+                aria-label={`进入「${row.session.title}」`}
+                onClick={() => onOpenThread(row.session.id)}
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M4 13V8.5A2.5 2.5 0 0 1 6.5 6H13m-2.6-2.5L13 6l-2.6 2.5"
+                    stroke="currentColor"
+                    strokeWidth="1.3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                {row.session.title}
+              </button>
+            </li>
+          ) : (
+            <li
+              key={row.key}
+              data-key={row.key}
+              data-lane={row.lane}
+              className="line-node line-merge"
+              style={{ '--lane': row.lane } as CSSProperties}
+            >
+              <span className="line-dot" aria-hidden="true" />
+              <button
+                type="button"
+                aria-label={`查看回流到主线的「${row.merge.summary}」`}
+                onClick={() => onJump(current ?? '', row.merge.turn)}
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path
+                    d="M13 3V8.5A2.5 2.5 0 0 1 10.5 11H4m2.6-2.5L4 11l2.6 2.5"
+                    stroke="currentColor"
+                    strokeWidth="1.3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                {row.merge.summary}
+              </button>
+            </li>
+          ),
+        )}
+      </ol>
+    </div>
+  )
+}
