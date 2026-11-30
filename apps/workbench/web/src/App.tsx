@@ -40,6 +40,7 @@ import { AgentSessionsPage } from './AgentSessions.js'
 import { forkAndOpen } from './branching.js'
 import { ConnectPage } from './Connect.js'
 import { ConversationsPage } from './Conversations.js'
+import { HomeOverview } from './HomeOverview.js'
 import { UnfiledPage } from './Unfiled.js'
 import { ModelPage } from './Model.js'
 import { mergeOutlines, outlineFromRecord } from './outlineFromRecord.js'
@@ -93,6 +94,7 @@ function keptWidth(key: string, fallback: number): number {
 /** Pages that are the understanding layer already, or that belong to no space, have no rail beside them. */
 const WITHOUT_RAIL: ReadonlySet<Place['kind']> = new Set([
   ...VISION_KINDS,
+  'home',
   'review',
   'understanding',
   'connect',
@@ -406,11 +408,10 @@ function Desk({
     const last = kept(LAST_SPACE)
     const fallback = (open.find((candidate) => candidate.id === last) ?? open[0])?.id
     setHeldSpace(fallback)
-    if (place.kind === 'home' && fallback !== undefined) {
-      go({ kind: 'space', space: fallback }, here.current.panel, { replace: true })
-      if (!opensSide(here.current.panel)) setPane('talk')
+    if (place.kind === 'home' && spaces.length > 0 && !opensSide(here.current.panel)) {
+      setPane('talk')
     }
-  }, [addressedSpace, listed, needsSpace, spaces, place.kind, go])
+  }, [addressedSpace, listed, needsSpace, place.kind, spaces])
 
   // Public results may be switched off on this service, whatever an old link says.
   useEffect(() => {
@@ -1055,6 +1056,11 @@ function Desk({
           onNewThread={() => {
             if (spaceId !== undefined) moveTo({ kind: 'new', space: spaceId })
           }}
+          home={place.kind === 'home' && !welcoming}
+          onHome={() => {
+            moveTo({ kind: 'home' })
+            setPane('talk')
+          }}
         />
         <main className="talk">
           <header className="topbar">
@@ -1219,6 +1225,23 @@ function Desk({
                 enterSpace(created.id)
               }}
             />
+          ) : place.kind === 'home' ? (
+            listed ? (
+              <HomeOverview
+                spaces={spaces}
+                currentSpaceId={spaceId}
+                model={model}
+                version={learned}
+                onOpen={(target) => {
+                  moveTo(target)
+                  setPane('talk')
+                }}
+              />
+            ) : (
+              <p className="working" role="status">
+                正在打开…
+              </p>
+            )
           ) : commons ? (
             <Commons
               me={me.actorId}
@@ -1627,6 +1650,8 @@ function Shelf(props: {
   guard: (work: () => Promise<unknown>) => void
   identity: ReactNode
   connect: ReactNode
+  home: boolean
+  onHome: () => void
   onSpaces: (spaces: readonly Space[], selected?: string) => void
   onSelectSpace: (id: string) => void
   onSelectThread: (id: string) => void
@@ -1700,6 +1725,16 @@ function Shelf(props: {
         </button>
       )}
       {props.identity}
+      {spaces.length > 0 && (
+        <button
+          type="button"
+          className="row home-nav-row"
+          aria-current={props.home ? 'page' : undefined}
+          onClick={props.onHome}
+        >
+          首页
+        </button>
+      )}
       <section className="spaces">
         <h2>空间</h2>
         <ul className="list">
@@ -2287,6 +2322,7 @@ function Conversation(props: {
 }
 
 const PAGE_NAMES: Partial<Record<Place['kind'], string>> = {
+  home: '首页',
   desk: '工作台',
   'learning-spaces': '学习空间',
   network: '知识网络',
