@@ -4881,3 +4881,87 @@ li[data-status="skipped"] > span:first-child {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* The learning-block palette in the rail: layers of blocks, then the flows that string them together. */
+.palette {
+  display: grid;
+  gap: 10px;
+}
+
+.palette-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.palette-head h3 {
+  margin: 0;
+}
+
+.palette-search {
+  width: 100%;
+}
+
+.palette-layer {
+  padding-top: 10px;
+  border-top: 1px solid var(--ml-line);
+}
+
+.palette-layer summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.palette-layer summary small {
+  color: var(--ml-text-soft);
+  font-size: 11px;
+}
+
+.palette-layer > .hint {
+  margin: 6px 0 8px;
+}
+
+.palette-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.palette-block {
+  padding: 9px 10px;
+  border: 1px solid var(--ml-line);
+  border-radius: 8px;
+  background: var(--ml-surface);
+}
+
+.palette-block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.palette-block-head strong {
+  font-size: 13px;
+}
+
+.palette-block p {
+  margin: 4px 0 0;
+  color: var(--ml-text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.palette-kind {
+  color: var(--ml-text-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}

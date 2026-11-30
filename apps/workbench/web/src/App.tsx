@@ -20,6 +20,7 @@ import {
   type Citation,
   type Evidence,
   type Failure,
+  type LayerInfo,
   type MaterialSummary,
   type MaterialText,
   type Me,
@@ -284,7 +285,8 @@ function Desk({
   const [library, setLibrary] = useState<{
     workflows: readonly WorkflowInfo[]
     blocks: readonly BlockInfo[]
-  }>({ workflows: [], blocks: [] })
+    layers: readonly LayerInfo[]
+  }>({ workflows: [], blocks: [], layers: [] })
   const [agent, setAgent] = useState<AgentSetup>({ servers: [], skills: [], tools: [] })
   const [plans, setPlans] = useState<readonly Plan[]>([])
   const [planNotice, setPlanNotice] = useState<string>()
@@ -1136,7 +1138,18 @@ function Desk({
             </p>
           )}
           {place.kind === 'connect' ? (
-            <ConnectPage me={me} />
+            <ConnectPage
+              me={me}
+              agent={agent}
+              onSaveMcp={async (servers) => {
+                const saved = await api.saveMcp(servers)
+                setAgent((held) => ({ ...held, ...saved }))
+              }}
+              onSaveSkills={async (ids) => {
+                const saved = await api.saveSkills(ids)
+                setAgent((held) => ({ ...held, skills: saved.skills }))
+              }}
+            />
           ) : place.kind === 'model' ? (
             <ModelPage me={me} model={model} onChanged={setModel} />
           ) : place.kind === 'conversations' ? (
@@ -1414,15 +1427,9 @@ function Desk({
             onOpenThread={(id) => moveTo({ kind: 'thread', space: spaceId, thread: id })}
             onTidy={tidyThread}
             outline={shownOutline}
-            agent={agent}
-            onSaveMcp={async (servers) => {
-              const saved = await api.saveMcp(servers)
-              setAgent((held) => ({ ...held, ...saved }))
-            }}
-            onSaveSkills={async (ids) => {
-              const saved = await api.saveSkills(ids)
-              setAgent((held) => ({ ...held, skills: saved.skills }))
-            }}
+            layers={library.layers}
+            blocks={library.blocks}
+            workflows={library.workflows}
           />
         )}
         <nav className="switcher" aria-label="切换页面">

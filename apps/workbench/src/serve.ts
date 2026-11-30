@@ -69,7 +69,7 @@ if (values.help === true) {
       `    EPISTEME_EMBEDDINGS_API_KEY    密钥，本地服务不需要\n` +
       `    EPISTEME_EMBEDDINGS_TIMEOUT_MS 单次超时，默认 10000\n\n` +
       `  学习方式：\n` +
-      `    EPISTEME_WORKFLOWS         JSON 文件，增加学习活动（blocks）和工作流（workflows）\n\n`,
+      `    EPISTEME_WORKFLOWS         JSON 文件，增加学习活动（blocks）、分层（layers）和工作流（workflows）\n\n`,
   )
   process.exit(0)
 }
@@ -139,6 +139,9 @@ async function libraryFromEnvironment(): Promise<Library> {
   if (file === undefined || file === '') return BUILT_IN_LIBRARY
   const added = JSON.parse(await readFile(file, 'utf8')) as Partial<Library>
   const library: Library = {
+    ...(added.layers === undefined && BUILT_IN_LIBRARY.layers === undefined
+      ? {}
+      : { layers: added.layers ?? BUILT_IN_LIBRARY.layers ?? [] }),
     blocks: [...BUILT_IN_LIBRARY.blocks, ...(added.blocks ?? [])],
     workflows: [...BUILT_IN_LIBRARY.workflows, ...(added.workflows ?? [])],
   }

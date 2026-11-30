@@ -653,6 +653,14 @@ describe('what a plan keeps safe', () => {
 describe('the learning library', () => {
   it('runs a new way of learning that is only data', async () => {
     const library: Library = {
+      layers: [
+        {
+          id: 'lesson',
+          title: '课程',
+          description: '全部积木，加上讲给别人听。',
+          blocks: [...BUILT_IN_LIBRARY.blocks.map((block) => block.id), 'teach-back'],
+        },
+      ],
       blocks: [
         ...BUILT_IN_LIBRARY.blocks,
         {
@@ -688,8 +696,10 @@ describe('the learning library', () => {
         perFocus: readonly string[]
         closing: readonly string[]
       }[]
+      layers: readonly { id: string; title: string; blocks: readonly string[] }[]
     }>(`${scene}/workflows`)
     expect(listed.body.workflows.map((workflow) => workflow.id)).toContain('feynman')
+    expect(listed.body.layers.map((layer) => layer.title)).toContain('课程')
     // The live panel explains a workflow by the blocks it runs; the shape is part of the interface.
     expect(listed.body.workflows.find((workflow) => workflow.id === 'feynman')).toMatchObject({
       opening: [],
@@ -705,6 +715,21 @@ describe('the learning library', () => {
 
   it('finds a mistake before it can be reached in a plan', () => {
     expect(libraryProblems(BUILT_IN_LIBRARY)).toEqual([])
+    const regrouped: Library = {
+      ...BUILT_IN_LIBRARY,
+      layers: [
+        {
+          id: 'mine',
+          title: '我的层',
+          description: '全部积木放在一起。',
+          blocks: BUILT_IN_LIBRARY.blocks.map((block) => block.id),
+        },
+      ],
+    }
+    expect(libraryProblems(regrouped)).toEqual([])
+    expect(libraryProblems({ ...BUILT_IN_LIBRARY, layers: [] }).join('\n')).toContain(
+      'is in no layer',
+    )
     const broken: Library = {
       blocks: [
         { id: 'endless', title: 'x', interaction: 'dialog', weight: 1, opening: 'x' },

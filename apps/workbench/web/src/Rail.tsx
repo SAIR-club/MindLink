@@ -1,6 +1,14 @@
 import { useMemo, useState } from 'react'
-import { AgentPanel } from './AgentPanel.js'
-import type { AgentSetup, Outline, Session, Turn, Understanding } from './api.js'
+import { BlockPanel } from './BlockPanel.js'
+import type {
+  BlockInfo,
+  LayerInfo,
+  Outline,
+  Session,
+  Turn,
+  Understanding,
+  WorkflowInfo,
+} from './api.js'
 import { KnowledgeGraph } from './KnowledgeGraph.js'
 import { LineGraph } from './LineGraph.js'
 import { branchLines, type LineChip } from './lines.js'
@@ -16,9 +24,9 @@ import { pendingId, shownFor, stateOf, type Scope } from './UnderstandingView.js
 
 const RAIL_VIEW = 'workbench.rail-view'
 
-function railViewWas(): 'thread' | 'graph' | 'agent' {
+function railViewWas(): 'thread' | 'graph' | 'blocks' {
   const saved = kept(RAIL_VIEW)
-  return saved === 'graph' || saved === 'agent' ? saved : 'thread'
+  return saved === 'graph' || saved === 'blocks' ? saved : 'thread'
 }
 
 interface RailProps {
@@ -36,14 +44,14 @@ interface RailProps {
   readonly onOpenThread: (thread: string) => void
   readonly onTidy: () => Promise<void>
   readonly outline: Outline
-  readonly agent: AgentSetup
-  readonly onSaveMcp: (servers: AgentSetup['servers']) => Promise<void>
-  readonly onSaveSkills: (ids: readonly string[]) => Promise<void>
+  readonly layers: readonly LayerInfo[]
+  readonly blocks: readonly BlockInfo[]
+  readonly workflows: readonly WorkflowInfo[]
 }
 
 export function Rail(props: RailProps) {
   const { understanding, thread, turns } = props
-  const [view, setView] = useState<'thread' | 'graph' | 'agent'>(railViewWas)
+  const [view, setView] = useState<'thread' | 'graph' | 'blocks'>(railViewWas)
   const [wanted, setWanted] = useState<Scope>('thread')
   const [tidying, setTidying] = useState(false)
   // A conversation is the default once there is one on show; elsewhere only the whole space makes sense.
@@ -67,7 +75,7 @@ export function Rail(props: RailProps) {
     [inScope],
   )
   const past = useMemo(() => inScope.filter((node) => stateOf(node) === 'past'), [inScope])
-  const choose = (next: 'thread' | 'graph' | 'agent'): void => {
+  const choose = (next: 'thread' | 'graph' | 'blocks'): void => {
     setView(next)
     keep(RAIL_VIEW, next)
   }
@@ -108,10 +116,10 @@ export function Rail(props: RailProps) {
           <button
             type="button"
             className="plain"
-            aria-pressed={view === 'agent'}
-            onClick={() => choose('agent')}
+            aria-pressed={view === 'blocks'}
+            onClick={() => choose('blocks')}
           >
-            Agent
+            积木
           </button>
         </div>
         {thread !== undefined && (
@@ -162,7 +170,7 @@ export function Rail(props: RailProps) {
         </button>
       </div>
 
-      {chips.length > 1 && view !== 'agent' && (
+      {chips.length > 1 && view !== 'blocks' && (
         <div className="rail-lines" role="group" aria-label="切换对话分支">
           {chips.map((chip) => (
             <LineButton key={chip.id} chip={chip} onOpen={props.onOpenThread} />
@@ -172,7 +180,7 @@ export function Rail(props: RailProps) {
 
       <div className="rail-body" data-view={view}>
         <section className="rail-section rail-structure">
-          {thread !== undefined && view !== 'agent' && (
+          {thread !== undefined && view !== 'blocks' && (
             <div className="segmented scope" role="group" aria-label="范围">
               <button
                 type="button"
@@ -192,12 +200,8 @@ export function Rail(props: RailProps) {
               </button>
             </div>
           )}
-          {view === 'agent' ? (
-            <AgentPanel
-              info={props.agent}
-              onSaveMcp={props.onSaveMcp}
-              onSaveSkills={props.onSaveSkills}
-            />
+          {view === 'blocks' ? (
+            <BlockPanel layers={props.layers} blocks={props.blocks} workflows={props.workflows} />
           ) : view === 'graph' ? (
             shown.items.length > 0 ? (
               <KnowledgeGraph

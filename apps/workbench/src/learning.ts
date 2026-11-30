@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { SceneView, SceneWrites } from '@episteme/application'
 import type { SceneRoute, SceneRouteContext } from '@episteme/service'
 import { answerFrom, answerText, relevant, type Answer } from './answer.js'
-import type { Block, Library, Workflow } from './blocks.js'
+import { layersOf, type Block, type Library, type Workflow } from './blocks.js'
 import type { MaterialStore, SearchHit } from './materials.js'
 import { ModelFailure, type ModelClient } from './model.js'
 import {
@@ -592,11 +592,18 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
           closing,
         }),
       ),
-      blocks: library.blocks.map(({ id, title, interaction, maxRounds }) => ({
+      blocks: library.blocks.map(({ id, title, description, interaction, maxRounds }) => ({
         id,
         title,
+        ...(description === undefined ? {} : { description }),
         interaction,
         ...(maxRounds === undefined ? {} : { maxRounds }),
+      })),
+      layers: layersOf(library).map(({ id, title, description, blocks }) => ({
+        id,
+        title,
+        description,
+        blocks,
       })),
     })),
     route('GET', '/plans', ({ view, query }) => {
