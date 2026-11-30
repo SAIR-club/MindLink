@@ -5,6 +5,16 @@ import type { HeldNode, Session, Turn } from './api.js'
  * on that record: which lines sit beside the one on show, and the order the understanding was made in.
  */
 
+/** A line's state, drawn the way a pull request is: root, open, draft, merged, or the way back. */
+export type BranchState = 'root' | 'open' | 'draft' | 'merged' | 'parent'
+
+/** The state a conversation's mark should show. A branch with no turn of its own is still a draft. */
+export function branchState(session: Session): BranchState {
+  if (session.parent === undefined) return 'root'
+  if (session.merged === true) return 'merged'
+  return (session.ownTurns ?? 0) === 0 ? 'draft' : 'open'
+}
+
 /** A conversation to switch to, as the strip above the understanding shows it. */
 export interface LineChip {
   readonly id: string
@@ -15,6 +25,7 @@ export interface LineChip {
   readonly parent?: true
   /** Which mark the strip puts in front: a root line, a branch beside it, or the way back. */
   readonly kind: 'root' | 'branch' | 'parent'
+  readonly state: BranchState
 }
 
 /** A branch named after the line it left reads as its own suffix, so the strip stays legible in a narrow rail. */
@@ -48,20 +59,28 @@ export function branchLines(
     .sort((a, b) => a.createdAt - b.createdAt)
   const chips: LineChip[] = []
   if (parent === undefined || !byId.has(parent)) {
-    chips.push({ id: current.id, label: current.title, active: true, kind: 'root' })
+    chips.push({ id: current.id, label: current.title, active: true, kind: 'root', state: 'root' })
     for (const child of children) {
       chips.push({
         id: child.id,
         label: lineLabel(child.title, current.title),
         active: false,
         kind: 'branch',
+        state: branchState(child),
       })
     }
     return chips
   }
   const above = byId.get(parent)
   if (above !== undefined) {
-    chips.push({ id: above.id, label: '原对话', active: false, parent: true, kind: 'parent' })
+    chips.push({
+      id: above.id,
+      label: '原对话',
+      active: false,
+      parent: true,
+      kind: 'parent',
+      state: 'parent',
+    })
   }
   const siblings = sessions
     .filter((session) => session.parent?.thread === parent)
@@ -72,6 +91,7 @@ export function branchLines(
       label: lineLabel(session.title, above?.title),
       active: session.id === thread,
       kind: 'branch',
+      state: branchState(session),
     })
   }
   return chips

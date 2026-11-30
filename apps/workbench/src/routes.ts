@@ -32,7 +32,7 @@ import {
 import { learningRoutes } from './learning.js'
 import { MaterialStore } from './materials.js'
 import { ModelFailure, type ModelClient, type ModelMessage } from './model.js'
-import { organizerRoutes, ownTurns, parseBlocks } from './organizer.js'
+import { mergedBranchIds, organizerRoutes, ownTurns, parseBlocks } from './organizer.js'
 import type { ModelSettings } from './model-settings.js'
 import { MAX_MATERIAL_BYTES, MaterialRefusal, parseMaterial } from './parse.js'
 import { sharingRoutes } from './sharing.js'
@@ -637,6 +637,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
 
     route('GET', '/sessions', ({ view, query }) => {
       const space = spaceOf(view, required(query, 'space'))
+      const merged = mergedBranchIds(view)
       // As the person named them, without the ones they archived (conversations.ts). A branch names its `parent`;
       // `ownTurns` counts only what was said on it, not what it carries over from the line it left.
       return {
@@ -645,6 +646,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
           .map((thread) => ({
             ...shownThread(view, thread),
             ownTurns: ownTurnsOf(view, thread.id).length,
+            merged: merged.has(thread.id),
           }))
           .filter((thread) => !thread.archived),
       }

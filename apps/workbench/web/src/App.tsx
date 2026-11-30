@@ -14,7 +14,8 @@ import {
 } from 'react'
 import { useLocation, useSearch } from 'wouter'
 import { useHistoryState } from 'wouter/use-browser-location'
-import { branchLines, type LineChip } from './lines.js'
+import { BranchIcon } from './BranchIcon.js'
+import { branchLines, branchState, type LineChip } from './lines.js'
 import {
   api,
   ApiError,
@@ -2108,19 +2109,7 @@ function ThreadTree(props: {
                   data-above={above.includes(row.session.id) ? 'true' : undefined}
                   onClick={() => props.onSelect(row.session.id)}
                 >
-                  {row.parent === undefined ? (
-                    <span className="branch-arrow-spacer" aria-hidden="true" />
-                  ) : (
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path
-                        d="M4 13V8.5A2.5 2.5 0 0 1 6.5 6H13m-2.6-2.5L13 6l-2.6 2.5"
-                        stroke="currentColor"
-                        strokeWidth="1.3"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  )}
+                  <BranchIcon state={branchState(row.session)} size={12} />
                   <span className="tree-title">{row.session.title}</span>
                   {branches.length > 0 && !isOpen && (
                     <span className="row-note">{branchCount(row.session.id)} 个分支</span>
@@ -2301,15 +2290,7 @@ function Conversation(props: {
             aria-label={`进入分支《${branch.title}》`}
             onClick={() => props.onOpenThread(branch.id)}
           >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path
-                d="M4 13V8.5A2.5 2.5 0 0 1 6.5 6H13m-2.6-2.5L13 6l-2.6 2.5"
-                stroke="currentColor"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <BranchIcon state={branchState(branch)} size={14} />
             {branch.title}
           </button>
         ))}
@@ -2354,15 +2335,7 @@ function Conversation(props: {
             aria-label={`回到《${props.branchOf.title}》的分叉处`}
             onClick={() => props.onForkPoint(props.branchOf?.parent ?? { thread: '', turn: '' })}
           >
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path
-                d="M13 3V8.5A2.5 2.5 0 0 1 10.5 11H4m2.6-2.5L4 11l2.6 2.5"
-                stroke="currentColor"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <BranchIcon state="parent" size={14} />
             {props.branchOf.title}
           </button>
         )}
@@ -2439,7 +2412,7 @@ function Conversation(props: {
             className="ui-textarea"
             aria-label="你的问题"
             placeholder={space.archived ? '这个空间已归档' : '问一个问题。# 技能，@ 引用，/ 命令'}
-            rows={2}
+            rows={1}
             value={draft}
             disabled={space.archived}
             onChange={(event) => {
