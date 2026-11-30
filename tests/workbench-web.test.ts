@@ -553,7 +553,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     const rail = page.locator('.rail')
     await rail.getByRole('button', { name: '整个空间' }).click()
     const narrative = rail.locator('.line-graph, .rail-line-list')
-    await narrative.getByRole('button', { name: '定位到「位置编码不是必需的」的原对话' }).waitFor()
+    await narrative.getByRole('button', { name: `定位到「${contradiction}」的原对话` }).waitFor()
     expect(await narrative.locator('li').count()).toBeGreaterThanOrEqual(1)
     await rail.getByRole('button', { name: '图谱', exact: true }).click()
     await rail.locator('.knowledge-graph .map-contradicts').first().waitFor()
