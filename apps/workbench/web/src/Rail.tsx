@@ -47,6 +47,7 @@ interface RailProps {
   readonly layers: readonly LayerInfo[]
   readonly blocks: readonly BlockInfo[]
   readonly workflows: readonly WorkflowInfo[]
+  readonly onSaveFlow: (title: string, blocks: readonly string[]) => Promise<void>
 }
 
 export function Rail(props: RailProps) {
@@ -201,7 +202,12 @@ export function Rail(props: RailProps) {
             </div>
           )}
           {view === 'blocks' ? (
-            <BlockPanel layers={props.layers} blocks={props.blocks} workflows={props.workflows} />
+            <BlockPanel
+              layers={props.layers}
+              blocks={props.blocks}
+              workflows={props.workflows}
+              onSaveFlow={props.onSaveFlow}
+            />
           ) : view === 'graph' ? (
             shown.items.length > 0 ? (
               <KnowledgeGraph

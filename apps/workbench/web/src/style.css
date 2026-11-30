@@ -4965,3 +4965,65 @@ li[data-status="skipped"] > span:first-child {
   font-size: 11px;
   white-space: nowrap;
 }
+
+.palette-new {
+  justify-self: start;
+}
+
+.palette-compose {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px dashed var(--ml-line-strong);
+  border-radius: 10px;
+  background: var(--ml-surface-raised);
+}
+
+.palette-compose-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.palette-draft {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.palette-draft li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--ml-line);
+  border-radius: 6px;
+  background: var(--ml-surface);
+  font-size: 12.5px;
+}
+
+.palette-draft-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.palette-error {
+  margin: 0;
+  color: var(--ml-danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.palette-block[draggable="true"] {
+  cursor: grab;
+}
+
+.palette-block:focus-visible {
+  outline: 2px solid var(--ml-accent);
+  outline-offset: 1px;
+}

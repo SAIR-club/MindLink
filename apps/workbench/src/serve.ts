@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,7 +19,7 @@ import {
   startService,
 } from '@episteme/service'
 import { Agents, localAgentEnvironment } from './agents.js'
-import { BUILT_IN_LIBRARY, libraryProblems, type Library } from './blocks.js'
+import { BUILT_IN_LIBRARY, libraryProblems, type Library, type Workflow } from './blocks.js'
 import { modelFromEnvironment } from './model.js'
 import { serviceModel } from './model-settings.js'
 import { workbenchProfile } from './profile.js'
@@ -153,6 +153,17 @@ async function libraryFromEnvironment(): Promise<Library> {
   return library
 }
 
+/** Flows the person composed earlier, kept beside the graph. */
+async function readFlows(file: string): Promise<Workflow[]> {
+  try {
+    const parsed = JSON.parse(await readFile(file, 'utf8')) as { flows?: Workflow[] }
+    return Array.isArray(parsed.flows) ? parsed.flows : []
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
+  }
+}
+
 // A model in the environment wins; otherwise the one chosen on the page, kept beside the graph. A shared service
 // does not let anyone change it from the page: it is one model for everyone.
 const fromEnvironment = modelFromEnvironment()
@@ -161,7 +172,24 @@ const { model, modelSettings } = await serviceModel({
   ...(fromEnvironment.simulated ? {} : { fromEnvironment }),
   shared: values.shared === true,
 })
-const library = await libraryFromEnvironment()
+const base = await libraryFromEnvironment()
+// Flows composed on the page live beside the graph, so they survive a restart. They are data, like the built-ins.
+const flowsFile = join(dirname(graph), 'flows.json')
+const customFlows = await readFlows(flowsFile)
+const workflows: Workflow[] = [...base.workflows, ...customFlows]
+const customIds = new Set(customFlows.map((flow) => flow.id))
+const library: Library = { ...base, workflows }
+const problems = libraryProblems(library)
+if (problems.length > 0) {
+  process.stderr.write(`学习方式配置有误（${flowsFile}）：\n  ${problems.join('\n  ')}\n`)
+  process.exit(1)
+}
+const saveFlow = async (flow: Workflow): Promise<void> => {
+  if (!workflows.some((candidate) => candidate.id === flow.id)) workflows.push(flow)
+  customIds.add(flow.id)
+  const saved = workflows.filter((candidate) => customIds.has(candidate.id))
+  await writeFile(flowsFile, `${JSON.stringify({ flows: saved }, null, 2)}\n`, 'utf8')
+}
 // Only on one person's own computer: a shared service never changes the settings of the machine it runs on.
 let mcpUrl = `http://127.0.0.1:${port}/mcp`
 const computer = values.shared === true ? undefined : localAgentEnvironment()
@@ -176,6 +204,7 @@ try {
     profile: workbenchProfile({
       model,
       library,
+      saveFlow,
       ...(modelSettings === undefined ? {} : { modelSettings }),
       ...(agents === undefined ? {} : { agents }),
       ...(computer === undefined ? {} : { agentEnvironment: computer }),

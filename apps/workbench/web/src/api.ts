@@ -789,6 +789,11 @@ export const api = {
       blocks: readonly BlockInfo[]
       layers: readonly LayerInfo[]
     }>,
+  saveFlow: (title: string, blocks: readonly string[]) =>
+    scene('/workflows', { title, blocks }) as Promise<{
+      flow: WorkflowInfo
+      workflows: readonly WorkflowInfo[]
+    }>,
   plans: (space: string) =>
     scene(`/plans?space=${encoded(space)}`) as Promise<{ plans: readonly Plan[] }>,
   plan: (id: string) => scene(`/plan?id=${encoded(id)}`) as Promise<PlanDetail>,

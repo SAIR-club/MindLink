@@ -6,7 +6,7 @@ import { BLANK_TOPIC, type SceneProfile } from '@episteme/service'
 import { agentRoutes } from './agent-routes.js'
 import { agentSessionRoutes } from './agent-sessions.js'
 import type { AgentEnvironment, Agents } from './agents.js'
-import { BUILT_IN_LIBRARY, type Library } from './blocks.js'
+import { BUILT_IN_LIBRARY, type Library, type Workflow } from './blocks.js'
 import { hostLearningTools } from './host-learning.js'
 import type { ModelClient } from './model.js'
 import type { ModelSettings } from './model-settings.js'
@@ -90,6 +90,8 @@ export const workbenchScene: SessionScene = {
 export function workbenchProfile(options: {
   readonly model: ModelClient
   readonly library?: Library
+  /** Saves a flow composed on the page. Without it, only built-in flows are offered. */
+  readonly saveFlow?: (flow: Workflow) => Promise<void>
   readonly modelSettings?: ModelSettings
   /** The agents of this computer, for the page that connects them. Without it there is no such page. */
   readonly agents?: Agents

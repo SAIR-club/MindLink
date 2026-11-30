@@ -1430,6 +1430,10 @@ function Desk({
             layers={library.layers}
             blocks={library.blocks}
             workflows={library.workflows}
+            onSaveFlow={async (title, blocks) => {
+              const saved = await api.saveFlow(title, blocks)
+              setLibrary((held) => ({ ...held, workflows: saved.workflows }))
+            }}
           />
         )}
         <nav className="switcher" aria-label="切换页面">

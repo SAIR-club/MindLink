@@ -17,6 +17,7 @@ import {
   type Attempt,
   type Library,
   type ModelClient,
+  type Workflow,
   type ModelMessage,
   type Plan,
   type PublicQuestion,
@@ -89,7 +90,11 @@ const scene = '/scene/workbench'
 
 const start = async (
   model: ModelClient = new SimulatedModel(),
-  options: { library?: Library; now?: () => number } = {},
+  options: {
+    library?: Library
+    now?: () => number
+    saveFlow?: (flow: Workflow) => Promise<void>
+  } = {},
 ): Promise<void> => {
   service = await startService({
     graph,
@@ -711,6 +716,28 @@ describe('the learning library', () => {
     const opened = await act(plan, 'begin')
     expect((await read(plan)).turns.at(-1)?.text).toContain('讲给一个完全不懂的人听')
     expect((await act(opened.plan, 'next')).plan.status).toBe('done')
+  })
+
+  it('composes a flow from blocks and offers it beside the built-in ones', async () => {
+    const saved: Workflow[] = []
+    await start(new SimulatedModel(), {
+      saveFlow: (flow) => {
+        saved.push(flow)
+        return Promise.resolve()
+      },
+    })
+    const space = await spaceWithNotes()
+    const made = await call<{
+      flow: { id: string; title: string; perFocus: readonly string[] }
+      workflows: readonly { id: string; title: string }[]
+    }>(`${scene}/workflows`, { title: '我的流程', blocks: ['explain', 'check'] })
+    expect(made.body.flow).toMatchObject({ title: '我的流程', perFocus: ['explain', 'check'] })
+    expect(made.body.workflows.map((flow) => flow.id)).toContain(made.body.flow.id)
+    expect(saved).toHaveLength(1)
+
+    const { plan } = await propose(space, made.body.flow.id, 10, '位置编码')
+    expect(blocksOf(plan)).toContain('explain')
+    expect(blocksOf(plan)).toContain('check')
   })
 
   it('finds a mistake before it can be reached in a plan', () => {
