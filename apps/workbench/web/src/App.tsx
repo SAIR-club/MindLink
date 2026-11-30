@@ -37,6 +37,7 @@ import {
 import { ComposerMenu, type PickerItem } from './ComposerMenu.js'
 import { Commons, SignIn } from './Commons.js'
 import { AgentSessionsPage } from './AgentSessions.js'
+import { AllMaterialsPage } from './AllMaterials.js'
 import { forkAndOpen } from './branching.js'
 import { ConnectPage } from './Connect.js'
 import { ConversationsPage } from './Conversations.js'
@@ -100,6 +101,7 @@ const WITHOUT_RAIL: ReadonlySet<Place['kind']> = new Set([
   'connect',
   'model',
   'conversations',
+  'all-materials',
   'unfiled',
   'agent-sessions',
   'commons',
@@ -395,6 +397,7 @@ function Desk({
     place.kind === 'connect' ||
     place.kind === 'model' ||
     place.kind === 'conversations' ||
+    place.kind === 'all-materials' ||
     place.kind === 'unfiled' ||
     place.kind === 'agent-sessions' ||
     isVisionPlace(place)
@@ -1020,6 +1023,17 @@ function Desk({
               <button
                 type="button"
                 className="row"
+                aria-current={place.kind === 'all-materials' ? 'page' : undefined}
+                onClick={() => {
+                  moveTo({ kind: 'all-materials' })
+                  setPane('talk')
+                }}
+              >
+                所有材料
+              </button>
+              <button
+                type="button"
+                className="row"
                 aria-current={place.kind === 'unfiled' ? 'page' : undefined}
                 onClick={() => {
                   moveTo({ kind: 'unfiled' })
@@ -1171,6 +1185,17 @@ function Desk({
               onOpen={(space, thread) => {
                 moveTo({ kind: 'thread', space, thread })
                 setPane('talk')
+              }}
+            />
+          ) : place.kind === 'all-materials' ? (
+            <AllMaterialsPage
+              spaces={spaces}
+              onOpenSpaceMaterials={(targetSpace, materialId) => {
+                go(
+                  { kind: 'materials', space: targetSpace },
+                  materialId === undefined ? {} : { material: materialId },
+                )
+                setPane(materialId === undefined ? 'talk' : 'side')
               }}
             />
           ) : place.kind === 'unfiled' ? (
@@ -2354,6 +2379,7 @@ const PAGE_NAMES: Partial<Record<Place['kind'], string>> = {
   connect: '接入 Agent',
   model: '模型',
   conversations: '所有对话',
+  'all-materials': '所有材料',
   unfiled: '未分类待确认',
   'agent-sessions': 'Agent 会话记录',
   commons: '公开成果',
