@@ -1,9 +1,10 @@
+import { SimulatedModel } from './simulated-model.js'
 import { createServer, type Server } from 'node:http'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
-import { SimulatedModel, workbenchProfile, type ModelClient } from '@mindlink/workbench'
+import { workbenchProfile, type ModelClient } from '@mindlink/workbench'
 import { answerFrom } from '../apps/workbench/src/answer.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {

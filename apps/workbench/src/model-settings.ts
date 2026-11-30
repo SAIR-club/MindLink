@@ -5,7 +5,6 @@ import {
   DEFAULT_OUTPUT_TOKENS,
   ModelFailure,
   remoteModel,
-  SimulatedModel,
   type ModelClient,
 } from './model.js'
 
@@ -27,7 +26,7 @@ export interface SavedModel {
 export interface ModelSettingsView {
   readonly name: string
   readonly simulated: boolean
-  /** `environment`: fixed by EPISTEME_MODEL_*; `settings`: chosen on the page; `none`: the simulated model. */
+  /** `environment`: fixed by EPISTEME_MODEL_*; `settings`: chosen on the page; `none`: no model yet. */
   readonly source: 'environment' | 'settings' | 'none'
   readonly baseUrl?: string
   readonly model?: string
@@ -102,7 +101,7 @@ export async function serviceModel(options: {
 
 /** A model whose provider can change while the service runs. Every call goes to the current one. */
 export class ModelSettings implements ModelClient {
-  #client: ModelClient
+  #client: ModelClient | undefined
   #saved: SavedModel | undefined
 
   private constructor(
@@ -111,8 +110,7 @@ export class ModelSettings implements ModelClient {
     saved: SavedModel | undefined,
   ) {
     this.#saved = saved
-    this.#client =
-      fromEnvironment ?? (saved === undefined ? new SimulatedModel() : clientFor(saved))
+    this.#client = fromEnvironment ?? (saved === undefined ? undefined : clientFor(saved))
   }
 
   /**
@@ -130,14 +128,19 @@ export class ModelSettings implements ModelClient {
   }
 
   get name(): string {
-    return this.#client.name
+    return this.#client?.name ?? '未设置'
   }
 
   get simulated(): boolean {
-    return this.#client.simulated
+    return this.#client?.simulated ?? false
   }
 
   complete(...args: Parameters<ModelClient['complete']>): ReturnType<ModelClient['complete']> {
+    if (this.#client === undefined) {
+      return Promise.reject(
+        new ModelFailure('unavailable', '还没有设置模型。到“模型”页填一个服务地址和模型名。'),
+      )
+    }
     return this.#client.complete(...args)
   }
 
@@ -152,7 +155,7 @@ export class ModelSettings implements ModelClient {
     }
     const saved = this.#saved
     if (saved === undefined) {
-      return { name: this.name, simulated: true, source: 'none', hasKey: false }
+      return { name: this.name, simulated: false, source: 'none', hasKey: false }
     }
     return {
       name: this.name,
@@ -205,7 +208,7 @@ export class ModelSettings implements ModelClient {
     return this.view()
   }
 
-  /** Back to the simulated model; the file and its key are removed. */
+  /** Back to no model; the file and its key are removed. */
   async clear(): Promise<ModelSettingsView> {
     if (this.fromEnvironment !== undefined) {
       throw new ModelFailure(
@@ -215,7 +218,7 @@ export class ModelSettings implements ModelClient {
     }
     await rm(this.file, { force: true })
     this.#saved = undefined
-    this.#client = new SimulatedModel()
+    this.#client = undefined
     return this.view()
   }
 

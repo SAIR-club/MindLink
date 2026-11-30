@@ -25,10 +25,10 @@ import {
   MaterialStore,
   modelFromEnvironment,
   relevant,
-  SimulatedModel,
   workbenchProfile,
 } from '../apps/workbench/dist/index.js'
 import { openWebUI } from './evaluate-openwebui.mjs'
+import { SimulatedModel } from './simulated-model.mjs'
 
 const { values } = parseArgs({
   options: {
@@ -163,7 +163,7 @@ function summarize(runs) {
 /** Counts what a system spends, whichever route it takes to the model. */
 function metered() {
   const inner = values.simulated ? new SimulatedModel() : modelFromEnvironment(process.env)
-  if (inner.simulated && !values.simulated) {
+  if (inner === undefined) {
     throw new Error('no model configured: set EPISTEME_MODEL_BASE_URL and EPISTEME_MODEL_NAME')
   }
   const limit = Number(values['max-calls'])

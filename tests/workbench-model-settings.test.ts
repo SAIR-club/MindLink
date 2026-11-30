@@ -89,7 +89,7 @@ describe('model settings', () => {
     const person = running.humanToken!
 
     expect((await call(running, '/model')).body).toMatchObject({
-      simulated: true,
+      simulated: false,
       source: 'none',
       hasKey: false,
     })
@@ -105,7 +105,7 @@ describe('model settings', () => {
     expect(JSON.stringify(wrong.body)).toContain('密钥')
     expect(JSON.stringify(wrong.body)).not.toContain('EPISTEME_MODEL')
     await expect(stat(file)).rejects.toThrow()
-    expect(settings.simulated).toBe(true)
+    expect(settings.simulated).toBe(false)
 
     const right = await call(
       running,
@@ -150,7 +150,7 @@ describe('model settings', () => {
     expect(settings.name).toBe('m-2')
 
     const cleared = await call(running, '/model/clear', {}, person)
-    expect(cleared.body['model']).toMatchObject({ simulated: true, source: 'none' })
+    expect(cleared.body['model']).toMatchObject({ simulated: false, source: 'none' })
     await expect(stat(file)).rejects.toThrow()
   }, 30_000)
 
@@ -163,7 +163,7 @@ describe('model settings', () => {
 
     await writeFile(file, '{ not json')
     expect((await ModelSettings.open(file)).view()).toMatchObject({
-      simulated: true,
+      simulated: false,
       source: 'none',
     })
   })
@@ -180,7 +180,7 @@ describe('model settings', () => {
     expect((await call(running, '/spaces', { name: '提出的空间' })).status).toBe(200)
     expect(refused.status).toBe(401)
     expect((await call(running, '/model/clear', {})).status).toBe(401)
-    expect(settings.simulated).toBe(true)
+    expect(settings.simulated).toBe(false)
     expect(seen).toEqual([])
   })
 
@@ -223,7 +223,7 @@ describe('model settings', () => {
     expect(saved.body['model']).toMatchObject({ name: 'mine', source: 'settings', hasKey: true })
     expect(await model.complete([{ role: 'user', content: 'q' }])).toMatchObject({ text: '好' })
     const cleared = await call(service, '/model/clear', {}, person)
-    expect(cleared.body['model']).toMatchObject({ simulated: true, source: 'none' })
+    expect(cleared.body['model']).toMatchObject({ simulated: false, source: 'none' })
     await expect(stat(file)).rejects.toThrow()
   })
 

@@ -2,13 +2,12 @@ import { Agent, type AgentTool } from '@earendil-works/pi-agent-core'
 import { getModel, streamSimple } from '@earendil-works/pi-ai/compat'
 import type { Message } from '@earendil-works/pi-ai'
 import OpenAI from 'openai'
-import { tokenize } from './tokens.js'
 
 /**
  * The language model behind answers, kept behind one small interface so the provider can be replaced.
  *
- * Every OpenAI-compatible service works through one client: Ollama, DeepSeek, OpenRouter, OpenAI. With nothing
- * configured the workbench runs on `SimulatedModel`, which makes no network call and says so.
+ * Every OpenAI-compatible service works through one client: Ollama, DeepSeek, OpenRouter, OpenAI. A model must be
+ * configured; the workbench refuses to answer without one rather than pretending.
  */
 
 export interface ModelMessage {
@@ -317,48 +316,14 @@ export function budgeted(
   }
 }
 
-const SENTENCE = /[^。！？.!?\n]+[。！？.!?]?/g
-
-/**
- * Answers by quoting the numbered excerpts it was given: no language model, no network.
- *
- * It does not understand anything. It exists so the workbench can be demonstrated and tested without a key, and it
- * follows the same reply format as a real model.
- */
-export class SimulatedModel implements ModelClient {
-  readonly name = 'simulated'
-  readonly simulated = true
-
-  complete(messages: readonly ModelMessage[]): Promise<ModelReply> {
-    const last = messages.at(-1)?.content ?? ''
-    const question = /<question>([\s\S]*?)<\/question>/.exec(last)?.[1] ?? ''
-    const wanted = new Set(tokenize(question))
-    const picks: { readonly n: string; readonly sentence: string; readonly hits: number }[] = []
-    for (const match of last.matchAll(/<excerpt n="(\d+)"[^>]*>([\s\S]*?)<\/excerpt>/g)) {
-      let best = { sentence: '', hits: 0 }
-      for (const sentence of (match[2] ?? '').match(SENTENCE) ?? []) {
-        // A heading repeats the question's words and answers nothing.
-        if (sentence.trimStart().startsWith('#')) continue
-        const hits = new Set(tokenize(sentence).filter((token) => wanted.has(token))).size
-        if (hits > best.hits) best = { sentence: sentence.trim(), hits }
-      }
-      if (best.hits > 0) picks.push({ n: match[1] ?? '', ...best })
-    }
-    if (picks.length === 0) return Promise.resolve({ text: '[证据不足]' })
-    const lines = picks
-      .sort((left, right) => right.hits - left.hits)
-      .slice(0, 2)
-      .map(({ n, sentence }) => `${sentence}[${n}]`)
-    return Promise.resolve({ text: lines.join('\n') })
-  }
-}
-
-/** The model the environment configures, or the simulated one. Holds the key only inside the client. */
-export function modelFromEnvironment(environment: NodeJS.ProcessEnv = process.env): ModelClient {
+/** The model the environment configures, if any. Holds the key only inside the client. */
+export function modelFromEnvironment(
+  environment: NodeJS.ProcessEnv = process.env,
+): ModelClient | undefined {
   const baseUrl = environment['EPISTEME_MODEL_BASE_URL']
   const model = environment['EPISTEME_MODEL_NAME']
   if (baseUrl === undefined || baseUrl === '' || model === undefined || model === '') {
-    return new SimulatedModel()
+    return undefined
   }
   const positive = (name: string, fallback: number): number => {
     const value = Number(environment[name])

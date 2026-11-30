@@ -105,7 +105,7 @@ export function ModelPage(props: {
         setBaseUrl('')
         setName('')
         setKey('')
-        setResult({ ok: true, text: '已改回模拟模型，保存的密钥也删除了。' })
+        setResult({ ok: true, text: '已清除模型，保存的密钥也删除了。' })
         props.onChanged(reply.model)
       })
       .catch((error: unknown) =>
@@ -129,10 +129,8 @@ export function ModelPage(props: {
         <h3>现在用的</h3>
         {model === undefined ? (
           <p className="hint">正在读取…</p>
-        ) : model.simulated ? (
-          <p>
-            模拟模型。它只摘录材料原句，不会真正回答。配好下面的模型后，问答、讲解和出题才有意义。
-          </p>
+        ) : model.source === 'none' ? (
+          <p>还没有设置模型。配好下面的模型后，问答、讲解和出题才能用。</p>
         ) : (
           <p>
             <strong>{model.name}</strong>
@@ -217,7 +215,7 @@ export function ModelPage(props: {
                 disabled={working !== undefined}
                 onClick={clear}
               >
-                {working === 'clearing' ? '正在改回…' : '改回模拟模型'}
+                {working === 'clearing' ? '正在清除…' : '清除模型'}
               </button>
             )}
           </div>

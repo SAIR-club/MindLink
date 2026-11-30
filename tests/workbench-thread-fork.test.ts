@@ -1,8 +1,9 @@
+import { SimulatedModel } from './simulated-model.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
-import { SimulatedModel, workbenchProfile } from '@mindlink/workbench'
+import { workbenchProfile } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rest } from './rest.js'
 

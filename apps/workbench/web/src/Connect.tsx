@@ -447,7 +447,8 @@ function MemoryOverview(props: {
   onOpen: (place: Place) => void
 }) {
   const { me, currentSpace, model, overview } = props
-  const modelName = model?.simulated === false ? (model.name ?? '已设置模型') : '模拟模型'
+  const modelName =
+    model !== undefined && model.source !== 'none' ? (model.name ?? '已设置模型') : '未设置模型'
   return (
     <section className="panel connect-overview" aria-labelledby="connect-memory-heading">
       <h3 id="connect-memory-heading">统一全局记忆</h3>

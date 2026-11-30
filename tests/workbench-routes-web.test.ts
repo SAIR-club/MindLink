@@ -1,10 +1,11 @@
+import { SimulatedModel } from './simulated-model.js'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
-import { ModelSettings, SimulatedModel, workbenchProfile } from '@mindlink/workbench'
+import { ModelSettings, workbenchProfile } from '@mindlink/workbench'
 import { type Page } from 'playwright-core'
 import { installedBrowser } from './browser.js'
 import { builtWorkbenchPage } from './workbench-page.js'
@@ -151,7 +152,7 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
     })
     try {
       await page.goto(`${chosen.workspaceUrl ?? ''}#/model`)
-      await main().getByText('模拟模型。').waitFor()
+      await main().getByText('还没有设置模型。').waitFor()
       await page.getByRole('button', { name: /^模型/ }).getByText('未设置').waitFor()
 
       await main().getByLabel('服务地址').fill(providerUrl)
@@ -161,7 +162,7 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
       await main()
         .getByText(/没有保存：服务拒绝了这个密钥/)
         .waitFor()
-      expect(settings.simulated).toBe(true)
+      expect(settings.simulated).toBe(false)
 
       await main().getByLabel('密钥').fill('sk-right')
       await main().getByRole('button', { name: '测试并保存' }).click()
@@ -177,9 +178,9 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
       expect(await main().getByLabel('密钥').getAttribute('placeholder')).toBe('已保存，留空就不改')
       expect(await page.content()).not.toContain('sk-right')
 
-      await main().getByRole('button', { name: '改回模拟模型' }).click()
-      await main().getByText('已改回模拟模型，保存的密钥也删除了。').waitFor()
-      expect(settings.simulated).toBe(true)
+      await main().getByRole('button', { name: '清除模型' }).click()
+      await main().getByText('已清除模型，保存的密钥也删除了。').waitFor()
+      expect(settings.simulated).toBe(false)
     } finally {
       await chosen.close()
       await new Promise<void>((resolve) => provider.close(() => resolve()))

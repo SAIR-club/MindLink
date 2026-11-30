@@ -1,3 +1,4 @@
+import { SimulatedModel } from './simulated-model.js'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -13,7 +14,7 @@ import {
   openSqliteStorage,
   readGraphExport,
 } from '@episteme/storage-sqlite'
-import { SimulatedModel, workbenchProfile } from '@mindlink/workbench'
+import { workbenchProfile } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rest } from './rest.js'
 

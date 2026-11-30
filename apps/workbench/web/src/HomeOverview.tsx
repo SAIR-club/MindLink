@@ -191,7 +191,9 @@ export function HomeOverview(props: {
 
   const shownRecommendations = recommendations.slice(0, 6)
   const modelName =
-    props.model?.simulated === false ? (props.model.name ?? '已设置模型') : '模拟模型'
+    props.model !== undefined && props.model.source !== 'none'
+      ? (props.model.name ?? '已设置模型')
+      : '未设置模型'
 
   return (
     <div className="page home-overview">
