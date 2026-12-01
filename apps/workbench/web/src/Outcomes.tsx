@@ -9,6 +9,7 @@ import {
   type SessionOutcome,
 } from './api.js'
 import { StatusView } from './Learning.js'
+import { plainText } from './Markdown.js'
 import { messageOf } from './Turns.js'
 
 /**
@@ -166,7 +167,7 @@ function TieUnderstanding(props: {
         <option value="">关联我的一条理解…</option>
         {open.map((node) => (
           <option key={node.nodeId} value={node.nodeId}>
-            {node.label}
+            {plainText(node.label)}
           </option>
         ))}
       </select>

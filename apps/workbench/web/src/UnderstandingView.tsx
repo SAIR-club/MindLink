@@ -1,5 +1,6 @@
 import type { HeldNode, PendingCandidate, Topic, Turn, Understanding } from './api.js'
 import type { GraphEdge, GraphItem, ItemState } from './KnowledgeGraph.js'
+import { plainText } from './Markdown.js'
 
 /**
  * The structure of what a person understands, read out of the understanding layer for drawing: as a tree (where
@@ -96,13 +97,13 @@ export function shownFor(
   const items: GraphItem[] = [
     ...nodes.map((node) => ({
       id: node.nodeId,
-      label: node.label,
+      label: plainText(node.label),
       state: stateOf(node),
       focus: inThread ? focus.has(node.nodeId) : stateOf(node) !== 'past',
     })),
     ...pending.filter(pendingItem).map((candidate) => ({
       id: `${PENDING}${candidate.id}`,
-      label: candidate.proposal.label ?? '',
+      label: plainText(candidate.proposal.label ?? ''),
       state: 'pending' as const,
       focus: true,
       pending: true,
@@ -125,7 +126,7 @@ export function shownFor(
       if (!hubs.has(key)) {
         hubs.set(key, {
           id: key,
-          label: topic.section ?? topic.title,
+          label: plainText(topic.section ?? topic.title),
           state: 'held',
           kind: topic.section === undefined ? 'material' : 'topic',
         })

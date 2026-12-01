@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react'
 import type { Outline, Session, Turn } from './api.js'
+import { InlineMarkdown, plainText } from './Markdown.js'
 import { SummaryBlocks } from './SummaryBlocks.js'
 
 /**
@@ -297,17 +298,25 @@ export function LineGraph({
               style={{ '--lane': row.lane } as CSSProperties}
             >
               <span className="line-dot" aria-hidden="true" />
-              {!row.named && <h4>{row.topic.title}</h4>}
-              {row.showGist && <p className="line-gist">{row.topic.gist}</p>}
+              {!row.named && (
+                <h4>
+                  <InlineMarkdown text={row.topic.title} />
+                </h4>
+              )}
+              {row.showGist && (
+                <p className="line-gist">
+                  <InlineMarkdown text={row.topic.gist} />
+                </p>
+              )}
               <ul className="line-points">
                 {row.points.map((point) => (
                   <li key={`${row.key}-${point.turn}`}>
                     <button
                       type="button"
-                      aria-label={`定位到「${point.text}」的原对话`}
+                      aria-label={`定位到「${plainText(point.text)}」的原对话`}
                       onClick={() => onJump(current ?? '', point.turn)}
                     >
-                      {point.text}
+                      <InlineMarkdown text={point.text} />
                     </button>
                   </li>
                 ))}
@@ -325,7 +334,7 @@ export function LineGraph({
               <span className="line-dot" aria-hidden="true" />
               <button
                 type="button"
-                aria-label={`进入「${row.session.title}」`}
+                aria-label={`进入「${plainText(row.session.title)}」`}
                 onClick={() => onOpenThread(row.session.id)}
               >
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -337,7 +346,7 @@ export function LineGraph({
                     strokeLinejoin="round"
                   />
                 </svg>
-                {row.session.title}
+                {plainText(row.session.title)}
               </button>
             </li>
           ) : (

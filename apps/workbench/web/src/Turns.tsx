@@ -1,6 +1,7 @@
 import { createContext, useContext, useState } from 'react'
 import type { Answer, AnswerSegment, Citation, Evidence, HeldNode, Turn } from './api.js'
 import { ForkIcon } from './BranchIcon.js'
+import { InlineMarkdown, MarkdownBlock, plainText } from './Markdown.js'
 
 /** What the agent said, shared by a conversation and a plan. */
 
@@ -179,7 +180,7 @@ function Elsewhere({ answer }: { answer: Answer }) {
               className="link"
               onClick={() => links.openElsewhere(item.space, item.nodeId)}
             >
-              {item.label}
+              <InlineMarkdown text={item.label} />
             </button>
             <span className="hint">（在“{item.spaceName}”）</span>
           </li>
@@ -202,7 +203,7 @@ function Recalled({ answer }: { answer: Answer }) {
         {answer.recalled.map((item) => (
           <li key={item.nodeId}>
             <button type="button" className="link" onClick={() => links.openNode(item.nodeId)}>
-              {item.label}
+              <InlineMarkdown text={item.label} />
             </button>
             {item.conflict && <span className="hint">（你还有未解决的矛盾）</span>}
             {item.from !== undefined && (
@@ -272,9 +273,9 @@ export function AgentTurn(props: {
   if (turn.answer === undefined) {
     return (
       <>
-        <p id={`turn-${turn.id}`} className="answer" data-focused={links.focused === turn.id}>
-          {turn.text}
-        </p>
+        <div id={`turn-${turn.id}`} className="answer" data-focused={links.focused === turn.id}>
+          <MarkdownBlock text={turn.text} />
+        </div>
         {(links.fork !== undefined || props.onRewind !== undefined) && (
           <p className="turn-actions">
             <ForkHere turn={turn} />
@@ -347,12 +348,12 @@ function Sources({
             type="button"
             className="source-chip plain"
             aria-label={`打开原文 ${citation.n}：${citation.section ?? citation.title}`}
-            title={citation.quote.slice(0, 160)}
+            title={plainText(citation.quote).slice(0, 160)}
             onClick={() => onCite(citation)}
           >
             <span className="source-n">{citation.n}</span>
             <span className="source-where">
-              {citation.section ?? citation.title}
+              {plainText(citation.section ?? citation.title)}
               {citation.section !== undefined && (
                 <span className="source-title">{citation.title}</span>
               )}
@@ -364,14 +365,9 @@ function Sources({
   )
 }
 
+/** A segment's words as written: Markdown emphasis, code and formulas rendered, kept on its line. */
 function InlineText({ text }: { text: string }) {
-  return (
-    <>
-      {text
-        .split('**')
-        .map((part, index) => (index % 2 === 1 ? <strong key={index}>{part}</strong> : part))}
-    </>
-  )
+  return <InlineMarkdown text={text} />
 }
 
 function Segment({
