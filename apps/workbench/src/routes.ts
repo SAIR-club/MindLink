@@ -43,6 +43,7 @@ import {
 } from './outline.js'
 import type { ModelSettings } from './model-settings.js'
 import { MAX_MATERIAL_BYTES, MaterialRefusal, parseMaterial } from './parse.js'
+import { Progress, PROGRESS_ID } from './progress.js'
 import { sharingRoutes } from './sharing.js'
 import { coverage, tokenize } from './tokens.js'
 import { elsewhereFor, heldNodes, recalledFor, understandingRoutes } from './understanding.js'
@@ -68,8 +69,6 @@ import {
 const MAX_NAME = 80
 const MAX_QUESTION = 4000
 const THREAD_TITLE = 40
-const PROGRESS_ID = /^[A-Za-z0-9_-]{8,64}$/
-const PROGRESS_TTL_MS = 120_000
 /** Base64 grows a file by a third; the rest of the body is a few short fields. */
 const MAX_UPLOAD_BODY = Math.ceil((MAX_MATERIAL_BYTES * 4) / 3) + 4096
 
@@ -220,7 +219,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
   const { model } = options
   const now = options.now ?? Date.now
   const organizer = organizerRoutes({ model, now })
-  const progress = new Map<string, { text: string; tool?: string }>()
+  const progress = new Progress()
   const library = options.library ?? BUILT_IN_LIBRARY
   const problems = libraryProblems(library)
   if (problems.length > 0) throw new Error(`Invalid learning library: ${problems.join('; ')}`)
@@ -258,6 +257,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     { view, writes, body }: SceneRouteContext,
     onText?: (soFar: string) => void,
     onTool?: (label: string) => void,
+    onToolUpdate?: (label: string, detail: string) => void,
   ) {
     const space = openSpaceOf(view, text(body, 'space'))
     const asked = text(body, 'question', MAX_QUESTION).trim()
@@ -341,6 +341,8 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         ...(tools.length === 0 ? {} : { tools }),
         ...(section === undefined ? {} : { sections: { skills: section } }),
         ...(onTool === undefined ? {} : { onToolCall: onTool }),
+        ...(onToolUpdate === undefined ? {} : { onToolUpdate }),
+        sessionId: threadId,
       })
       // Pointed to after the answer is made, so the model never reads another space.
       const elsewhere = elsewhereFor(view, space.id, question)
@@ -368,6 +370,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       library,
       now,
       materialsOf,
+      progress,
       ...(options.saveFlow === undefined ? {} : { saveFlow: options.saveFlow }),
     }),
     ...understandingRoutes({ model, now, materialsOf }),
@@ -743,15 +746,8 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     route('POST', '/ask', async (context) => {
       const id = context.body['progress']
       if (typeof id !== 'string' || !PROGRESS_ID.test(id)) return ask(context)
-      const key = `${context.writes.actor}:${id}`
-      if (progress.has(key)) return ask(context)
-      const entry: { text: string; tool?: string } = { text: '' }
-      progress.set(key, entry)
-      const drop = (): void => {
-        if (progress.get(key) === entry) progress.delete(key)
-      }
-      const expiry = setTimeout(drop, PROGRESS_TTL_MS)
-      expiry.unref()
+      const entry = progress.start(context.writes.actor, id)
+      if (entry === undefined) return ask(context)
       try {
         return await ask(
           context,
@@ -761,14 +757,16 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
           (tool) => {
             entry.tool = tool
           },
+          (tool, detail) => {
+            entry.tool = detail === '' ? tool : `${tool} · ${detail}`
+          },
         )
       } finally {
-        clearTimeout(expiry)
-        drop()
+        progress.finish(context.writes.actor, id)
       }
     }),
     route('GET', '/ask/progress', ({ query, writes }) => {
-      const entry = progress.get(`${writes.actor}:${query.get('id') ?? ''}`)
+      const entry = progress.get(writes.actor, query.get('id') ?? '')
       return {
         text: entry?.text ?? '',
         ...(entry?.tool === undefined ? {} : { tool: entry.tool }),

@@ -87,7 +87,15 @@ describe('the agent runtime', () => {
         const message = JSON.parse(body) as { method: string; id?: number; params?: unknown }
         const reply =
           message.method === 'initialize'
-            ? { jsonrpc: '2.0', id: message.id, result: { protocolVersion: '2025-06-18' } }
+            ? {
+                jsonrpc: '2.0',
+                id: message.id,
+                result: {
+                  protocolVersion: '2025-06-18',
+                  capabilities: { tools: {} },
+                  serverInfo: { name: 'test-server', version: '1.0.0' },
+                },
+              }
             : message.method === 'tools/list'
               ? {
                   jsonrpc: '2.0',

@@ -20,6 +20,7 @@ import {
 } from '@episteme/service'
 import { Agents, localAgentEnvironment } from './agents.js'
 import { BUILT_IN_LIBRARY, libraryProblems, type Library, type Workflow } from './blocks.js'
+import { closeMcpClients } from './mcp-client.js'
 import { modelFromEnvironment } from './model.js'
 import { serviceModel } from './model-settings.js'
 import { workbenchProfile } from './profile.js'
@@ -233,6 +234,7 @@ try {
     if (stopping) return
     stopping = true
     void agents?.flush().catch(() => undefined)
+    void closeMcpClients().catch(() => undefined)
     service
       .close()
       .then(() => process.exit(0))

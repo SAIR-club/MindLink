@@ -6,6 +6,7 @@
  */
 
 import type { AgentTool } from '@earendil-works/pi-agent-core'
+import { createMcpToolName } from '@earendil-works/pi-mcp'
 import type { SceneLog } from '@episteme/application'
 import type { Library } from './blocks.js'
 import { callTool, listTools, parseServer, type McpServerConfig } from './mcp-client.js'
@@ -182,6 +183,7 @@ export function skillsSection(library: Library, enabled: readonly string[]): str
 export interface ToolView {
   readonly server: string
   readonly name: string
+  readonly title?: string
   readonly description?: string
 }
 
@@ -191,6 +193,7 @@ export async function agentTools(
 ): Promise<{ readonly tools: readonly AgentTool[]; readonly listed: readonly ToolView[] }> {
   const tools: AgentTool[] = []
   const listed: ToolView[] = []
+  const used = new Set<string>()
   for (const server of servers.filter((item) => item.enabled)) {
     let available
     try {
@@ -202,25 +205,44 @@ export async function agentTools(
       listed.push({
         server: server.id,
         name: tool.name,
+        ...(tool.title === undefined ? {} : { title: tool.title }),
         ...(tool.description === undefined ? {} : { description: tool.description }),
       })
+      const name = createMcpToolName(server.id, tool.name, (candidate) => used.has(candidate))
+      used.add(name)
       tools.push({
-        name: `mcp_${server.id}_${tool.name}`.replace(/[^\w.-]/g, '_'),
+        name,
         label: `${server.id} · ${tool.name}`,
         description: tool.description ?? `${server.id} 上的 ${tool.name}`,
-        parameters: tool.inputSchema ?? { type: 'object', properties: {} },
-        execute: async (_id, params) => {
+        parameters: tool.inputSchema,
+        execute: async (_id, params, signal, onUpdate) => {
           try {
-            const result = await callTool(server.url, tool.name, params as Record<string, unknown>)
+            const result = await callTool(
+              server.url,
+              tool.name,
+              params as Record<string, unknown>,
+              {
+                ...(signal === undefined ? {} : { signal }),
+                onProgress: (progress) => {
+                  const text =
+                    progress.message ??
+                    `${progress.progress}${progress.total === undefined ? '' : `/${progress.total}`}`
+                  onUpdate?.({
+                    content: [{ type: 'text' as const, text }],
+                    details: undefined,
+                  })
+                },
+              },
+            )
             return {
-              content: [{ type: 'text' as const, text: result.text }],
-              details: {},
+              content: result.content,
+              details: undefined,
               isError: result.isError,
             }
           } catch (error) {
             return {
               content: [{ type: 'text' as const, text: (error as Error).message }],
-              details: {},
+              details: undefined,
               isError: true,
             }
           }

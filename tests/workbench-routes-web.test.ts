@@ -118,27 +118,24 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
       request.resume()
       request.on('end', () => {
         const right = request.headers['authorization'] === 'Bearer sk-right'
-        response.writeHead(right ? 200 : 401, { 'content-type': 'application/json' })
-        response.end(
-          JSON.stringify(
-            right
-              ? {
-                  id: 'c',
-                  object: 'chat.completion',
-                  created: 0,
-                  model: 'demo-model',
-                  choices: [
-                    {
-                      index: 0,
-                      finish_reason: 'stop',
-                      message: { role: 'assistant', content: '好' },
-                    },
-                  ],
-                  usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-                }
-              : { error: { message: 'bad key' } },
-          ),
-        )
+        if (!right) {
+          response.writeHead(401, { 'content-type': 'application/json' })
+          response.end(JSON.stringify({ error: { message: 'bad key' } }))
+          return
+        }
+        const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
+          JSON.stringify({
+            id: 'c',
+            object: 'chat.completion.chunk',
+            created: 0,
+            model: 'demo-model',
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          })
+        response.writeHead(200, { 'content-type': 'text/event-stream' })
+        response.write(`data: ${chunk({ role: 'assistant' })}\n\n`)
+        response.write(`data: ${chunk({ content: '好' })}\n\n`)
+        response.write(`data: ${chunk({}, 'stop')}\n\n`)
+        response.end('data: [DONE]\n\n')
       })
     })
     await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve))
