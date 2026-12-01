@@ -54,7 +54,7 @@ if (values.help === true) {
       `  备份和恢复（先停止服务）：\n` +
       `    pnpm workbench export <文件> [--graph <文件>]   导出全部内容，含私人材料\n` +
       `    pnpm workbench import <文件> --graph <新文件>    恢复成一个新图谱，不会覆盖已有文件\n\n` +
-      `  模型（都不设置时用模拟模型，它只摘录材料，不是真正的回答）：\n` +
+      `  模型（必须设置一个；也可以在页面里设置）：\n` +
       `    EPISTEME_MODEL_BASE_URL    OpenAI 兼容地址，例如 http://127.0.0.1:11434/v1\n` +
       `    EPISTEME_MODEL_NAME        模型名\n` +
       `    EPISTEME_MODEL_API_KEY     密钥，本地模型不需要\n` +
