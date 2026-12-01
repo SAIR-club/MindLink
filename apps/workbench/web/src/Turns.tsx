@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from 'react'
 import type { Answer, AnswerSegment, Citation, Evidence, HeldNode, Turn } from './api.js'
+import { BranchIcon } from './BranchIcon.js'
 
 /** What the agent said, shared by a conversation and a plan. */
 
@@ -77,23 +78,46 @@ function ForkHere({ turn }: { turn: Turn }) {
             .finally(() => setWorking(false))
         }}
       >
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path
-            d="M4 13V8.5A2.5 2.5 0 0 1 6.5 6H13m-2.6-2.5L13 6l-2.6 2.5"
-            stroke="currentColor"
-            strokeWidth="1.3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <BranchIcon state="open" size={14} />
       </button>
       {note !== undefined && <span className="hint"> {note}</span>}
     </>
   )
 }
 
+/** Goes back to this turn, keeping what came after it on record. */
+function RewindHere({ onRewind }: { onRewind: () => void }) {
+  return (
+    <button
+      type="button"
+      className="link turn-icon"
+      aria-label="回到这一轮"
+      title="回到这一轮"
+      onClick={onRewind}
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path
+          d="M5.5 4 2 7.5 5.5 11M2.5 7.5H10a3.5 3.5 0 0 1 0 7"
+          stroke="currentColor"
+          strokeWidth="1.3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </button>
+  )
+}
+
 /** What the person said, which they can make their own, or see what it became. */
-export function LearnerTurn({ turn, thread }: { turn: Turn; thread: string | undefined }) {
+export function LearnerTurn({
+  turn,
+  thread,
+  onRewind,
+}: {
+  turn: Turn
+  thread: string | undefined
+  onRewind?: () => void
+}) {
   const links = useContext(Links)
   const [note, setNote] = useState<string>()
   const [working, setWorking] = useState(false)
@@ -133,6 +157,7 @@ export function LearnerTurn({ turn, thread }: { turn: Turn; thread: string | und
           )
         )}
         <ForkHere turn={turn} />
+        {onRewind !== undefined && <RewindHere onRewind={onRewind} />}
       </p>
       {note !== undefined && made === undefined && <p className="hint">{note}</p>}
     </div>
@@ -238,6 +263,7 @@ export function AgentTurn(props: {
   turn: Turn
   onCite: (citation: Citation, evidence?: Evidence) => void
   onCandidates: (reply: string) => Promise<string | undefined>
+  onRewind?: () => void
 }) {
   const { turn } = props
   const links = useContext(Links)
@@ -249,9 +275,10 @@ export function AgentTurn(props: {
         <p id={`turn-${turn.id}`} className="answer" data-focused={links.focused === turn.id}>
           {turn.text}
         </p>
-        {links.fork !== undefined && (
+        {(links.fork !== undefined || props.onRewind !== undefined) && (
           <p className="turn-actions">
             <ForkHere turn={turn} />
+            {props.onRewind !== undefined && <RewindHere onRewind={props.onRewind} />}
           </p>
         )}
       </>
@@ -294,6 +321,7 @@ export function AgentTurn(props: {
           </button>
         )}
         <ForkHere turn={turn} />
+        {props.onRewind !== undefined && <RewindHere onRewind={props.onRewind} />}
       </p>
     </article>
   )

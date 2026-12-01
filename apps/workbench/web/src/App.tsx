@@ -2268,18 +2268,26 @@ function Conversation(props: {
         ]),
     { id: 'materials', label: '上传材料', note: 'material', run: props.onMaterials },
   ]
+  const canRewind = !asking && props.rewound === undefined
   const shown = (turn: Turn) => {
     const here = props.branches.filter((branch) => branch.parent?.turn === turn.id)
+    const onRewind = canRewind ? () => props.onRewind(turn.id) : undefined
     return (
       <>
         {turn.speaker === 'learner' ? (
-          <LearnerTurn key={turn.id} turn={turn} thread={props.thread} />
+          <LearnerTurn
+            key={turn.id}
+            turn={turn}
+            thread={props.thread}
+            {...(onRewind === undefined ? {} : { onRewind })}
+          />
         ) : (
           <AgentTurn
             key={turn.id}
             turn={turn}
             onCite={props.onCite}
             onCandidates={props.onCandidates}
+            {...(onRewind === undefined ? {} : { onRewind })}
           />
         )}
         {here.map((branch) => (
@@ -2294,27 +2302,6 @@ function Conversation(props: {
             {branch.title}
           </button>
         ))}
-        {!asking && props.rewound === undefined && (
-          <p className="turn-actions">
-            <button
-              type="button"
-              className="link turn-icon"
-              aria-label="回到这一轮"
-              title="回到这一轮"
-              onClick={() => props.onRewind(turn.id)}
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path
-                  d="M5.5 4 2 7.5 5.5 11M2.5 7.5H10a3.5 3.5 0 0 1 0 7"
-                  stroke="currentColor"
-                  strokeWidth="1.3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-          </p>
-        )}
       </>
     )
   }
