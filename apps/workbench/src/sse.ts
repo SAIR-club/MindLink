@@ -7,7 +7,6 @@
 
 export interface SseSink {
   send(event: string, data: unknown): void
-  close(): void
 }
 
 const encoder = new TextEncoder()
@@ -26,7 +25,7 @@ export function sseResponse(run: (sink: SseSink, signal: AbortSignal) => Promise
         closed = true
         controller.close()
       }
-      void run({ send, close }, abort.signal)
+      void run({ send }, abort.signal)
         .catch((error: unknown) => {
           send('failure', {
             code: 'internal',
