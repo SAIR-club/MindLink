@@ -341,6 +341,7 @@ function Desk({
   const [planNotice, setPlanNotice] = useState<string>()
   const [learned, setLearned] = useState(0)
   const [railOpen, setRailOpen] = useState(() => wasOpen(RAIL))
+  const [railFull, setRailFull] = useState(false)
   const [shelfOpen, setShelfOpen] = useState(() => wasOpen(SHELF))
   const [shelfWidth, setShelfWidth] = useState(() => keptWidth(SHELF_WIDTH, SHELF_DEFAULT))
   const [rightWidth, setRightWidth] = useState(() => keptWidth(RIGHT_WIDTH, RIGHT_DEFAULT))
@@ -880,11 +881,17 @@ function Desk({
     }
     setPane(next ? 'rail' : 'talk')
   }
-  // The keys of a desktop client: Ctrl+B for the sidebar, Ctrl+I for the understanding layer beside the page.
-  const keys = useRef({ toggleShelf, toggleRail, railAllowed })
-  keys.current = { toggleShelf, toggleRail, railAllowed }
+  // The keys of a desktop client: Ctrl+B for the sidebar, Ctrl+I for the understanding layer beside the page,
+  // Escape to leave the layer's full-screen view.
+  const keys = useRef({ toggleShelf, toggleRail, railAllowed, railFull })
+  keys.current = { toggleShelf, toggleRail, railAllowed, railFull }
   useEffect(() => {
     const pressed = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && keys.current.railFull) {
+        event.preventDefault()
+        setRailFull(false)
+        return
+      }
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
       const key = event.key.toLowerCase()
       if (key === 'b') {
@@ -898,6 +905,10 @@ function Desk({
     window.addEventListener('keydown', pressed)
     return () => window.removeEventListener('keydown', pressed)
   }, [])
+
+  useEffect(() => {
+    if (!railAllowed) setRailFull(false)
+  }, [railAllowed])
   const crumbs = crumbsOf(place, {
     space: space?.name,
     thread: sessions.find((session) => session.id === threadId)?.title,
@@ -925,6 +936,7 @@ function Desk({
         data-pane={pane}
         data-right={right}
         data-rail={railAllowed ? 'allowed' : undefined}
+        data-rail-full={railFull ? 'true' : undefined}
         data-shelf={shelfOpen ? undefined : 'closed'}
         style={
           {
@@ -1548,8 +1560,15 @@ function Desk({
             guard={guard}
             onOpenNode={(node) => moveTo({ kind: 'understanding', space: spaceId, node })}
             onOpenPending={() => moveTo({ kind: 'review', space: spaceId })}
-            onOpenAll={() => moveTo({ kind: 'understanding', space: spaceId })}
+            full={railFull}
+            onToggleFull={() => {
+              setRailFull((open) => !open)
+              setRailOpen(true)
+              keep(RAIL, 'open')
+              setPane('rail')
+            }}
             onClose={() => {
+              setRailFull(false)
               setRailOpen(false)
               keep(RAIL, 'closed')
               setPane('talk')

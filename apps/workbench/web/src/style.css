@@ -167,6 +167,33 @@ select {
   display: none;
 }
 
+/* The understanding layer can take the whole page: the shelf, the conversation and the source pane step aside. */
+.desk[data-rail-full="true"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.desk[data-rail-full="true"] > .shelf,
+.desk[data-rail-full="true"] > .talk,
+.desk[data-rail-full="true"] > .side,
+.desk[data-rail-full="true"] > .resizer,
+.desk[data-rail-full="true"] > .switcher {
+  display: none;
+}
+
+.desk[data-rail-full="true"] > .rail {
+  display: flex;
+  border-left: 0;
+}
+
+.desk[data-rail-full="true"] .rail-head {
+  padding-inline: 24px;
+}
+
+.desk[data-rail-full="true"] :is(.rail-body, .rail-lines) {
+  width: min(100%, 1100px);
+  margin-inline: auto;
+}
+
 /* The hairline between panes, wide enough to catch with a pointer. */
 .resizer {
   position: absolute;
@@ -945,9 +972,14 @@ button:disabled {
   font-weight: 600;
 }
 
-.rail-mark {
+.rail-full {
   display: inline-flex;
+  flex: none;
   color: var(--ink-soft);
+}
+
+.rail-full:hover {
+  color: var(--ink);
 }
 
 .rail-head .segmented {
@@ -1051,10 +1083,6 @@ button:disabled {
   height: 1px;
   margin: 18px 4px;
   background: repeating-linear-gradient(to right, var(--rule-strong) 0 3px, transparent 3px 6px);
-}
-
-.rail-foot {
-  margin: 20px 4px 0;
 }
 
 .review .pending,
@@ -2152,11 +2180,6 @@ li[data-status="skipped"] > span:first-child {
   font-size: 12.5px;
 }
 
-.rail-foot {
-  margin: 0 2px;
-  font-size: 12.5px;
-}
-
 /* The narrative: what this conversation confirmed, in the order it was said, with the words behind it. */
 .rail-lines {
   display: flex;
@@ -2663,6 +2686,14 @@ li[data-status="skipped"] > span:first-child {
   .desk[data-pane="side"] .side,
   .desk[data-pane="rail"][data-rail="allowed"] .rail {
     display: flex;
+  }
+
+  .desk[data-rail-full="true"] > .rail {
+    display: flex;
+  }
+
+  .desk[data-rail-full="true"] > :is(.shelf, .talk, .side, .switcher) {
+    display: none;
   }
 
   /* On a phone the switcher at the bottom opens the layer; the title bar keeps only where you are. */
