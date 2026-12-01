@@ -49,7 +49,7 @@ import { HomeOverview } from './HomeOverview.js'
 import { UnfiledPage } from './Unfiled.js'
 import { ModelPage } from './Model.js'
 import { mergeOutlines, outlineFromRecord } from './outlineFromRecord.js'
-import { useLineSwipe } from './swipe.js'
+import { useLineSwipe, type LineMove } from './swipe.js'
 import { Welcome } from './Welcome.js'
 import { PlanShelf, PlanView } from './Learning.js'
 import { MaterialsPage } from './Materials.js'
@@ -341,6 +341,8 @@ function Desk({
   const [learned, setLearned] = useState(0)
   const [railOpen, setRailOpen] = useState(() => wasOpen(RAIL))
   const [railFull, setRailFull] = useState(false)
+  const [lineMove, setLineMove] = useState<LineMove | undefined>(undefined)
+  const lineMoveTimer = useRef<number | undefined>(undefined)
   const [shelfOpen, setShelfOpen] = useState(() => wasOpen(SHELF))
   const [shelfWidth, setShelfWidth] = useState(() => keptWidth(SHELF_WIDTH, SHELF_DEFAULT))
   const [rightWidth, setRightWidth] = useState(() => keptWidth(RIGHT_WIDTH, RIGHT_DEFAULT))
@@ -824,6 +826,17 @@ function Desk({
     setPane('talk')
   }
 
+  /** Opens another conversation line; a branch gesture carries its direction into the page motion. */
+  const openThread = (thread: string, move?: LineMove): void => {
+    if (spaceId === undefined) return
+    if (move !== undefined) {
+      if (lineMoveTimer.current !== undefined) window.clearTimeout(lineMoveTimer.current)
+      setLineMove(move)
+      lineMoveTimer.current = window.setTimeout(() => setLineMove(undefined), 360)
+    }
+    moveTo({ kind: 'thread', space: spaceId, thread })
+  }
+
   const refreshNames = useCallback(async () => {
     onNames(await api.me())
   }, [onNames])
@@ -908,6 +921,13 @@ function Desk({
   useEffect(() => {
     if (!railAllowed) setRailFull(false)
   }, [railAllowed])
+
+  useEffect(
+    () => () => {
+      if (lineMoveTimer.current !== undefined) window.clearTimeout(lineMoveTimer.current)
+    },
+    [],
+  )
   const crumbs = crumbsOf(place, {
     space: space?.name,
     thread: sessions.find((session) => session.id === threadId)?.title,
@@ -936,6 +956,7 @@ function Desk({
         data-right={right}
         data-rail={railAllowed ? 'allowed' : undefined}
         data-rail-full={railFull ? 'true' : undefined}
+        data-line-motion={lineMove}
         data-shelf={shelfOpen ? undefined : 'closed'}
         style={
           {
@@ -1101,7 +1122,7 @@ function Desk({
             setPane('talk')
           }}
           onSelectThread={(id) => {
-            if (spaceId !== undefined) moveTo({ kind: 'thread', space: spaceId, thread: id })
+            if (spaceId !== undefined) openThread(id)
           }}
           onNewThread={() => {
             if (spaceId !== undefined) moveTo({ kind: 'new', space: spaceId })
@@ -1431,7 +1452,7 @@ function Desk({
               branchOf={branchOf(sessions, threadId)}
               branches={sessions.filter((session) => session.parent?.thread === threadId)}
               chips={branchLines(sessions, threadId)}
-              onOpenThread={(id) => moveTo({ kind: 'thread', space: spaceId ?? '', thread: id })}
+              onOpenThread={openThread}
               onForkPoint={(parent) => jumpTo(parent.thread, parent.turn)}
               onRewind={(turn) => {
                 void rewindAt(turn)
@@ -1574,7 +1595,7 @@ function Desk({
             }}
             onAskAbout={askAbout}
             onJump={jumpTo}
-            onOpenThread={(id) => moveTo({ kind: 'thread', space: spaceId, thread: id })}
+            onOpenThread={openThread}
             onTidy={tidyThread}
             outline={shownOutline}
             layers={library.layers}
@@ -2063,6 +2084,8 @@ function ThreadTree(props: {
           const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
           path.setAttribute('d', d)
           path.setAttribute('class', 'thread-rail')
+          // One unit of length lets the stylesheet draw the rail without measuring every path first.
+          path.setAttribute('pathLength', '1')
           return path
         }),
       )
@@ -2165,7 +2188,7 @@ function Conversation(props: {
   branches: readonly Session[]
   chips: readonly LineChip[]
   onForkPoint: (parent: BranchOf['parent']) => void
-  onOpenThread: (thread: string) => void
+  onOpenThread: (thread: string, move?: LineMove) => void
   onRewind: (turn: string) => void
   onForkAt: (turn: string) => void
   rewound?: string | undefined
@@ -2194,7 +2217,7 @@ function Conversation(props: {
   const [caret, setCaret] = useState(0)
   const composer = useRef<HTMLTextAreaElement>(null)
   const end = useRef<HTMLDivElement>(null)
-  const swipe = useLineSwipe(props.chips, (thread) => props.onOpenThread(thread))
+  const swipe = useLineSwipe(props.chips, (thread, move) => props.onOpenThread(thread, move))
 
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' })

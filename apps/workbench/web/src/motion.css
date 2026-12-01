@@ -1,0 +1,228 @@
+/*
+ * The workbench's motion vocabulary.
+ *
+ * Motion has three jobs here: say that something entered, say that something changed, and answer the pointer. The
+ * durations are short enough that reading never waits. Easing is predictable, distance is small, and everything
+ * below is inside `prefers-reduced-motion: no-preference`; people who ask their system to calm motion get a still
+ * page.
+ */
+
+:root {
+  --motion-dur-instant: 90ms;
+  --motion-dur-quick: 140ms;
+  --motion-dur-base: 220ms;
+  --motion-dur-slow: 320ms;
+  --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --motion-lift: -1px;
+}
+
+@keyframes motion-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes motion-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes motion-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes motion-expand {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A page's own blocks arrive in reading order. Conversation turns have their own rhythm below. */
+  .page:not(.conversation-page) > * {
+    animation: motion-rise var(--motion-dur-base) var(--motion-ease-enter) both;
+  }
+
+  .page:not(.conversation-page) > :nth-child(2) {
+    animation-delay: 18ms;
+  }
+
+  .page:not(.conversation-page) > :nth-child(3) {
+    animation-delay: 36ms;
+  }
+
+  .page:not(.conversation-page) > :nth-child(4) {
+    animation-delay: 54ms;
+  }
+
+  .page:not(.conversation-page) > :nth-child(n + 5) {
+    animation-delay: 72ms;
+  }
+
+  /* What was said and answered arrives in place, never from a different column. */
+  .conversation-page :is(.learner-turn, .answer-block) {
+    animation: motion-rise var(--motion-dur-base) var(--motion-ease-enter) both;
+  }
+
+  /* A branch change is a direction: the coming line enters from the side it lives on. */
+  .desk[data-line-motion="next"] .conversation-page,
+  .desk[data-line-motion="next"] .rail-body {
+    animation: motion-from-right var(--motion-dur-base) var(--motion-ease-enter) both;
+  }
+
+  .desk[data-line-motion="previous"] .conversation-page,
+  .desk[data-line-motion="previous"] .rail-body {
+    animation: motion-from-left var(--motion-dur-base) var(--motion-ease-enter) both;
+  }
+
+  /* The understanding layer changes view as one sheet of content, not a flash of swapped panels. */
+  .rail-body > .rail-section,
+  .rail-body > .rail-lines {
+    animation: motion-rise var(--motion-dur-base) var(--motion-ease-enter) both;
+  }
+
+  .rail-lines .rail-line {
+    animation: motion-fade var(--motion-dur-quick) var(--motion-ease-enter) both;
+  }
+
+  /* Opening a space unfolds its conversations, and a new branch fades in with a slight lane stagger. */
+  .space-body {
+    animation: motion-expand var(--motion-dur-base) var(--motion-ease-enter) both;
+  }
+
+  .thread-tree.graph li {
+    animation: motion-fade var(--motion-dur-quick) var(--motion-ease-enter) both;
+    animation-delay: calc(var(--lane, 0) * 22ms);
+  }
+
+  .thread-rails path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: motion-draw var(--motion-dur-slow) var(--motion-ease-standard) both;
+  }
+
+  /* A menu or confirmation is a sheet: it arrives from just above where it belongs. */
+  .ui-sheet {
+    animation: motion-pop var(--motion-dur-base) var(--motion-ease-enter) both;
+  }
+
+  /* Under the pointer, controls lift by one pixel; under the finger, they settle. */
+  :is(
+    .ui-button,
+    .ui-icon-button,
+    button.link,
+    .rail-line,
+    .thread-tree .row,
+    .tree-toggle,
+    .space-row
+  ) {
+    transition:
+      background-color var(--motion-dur-quick) var(--motion-ease-standard),
+      border-color var(--motion-dur-quick) var(--motion-ease-standard),
+      color var(--motion-dur-quick) var(--motion-ease-standard),
+      opacity var(--motion-dur-quick) var(--motion-ease-standard),
+      box-shadow var(--motion-dur-quick) var(--motion-ease-standard),
+      transform var(--motion-dur-quick) var(--motion-ease-standard);
+  }
+
+  :is(.ui-button, .ui-icon-button, .rail-line, .thread-tree .row, .space-row):hover:not(:disabled) {
+    transform: translateY(var(--motion-lift));
+  }
+
+  :is(
+    .ui-button,
+    .ui-icon-button,
+    .rail-line,
+    .thread-tree .row,
+    .tree-toggle,
+    .space-row
+  ):active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .composer {
+    transition:
+      border-color var(--motion-dur-quick) var(--motion-ease-standard),
+      box-shadow var(--motion-dur-base) var(--motion-ease-standard),
+      transform var(--motion-dur-base) var(--motion-ease-enter);
+  }
+
+  .composer:focus-within {
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 10%, transparent);
+    transform: translateY(var(--motion-lift));
+  }
+
+  .turn-actions {
+    transition: opacity var(--motion-dur-quick) var(--motion-ease-standard);
+  }
+}
+
+/*
+ * Reduced motion is not a slower version of the same page. It is the same page with the movement removed. The
+ * global rule also covers components whose transitions live in other stylesheets.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
