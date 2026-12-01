@@ -54,10 +54,9 @@ interface RailProps {
 export function Rail(props: RailProps) {
   const { understanding, thread, turns } = props
   const [view, setView] = useState<'thread' | 'graph' | 'blocks'>(railViewWas)
-  const [wanted, setWanted] = useState<Scope>('thread')
   const [tidying, setTidying] = useState(false)
-  // A conversation is the default once there is one on show; elsewhere only the whole space makes sense.
-  const scope: Scope = thread === undefined ? 'space' : wanted
+  // The line on show is the scope; the shelf already carries the rest of the space.
+  const scope: Scope = thread === undefined ? 'space' : 'thread'
   const shown = useMemo(
     () => shownFor(understanding, scope, thread, turns),
     [understanding, scope, thread, turns],
@@ -182,26 +181,6 @@ export function Rail(props: RailProps) {
 
       <div className="rail-body" data-view={view}>
         <section className="rail-section rail-structure">
-          {thread !== undefined && view !== 'blocks' && (
-            <div className="segmented scope" role="group" aria-label="范围">
-              <button
-                type="button"
-                className="plain"
-                aria-pressed={scope === 'thread'}
-                onClick={() => setWanted('thread')}
-              >
-                这段对话
-              </button>
-              <button
-                type="button"
-                className="plain"
-                aria-pressed={scope === 'space'}
-                onClick={() => setWanted('space')}
-              >
-                整个空间
-              </button>
-            </div>
-          )}
           {view === 'blocks' ? (
             <BlockPanel
               layers={props.layers}

@@ -2038,15 +2038,6 @@ li[data-status="skipped"] > span:first-child {
   margin-left: 4px;
 }
 
-.segmented.scope {
-  display: flex;
-  margin: 0 0 10px;
-}
-
-.segmented.scope button {
-  flex: 1;
-}
-
 /*
  * The rail: a few waiting items at the top, kept short, then the structure, which takes the rest of the height.
  * A waiting item shows its words and the decision; why it was proposed shows when it is pointed at or focused.

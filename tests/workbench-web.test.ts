@@ -533,7 +533,6 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     // between them in words, and the same as a graph that opens an item from its point.
     await page.getByRole('button', { name: '学习', exact: true }).click()
     const rail = page.locator('.rail')
-    await rail.getByRole('button', { name: '整个空间' }).click()
     const narrative = rail.locator('.line-graph, .rail-line-list')
     await narrative.getByRole('button', { name: '定位到「位置编码不是必需的」的原对话' }).waitFor()
     expect(await narrative.locator('li').count()).toBeGreaterThanOrEqual(1)
