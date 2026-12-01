@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from 'react'
 import type { Answer, AnswerSegment, Citation, Evidence, HeldNode, Turn } from './api.js'
-import { BranchIcon } from './BranchIcon.js'
+import { ForkIcon } from './BranchIcon.js'
 
 /** What the agent said, shared by a conversation and a plan. */
 
@@ -78,7 +78,7 @@ function ForkHere({ turn }: { turn: Turn }) {
             .finally(() => setWorking(false))
         }}
       >
-        <BranchIcon state="open" size={14} />
+        <ForkIcon size={14} />
       </button>
       {note !== undefined && <span className="hint"> {note}</span>}
     </>
