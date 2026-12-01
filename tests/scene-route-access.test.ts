@@ -55,7 +55,11 @@ async function post(
     },
     body: JSON.stringify(body),
   })
-  return { status: response.status, body: (await response.json()) as Record<string, unknown> }
+  const text = await response.text()
+  const body_ = response.headers.get('content-type')?.includes('text/event-stream')
+    ? {}
+    : (JSON.parse(text) as Record<string, unknown>)
+  return { status: response.status, body: body_ }
 }
 
 async function get(service: EpistemeService, path: string, token?: string): Promise<Reply> {

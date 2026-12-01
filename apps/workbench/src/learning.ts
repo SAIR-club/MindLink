@@ -5,7 +5,7 @@ import { answerFrom, answerText, relevant, type Answer } from './answer.js'
 import { layersOf, libraryProblems, type Block, type Library, type Workflow } from './blocks.js'
 import type { MaterialStore, SearchHit } from './materials.js'
 import { ModelFailure, type ModelClient } from './model.js'
-import { type Progress, PROGRESS_ID } from './progress.js'
+import { sseResponse } from './sse.js'
 import {
   currentStep,
   editedSteps,
@@ -62,7 +62,6 @@ interface LearningOptions {
   readonly library: Library
   readonly now: () => number
   readonly materialsOf: (writes: SceneWrites) => Promise<MaterialStore>
-  readonly progress: Progress
   /** Saves a flow the person composed. Without it, the page keeps the built-in flows only. */
   readonly saveFlow?: (flow: Workflow) => Promise<void>
 }
@@ -112,7 +111,7 @@ function outlineOf(
 }
 
 export function learningRoutes(options: LearningOptions): readonly SceneRoute[] {
-  const { model, library, now, materialsOf, progress } = options
+  const { model, library, now, materialsOf } = options
   type StreamText = (soFar: string) => void
 
   const blockOf = (id: string): Block => {
@@ -493,7 +492,10 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
     return save(view, { ...plan, updatedAt: now() })
   }
 
-  async function act({ view, writes, body }: SceneRouteContext): Promise<Outcome> {
+  async function act(
+    { view, writes, body }: SceneRouteContext,
+    onText?: StreamText,
+  ): Promise<Outcome> {
     const plan = planOf(view, text(body, 'plan'))
     const action = text(body, 'action')
     if (plan.origin === 'host') refuse('host_driven', '这个计划由你的 Agent 带着走，不在这里推进。')
@@ -501,17 +503,6 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
     if (plan.status === 'paused') refuse('plan_paused', '这个计划已暂停。请先继续。')
     openSpaceOf(view, plan.space)
     const step = currentStep(plan)
-    const id =
-      typeof body['progress'] === 'string' && PROGRESS_ID.test(body['progress'])
-        ? body['progress']
-        : undefined
-    const entry = id === undefined ? undefined : progress.start(writes.actor, id)
-    const onText =
-      entry === undefined
-        ? undefined
-        : (soFar: string): void => {
-            entry.text = soFar
-          }
     try {
       switch (action) {
         case 'begin':
@@ -606,8 +597,6 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
         plan: planOf(view, plan.id),
         failure: { code: error.code, message: error.message, retryable: error.retryable },
       }
-    } finally {
-      if (id !== undefined) progress.finish(writes.actor, id)
     }
   }
 
@@ -757,14 +746,16 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
       await view.records.put(`${DISPUTE_PREFIX}${id}`, dispute)
       return { dispute }
     }),
-    route('GET', '/plans/progress', ({ query, writes }) => {
-      const entry = progress.get(writes.actor, query.get('id') ?? '')
-      return { text: entry?.text ?? '', done: entry === undefined }
-    }),
     route('POST', '/plans/act', async (context) => {
       const outcome = await act(context)
       return { ...outcome, ...showing(context.view, outcome.plan) }
     }),
+    route('POST', '/plans/act/stream', (context) =>
+      sseResponse(async (sink) => {
+        const outcome = await act(context, (text) => sink.send('text', { text }))
+        sink.send('done', { ...outcome, ...showing(context.view, outcome.plan) })
+      }),
+    ),
     // Three kinds of evidence, side by side and never added up.
     route('GET', '/status', ({ view, query }) => {
       const space = spaceOf(view, required(query, 'space'))

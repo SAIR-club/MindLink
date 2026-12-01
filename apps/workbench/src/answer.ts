@@ -1,6 +1,12 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { SearchHit } from './materials.js'
-import type { CompletionOptions, ModelClient, ModelMessage } from './model.js'
+import type {
+  AgentControl,
+  CompletionOptions,
+  ModelClient,
+  ModelImage,
+  ModelMessage,
+} from './model.js'
 import { coverage } from './tokens.js'
 
 /**
@@ -377,6 +383,10 @@ export interface AskInput {
   readonly onToolUpdate?: (label: string, detail: string) => void
   /** The conversation this answer belongs to, for provider-side caching. */
   readonly sessionId?: string
+  /** Pictures attached to the question. */
+  readonly images?: readonly ModelImage[]
+  /** Receives the live Agent, so a route can steer or follow up while the answer runs. */
+  readonly onAgent?: (control: AgentControl) => void
 }
 
 /** Answers from `hits`, or reports that the material does not cover the question. A model failure propagates. */
@@ -393,6 +403,8 @@ export async function answerFrom({
   onToolCall,
   onToolUpdate,
   sessionId,
+  images,
+  onAgent,
 }: AskInput): Promise<Answer> {
   const cleanPreview = (text: string): string =>
     text
@@ -406,7 +418,9 @@ export async function answerFrom({
     sections === undefined &&
     onToolCall === undefined &&
     onToolUpdate === undefined &&
-    sessionId === undefined
+    sessionId === undefined &&
+    images === undefined &&
+    onAgent === undefined
       ? undefined
       : {
           ...(onText === undefined ? {} : { onText: (text: string) => onText(cleanPreview(text)) }),
@@ -415,6 +429,8 @@ export async function answerFrom({
           ...(onToolCall === undefined ? {} : { onToolCall }),
           ...(onToolUpdate === undefined ? {} : { onToolUpdate }),
           ...(sessionId === undefined ? {} : { sessionId }),
+          ...(images === undefined ? {} : { images }),
+          ...(onAgent === undefined ? {} : { onAgent }),
         }
   const withRecalled = (answer: Answer): Answer =>
     recalled.length === 0 ? answer : { ...answer, recalled }

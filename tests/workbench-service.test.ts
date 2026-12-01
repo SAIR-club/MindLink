@@ -64,6 +64,25 @@ afterEach(async () => {
 })
 
 describe('a learner in the workbench', () => {
+  it('streams an answer as server-sent events', async () => {
+    await start()
+    const space = await newSpace()
+    await upload(space.id, '编码笔记.md', '# 位置\n\n位置编码把序列的顺序告诉模型。\n')
+    const response = await fetch(`${service.apiUrl}${scene}/ask/stream`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${service.humanToken ?? ''}`,
+      },
+      body: JSON.stringify({ space: space.id, question: '位置编码有什么用' }),
+    })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toContain('text/event-stream')
+    const streamed = await response.text()
+    expect(streamed).toContain('event: open')
+    expect(streamed).toContain('event: done')
+  })
+
   it('goes from an empty space to accepted understanding, and finds it all after a restart', async () => {
     await start()
     const space = await newSpace()

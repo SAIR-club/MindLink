@@ -17,6 +17,7 @@ import { branchLines, branchState, type LineChip } from './lines.js'
 import {
   api,
   ApiError,
+  imageOf,
   type AgentSetup,
   type BlockInfo,
   type Citation,
@@ -26,6 +27,7 @@ import {
   type MaterialSummary,
   type MaterialText,
   type Me,
+  type ModelImage,
   type ModelInfo,
   type Offered,
   type Outline as OutlineRecord,
@@ -319,6 +321,7 @@ function Desk({
   )
   const [notice, setNotice] = useState<string>()
   const [asking, setAsking] = useState(false)
+  const [streamId, setStreamId] = useState<string>()
   const [pendingAnswer, setPendingAnswer] = useState<
     | {
         readonly space: string
@@ -645,9 +648,10 @@ function Desk({
 
   const clearSeed = useCallback((): void => setAskSeed(undefined), [])
 
-  const ask = (question: string, retry: boolean): void => {
+  const ask = (question: string, retry: boolean, images?: readonly ModelImage[]): void => {
     if (spaceId === undefined) return
     setAsking(true)
+    setStreamId(undefined)
     setPendingAnswer({ space: spaceId, thread: threadId, text: '' })
     setFailed(undefined)
     if (panel.turn !== undefined) {
@@ -678,6 +682,8 @@ function Desk({
               text: held?.text ?? '',
               tool,
             })),
+          images,
+          setStreamId,
         )
         const shown = await api.session(asked.thread)
         setTurns(shown.turns)
@@ -717,7 +723,24 @@ function Desk({
         }
       } finally {
         setAsking(false)
+        setStreamId(undefined)
       }
+    })
+  }
+
+  const steer = (text: string): void => {
+    if (streamId === undefined || spaceId === undefined) return
+    setTurns((held) => [...held, { id: 'steering', speaker: 'learner', text }])
+    guard(async () => {
+      await api.steer(streamId, text)
+    })
+  }
+
+  const followUp = (text: string): void => {
+    if (streamId === undefined || spaceId === undefined) return
+    setTurns((held) => [...held, { id: 'following-up', speaker: 'learner', text }])
+    guard(async () => {
+      await api.followUp(streamId, text)
     })
   }
 
@@ -1494,6 +1517,8 @@ function Desk({
                   : undefined
               }
               onAsk={ask}
+              onSteer={steer}
+              onFollowUp={followUp}
               onCite={cite}
               onCandidates={(reply) => makeCandidates(threadId, reply)}
               onMaterials={() => {
@@ -2200,7 +2225,9 @@ function Conversation(props: {
   pendingText: string | undefined
   pendingTool?: string | undefined
   failed: { question: string; failure: Failure } | undefined
-  onAsk: (question: string, retry: boolean) => void
+  onAsk: (question: string, retry: boolean, images?: readonly ModelImage[]) => void
+  onSteer: (text: string) => void
+  onFollowUp: (text: string) => void
   onCite: (citation: Citation, evidence?: Evidence) => void
   onCandidates: (reply: string) => Promise<string | undefined>
   onMaterials: () => void
@@ -2215,7 +2242,9 @@ function Conversation(props: {
   const turns = props.turns ?? []
   const [draft, setDraft] = useState('')
   const [caret, setCaret] = useState(0)
+  const [images, setImages] = useState<readonly ModelImage[]>([])
   const composer = useRef<HTMLTextAreaElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
   const end = useRef<HTMLDivElement>(null)
   const swipe = useLineSwipe(props.chips, (thread, move) => props.onOpenThread(thread, move))
 
@@ -2241,9 +2270,33 @@ function Conversation(props: {
   const submit = (event?: FormEvent): void => {
     event?.preventDefault()
     const question = draft.trim()
-    if (question === '' || asking) return
+    if (question === '' || space.archived) return
     setDraft('')
-    props.onAsk(question, false)
+    if (asking) {
+      props.onSteer(question)
+      return
+    }
+    props.onAsk(question, false, images)
+    setImages([])
+  }
+
+  const queue = (): void => {
+    const question = draft.trim()
+    if (question === '' || space.archived) return
+    setDraft('')
+    props.onFollowUp(question)
+  }
+
+  const addImages = (files: FileList | null): void => {
+    if (files === null) return
+    const room = 4 - images.length
+    if (room <= 0) return
+    void Promise.all(
+      [...files]
+        .filter((file) => file.type.startsWith('image/') && file.size <= 4 * 1024 * 1024)
+        .slice(0, room)
+        .map((file) => imageOf(file)),
+    ).then((added) => setImages((held) => [...held, ...added]))
   }
 
   const own = turns.filter((turn) => turn.inherited !== true)
@@ -2374,6 +2427,23 @@ function Conversation(props: {
         <div ref={end} />
       </div>
       <div className="composer-wrap">
+        {images.length > 0 && (
+          <ul className="composer-images" aria-label="附带的图片">
+            {images.map((image, index) => (
+              <li key={`${image.mimeType}-${index}`}>
+                <img src={`data:${image.mimeType};base64,${image.data}`} alt="" />
+                <button
+                  type="button"
+                  className="ui-icon-button"
+                  aria-label={`移除第 ${index + 1} 张图片`}
+                  onClick={() => setImages((held) => held.filter((_, at) => at !== index))}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <ComposerMenu
           value={draft}
           caret={caret}
@@ -2393,6 +2463,27 @@ function Conversation(props: {
           }}
         />
         <form className="composer" onSubmit={submit}>
+          <input
+            ref={picker}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(event) => {
+              addImages(event.target.files)
+              event.target.value = ''
+            }}
+          />
+          <button
+            type="button"
+            className="ui-icon-button composer-attach"
+            aria-label="添加图片"
+            title="添加图片"
+            disabled={space.archived || asking || images.length >= 4}
+            onClick={() => picker.current?.click()}
+          >
+            ▧
+          </button>
           <textarea
             ref={composer}
             className="ui-textarea"
@@ -2418,13 +2509,23 @@ function Conversation(props: {
               }
             }}
           />
+          {asking && (
+            <button
+              type="button"
+              className="ui-button"
+              disabled={draft.trim() === '' || space.archived}
+              onClick={queue}
+            >
+              答完再问
+            </button>
+          )}
           <button
             type="submit"
             className="ui-button"
             data-variant="primary"
-            disabled={asking || draft.trim() === '' || space.archived}
+            disabled={draft.trim() === '' || space.archived}
           >
-            提问
+            {asking ? '插话' : '提问'}
           </button>
         </form>
       </div>
