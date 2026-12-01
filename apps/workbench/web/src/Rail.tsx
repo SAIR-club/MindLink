@@ -14,6 +14,7 @@ import { KnowledgeGraph } from './KnowledgeGraph.js'
 import { LineGraph } from './LineGraph.js'
 import { branchLines, type LineChip } from './lines.js'
 import { kept, keep } from './storage.js'
+import { useLineSwipe } from './swipe.js'
 import { pendingId, shownFor, stateOf, type Scope } from './UnderstandingView.js'
 
 /**
@@ -64,6 +65,7 @@ export function Rail(props: RailProps) {
     [understanding, scope, thread, turns],
   )
   const chips = useMemo(() => branchLines(props.sessions, thread), [props.sessions, thread])
+  const swipe = useLineSwipe(chips, (id) => props.onOpenThread(id))
   const inScope = useMemo(
     () =>
       scope === 'thread' ? shown.nodes.filter((node) => shown.focus.has(node.nodeId)) : shown.nodes,
@@ -198,7 +200,7 @@ export function Rail(props: RailProps) {
         </div>
       )}
 
-      <div className="rail-body" data-view={view}>
+      <div className="rail-body" data-view={view} {...swipe}>
         <section className="rail-section rail-structure">
           {view === 'blocks' ? (
             <BlockPanel

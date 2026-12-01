@@ -1001,6 +1001,7 @@ button:disabled {
   overflow-y: auto;
   padding: 16px 16px 32px;
   scrollbar-width: thin;
+  touch-action: pan-y;
 }
 
 .rail-rule {
