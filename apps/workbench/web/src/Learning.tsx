@@ -17,7 +17,7 @@ import {
   type Turn,
   type WorkflowInfo,
 } from './api.js'
-import { AgentTurn, messageOf, LearnerTurn } from './Turns.js'
+import { AgentTurn, MarkdownPreview, messageOf, LearnerTurn } from './Turns.js'
 
 /** Plans in the shelf, a plan on the page, and what the record says so far. */
 
@@ -207,6 +207,7 @@ export function PlanView(props: {
   const { guard, onChanged } = props
   const [detail, setDetail] = useState<PlanDetail>()
   const [working, setWorking] = useState(false)
+  const [pendingText, setPendingText] = useState('')
   const [failed, setFailed] = useState<{ sent: Sent; failure: Failure }>()
   const [editing, setEditing] = useState(false)
   const [noteDraft, setNoteDraft] = useState('')
@@ -216,6 +217,7 @@ export function PlanView(props: {
 
   useEffect(() => {
     setDetail(undefined)
+    setPendingText('')
     setFailed(undefined)
     setEditing(false)
     setNoteDraft('')
@@ -225,7 +227,7 @@ export function PlanView(props: {
 
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' })
-  }, [detail?.turns.length, working, failed])
+  }, [detail?.turns.length, working, pendingText, failed])
 
   if (detail === undefined) {
     return (
@@ -275,6 +277,7 @@ export function PlanView(props: {
 
   const send = (sent: Sent, retry = false): void => {
     setWorking(true)
+    setPendingText('')
     setFailed(undefined)
     if (sent.text !== undefined && !retry && sent.action === 'reply') {
       setDetail((held) =>
@@ -288,10 +291,11 @@ export function PlanView(props: {
     }
     guard(async () => {
       try {
-        const reply = await api.act(plan.id, sent.action, sent.text, retry)
+        const reply = await api.act(plan.id, sent.action, sent.text, retry, setPendingText)
         if (reply.failure !== undefined) setFailed({ sent, failure: reply.failure })
         await reload()
       } finally {
+        setPendingText('')
         setWorking(false)
       }
     })
@@ -493,7 +497,12 @@ export function PlanView(props: {
             </Fragment>
           ),
         )}
-        {working && (
+        {pendingText !== '' && (
+          <div className="pending-answer" aria-busy="true">
+            <MarkdownPreview text={pendingText} />
+          </div>
+        )}
+        {working && pendingText === '' && (
           <p className="working" role="status">
             正在准备…
           </p>

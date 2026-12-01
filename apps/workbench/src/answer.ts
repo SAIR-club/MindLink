@@ -373,6 +373,10 @@ export interface AskInput {
   readonly sections?: Readonly<Record<string, string>>
   /** Called when the agent starts a tool call. */
   readonly onToolCall?: (label: string) => void
+  /** Called while a tool reports progress. */
+  readonly onToolUpdate?: (label: string, detail: string) => void
+  /** The conversation this answer belongs to, for provider-side caching. */
+  readonly sessionId?: string
 }
 
 /** Answers from `hits`, or reports that the material does not cover the question. A model failure propagates. */
@@ -387,6 +391,8 @@ export async function answerFrom({
   tools,
   sections,
   onToolCall,
+  onToolUpdate,
+  sessionId,
 }: AskInput): Promise<Answer> {
   const cleanPreview = (text: string): string =>
     text
@@ -398,13 +404,17 @@ export async function answerFrom({
     onText === undefined &&
     tools === undefined &&
     sections === undefined &&
-    onToolCall === undefined
+    onToolCall === undefined &&
+    onToolUpdate === undefined &&
+    sessionId === undefined
       ? undefined
       : {
           ...(onText === undefined ? {} : { onText: (text: string) => onText(cleanPreview(text)) }),
           ...(tools === undefined ? {} : { tools }),
           ...(sections === undefined ? {} : { sections }),
           ...(onToolCall === undefined ? {} : { onToolCall }),
+          ...(onToolUpdate === undefined ? {} : { onToolUpdate }),
+          ...(sessionId === undefined ? {} : { sessionId }),
         }
   const withRecalled = (answer: Answer): Answer =>
     recalled.length === 0 ? answer : { ...answer, recalled }

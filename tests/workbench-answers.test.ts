@@ -330,6 +330,47 @@ describe('the model client', () => {
         const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
         const reply = handle(parsed, request.headers)
         if (reply.hang === true) return
+        if (reply.status === 200 && parsed['stream'] === true) {
+          response.writeHead(200, { 'content-type': 'text/event-stream' })
+          const body = reply.body as {
+            choices?: {
+              finish_reason?: string
+              message?: { content?: string; reasoning?: string }
+            }[]
+            usage?: unknown
+          }
+          const choice = body.choices?.[0]
+          const delta = (value: Record<string, unknown>) => ({
+            id: 'x',
+            object: 'chat.completion.chunk',
+            created: 0,
+            model: 'm',
+            choices: [{ index: 0, delta: value, finish_reason: null }],
+          })
+          response.write(`data: ${JSON.stringify(delta({ role: 'assistant' }))}\n\n`)
+          if (choice?.message?.reasoning !== undefined) {
+            response.write(
+              `data: ${JSON.stringify(delta({ reasoning_content: choice.message.reasoning }))}\n\n`,
+            )
+          }
+          if (choice?.message?.content !== undefined) {
+            response.write(
+              `data: ${JSON.stringify(delta({ content: choice.message.content }))}\n\n`,
+            )
+          }
+          response.write(
+            `data: ${JSON.stringify({
+              id: 'x',
+              object: 'chat.completion.chunk',
+              created: 0,
+              model: 'm',
+              choices: [{ index: 0, delta: {}, finish_reason: choice?.finish_reason ?? 'stop' }],
+              usage: body.usage,
+            })}\n\n`,
+          )
+          response.end('data: [DONE]\n\n')
+          return
+        }
         response.writeHead(reply.status, { 'content-type': 'application/json' })
         response.end(JSON.stringify(reply.body ?? {}))
       })

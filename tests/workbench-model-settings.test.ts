@@ -34,6 +34,31 @@ async function startProvider(): Promise<void> {
         response.end(JSON.stringify({ error: { message: 'bad key' } }))
         return
       }
+      if (body['stream'] === true) {
+        const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
+          JSON.stringify({
+            id: 'c',
+            object: 'chat.completion.chunk',
+            created: 0,
+            model: body['model'],
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          })
+        response.writeHead(200, { 'content-type': 'text/event-stream' })
+        response.write(`data: ${chunk({ role: 'assistant' })}\n\n`)
+        response.write(`data: ${chunk({ content: '好' })}\n\n`)
+        response.write(
+          `data: ${JSON.stringify({
+            id: 'c',
+            object: 'chat.completion.chunk',
+            created: 0,
+            model: body['model'],
+            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+          })}\n\n`,
+        )
+        response.end('data: [DONE]\n\n')
+        return
+      }
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(
         JSON.stringify({

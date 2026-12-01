@@ -5,6 +5,7 @@ import { answerFrom, answerText, relevant, type Answer } from './answer.js'
 import { layersOf, libraryProblems, type Block, type Library, type Workflow } from './blocks.js'
 import type { MaterialStore, SearchHit } from './materials.js'
 import { ModelFailure, type ModelClient } from './model.js'
+import { type Progress, PROGRESS_ID } from './progress.js'
 import {
   currentStep,
   editedSteps,
@@ -61,6 +62,7 @@ interface LearningOptions {
   readonly library: Library
   readonly now: () => number
   readonly materialsOf: (writes: SceneWrites) => Promise<MaterialStore>
+  readonly progress: Progress
   /** Saves a flow the person composed. Without it, the page keeps the built-in flows only. */
   readonly saveFlow?: (flow: Workflow) => Promise<void>
 }
@@ -110,7 +112,9 @@ function outlineOf(
 }
 
 export function learningRoutes(options: LearningOptions): readonly SceneRoute[] {
-  const { model, library, now, materialsOf } = options
+  const { model, library, now, materialsOf, progress } = options
+  type StreamText = (soFar: string) => void
+
   const blockOf = (id: string): Block => {
     const block = library.blocks.find((candidate) => candidate.id === id)
     if (block === undefined) refuse('unknown_block', `没有叫“${id}”的学习活动。`)
@@ -326,6 +330,7 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
     writes: SceneWrites,
     opened: Plan,
     step: Step,
+    onText?: StreamText,
   ): Promise<Plan> {
     const block = blockOf(step.block)
     switch (block.interaction) {
@@ -335,6 +340,8 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
           hits: await hitsFor(writes, opened, step.focus),
           history: [],
           model,
+          ...(onText === undefined ? {} : { onText }),
+          sessionId: opened.thread,
           ...(block.instruction === undefined ? {} : { instruction: block.instruction }),
         })
         await keepAnswer(view, writes, opened, answer)
@@ -381,14 +388,26 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
   }
 
   /** Starts the next step, or ends the plan when none is left. */
-  async function begin(view: SceneView, writes: SceneWrites, plan: Plan): Promise<Plan> {
+  async function begin(
+    view: SceneView,
+    writes: SceneWrites,
+    plan: Plan,
+    onText?: StreamText,
+  ): Promise<Plan> {
     const step = nextStep(plan)
     if (step === undefined) return save(view, { ...plan, status: 'done', updatedAt: now() })
     const opened = await save(view, withStep(plan, step.id, { status: 'active' }, now()))
-    return save(view, await enter(view, writes, opened, { ...step, status: 'active' }))
+    return save(view, await enter(view, writes, opened, { ...step, status: 'active' }, onText))
   }
 
-  async function reply(view: SceneView, writes: SceneWrites, plan: Plan, step: Step, say_: string) {
+  async function reply(
+    view: SceneView,
+    writes: SceneWrites,
+    plan: Plan,
+    step: Step,
+    say_: string,
+    onText?: StreamText,
+  ) {
     const block = blockOf(step.block)
     if (block.interaction !== 'dialog') refuse('wrong_step', '这一步不需要回复。')
     const rounds = step.rounds + 1
@@ -399,6 +418,8 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
       hits: await hitsFor(writes, plan, step.focus),
       history: earlier.slice(0, -1),
       model,
+      ...(onText === undefined ? {} : { onText }),
+      sessionId: plan.thread,
       instruction: `${block.instruction ?? ''}${last ? CLOSING_INSTRUCTION : ''}`,
     })
     await keepAnswer(view, writes, plan, answer)
@@ -411,6 +432,7 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
     plan: Plan,
     step: Step,
     response: string,
+    onText?: StreamText,
   ) {
     const record =
       step.attempt === undefined ? undefined : view.records.get(`${ATTEMPT_PREFIX}${step.attempt}`)
@@ -432,6 +454,8 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
           hits: await hitsFor(writes, plan, attempt.focus),
           history: [],
           model,
+          ...(onText === undefined ? {} : { onText }),
+          sessionId: plan.thread,
           instruction: FEEDBACK_INSTRUCTION,
         }),
       )
@@ -477,6 +501,17 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
     if (plan.status === 'paused') refuse('plan_paused', '这个计划已暂停。请先继续。')
     openSpaceOf(view, plan.space)
     const step = currentStep(plan)
+    const id =
+      typeof body['progress'] === 'string' && PROGRESS_ID.test(body['progress'])
+        ? body['progress']
+        : undefined
+    const entry = id === undefined ? undefined : progress.start(writes.actor, id)
+    const onText =
+      entry === undefined
+        ? undefined
+        : (soFar: string): void => {
+            entry.text = soFar
+          }
     try {
       switch (action) {
         case 'begin':
@@ -485,14 +520,14 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
           return {
             plan:
               step === undefined
-                ? await begin(view, writes, plan)
-                : await save(view, await enter(view, writes, plan, step)),
+                ? await begin(view, writes, plan, onText)
+                : await save(view, await enter(view, writes, plan, step, onText)),
           }
         case 'next': {
-          if (step === undefined) return { plan: await begin(view, writes, plan) }
+          if (step === undefined) return { plan: await begin(view, writes, plan, onText) }
           // A step that never opened has not happened, so moving on from it is trying it again.
           if (!step.entered)
-            return { plan: await save(view, await enter(view, writes, plan, step)) }
+            return { plan: await save(view, await enter(view, writes, plan, step, onText)) }
           const unanswered =
             step.attempt !== undefined &&
             (view.records.get(`${ATTEMPT_PREFIX}${step.attempt}`)?.value as Attempt | undefined)
@@ -503,7 +538,7 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
             unanswered ? { status: 'skipped', note: '这道题没有作答。' } : { status: 'done' },
             now(),
           )
-          return { plan: await begin(view, writes, await save(view, closed)) }
+          return { plan: await begin(view, writes, await save(view, closed), onText) }
         }
         case 'skip': {
           const target = step ?? nextStep(plan)
@@ -514,7 +549,7 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
             { status: 'skipped', note: '你选择了跳过。' },
             now(),
           )
-          return { plan: await begin(view, writes, await save(view, closed)) }
+          return { plan: await begin(view, writes, await save(view, closed), onText) }
         }
         case 'reply': {
           if (step === undefined) refuse('wrong_step', '现在没有进行中的步骤。')
@@ -528,7 +563,7 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
               writtenWith: 'person', // `/plans/act` takes only the person's credential (ADR 0020)
             })
           }
-          return { plan: await reply(view, writes, plan, step, said) }
+          return { plan: await reply(view, writes, plan, step, said, onText) }
         }
         case 'direct': {
           if (step === undefined) refuse('wrong_step', '现在没有进行中的步骤。')
@@ -537,6 +572,8 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
             hits: await hitsFor(writes, plan, step.focus),
             history: [],
             model,
+            ...(onText === undefined ? {} : { onText }),
+            sessionId: plan.thread,
             instruction: DIRECT_INSTRUCTION,
           })
           await keepAnswer(view, writes, plan, answer)
@@ -550,7 +587,14 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
         case 'answer': {
           if (step === undefined) refuse('wrong_step', '现在没有进行中的步骤。')
           return {
-            plan: await submitAnswer(view, writes, plan, step, text(body, 'text', 4000).trim()),
+            plan: await submitAnswer(
+              view,
+              writes,
+              plan,
+              step,
+              text(body, 'text', 4000).trim(),
+              onText,
+            ),
           }
         }
         default:
@@ -562,6 +606,8 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
         plan: planOf(view, plan.id),
         failure: { code: error.code, message: error.message, retryable: error.retryable },
       }
+    } finally {
+      if (id !== undefined) progress.finish(writes.actor, id)
     }
   }
 
@@ -710,6 +756,10 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
       const dispute: Dispute = { attempt: id, disputed, at: now() }
       await view.records.put(`${DISPUTE_PREFIX}${id}`, dispute)
       return { dispute }
+    }),
+    route('GET', '/plans/progress', ({ query, writes }) => {
+      const entry = progress.get(writes.actor, query.get('id') ?? '')
+      return { text: entry?.text ?? '', done: entry === undefined }
     }),
     route('POST', '/plans/act', async (context) => {
       const outcome = await act(context)

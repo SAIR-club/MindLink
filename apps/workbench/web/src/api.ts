@@ -807,13 +807,48 @@ export const api = {
     plan: string,
     change: { status?: 'active' | 'paused'; steps?: readonly unknown[] },
   ) => scene('/plans/update', { plan, ...change }) as Promise<{ plan: Plan }>,
-  act: (plan: string, action: string, text: string | undefined, retry: boolean) =>
-    scene('/plans/act', {
+  act: (
+    plan: string,
+    action: string,
+    text: string | undefined,
+    retry: boolean,
+    onText?: (soFar: string) => void,
+  ): Promise<PlanMove> => {
+    if (onText === undefined) {
+      return scene('/plans/act', {
+        plan,
+        action,
+        ...(text === undefined ? {} : { text }),
+        ...(retry ? { retry } : {}),
+      }) as Promise<PlanMove>
+    }
+    const id = crypto.randomUUID().replaceAll('-', '').slice(0, 32)
+    const controller = new AbortController()
+    const poll = async (): Promise<void> => {
+      while (!controller.signal.aborted) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 160))
+        try {
+          const progress = await request<{ text: string; done: boolean }>(
+            `/scene/workbench/plans/progress?id=${encodeURIComponent(id)}`,
+            undefined,
+            controller.signal,
+          )
+          if (progress.text !== '') onText(progress.text)
+          if (progress.done) return
+        } catch {
+          return
+        }
+      }
+    }
+    void poll()
+    return scene('/plans/act', {
       plan,
       action,
       ...(text === undefined ? {} : { text }),
       ...(retry ? { retry } : {}),
-    }) as Promise<PlanMove>,
+      progress: id,
+    }).finally(() => controller.abort()) as Promise<PlanMove>
+  },
   status: (space: string) => scene(`/status?space=${encoded(space)}`) as Promise<Status>,
   outcomes: (space: string) =>
     scene(`/outcomes?space=${encoded(space)}`) as Promise<{

@@ -1,10 +1,22 @@
 /**
- * A small client for HTTP MCP servers. The workbench's own MCP endpoint already speaks this protocol; this side of
- * the connection lets the answering agent use tools from servers the person adds in the page.
+ * A small wrapper around pi-mcp for the HTTP MCP servers a person adds in the page.
  *
- * Only streamable HTTP is supported. A person adds the address explicitly, so the workbench never starts a process
- * or opens a socket on its own.
+ * The client keeps one session per address for the lifetime of the service, follows paginated tool lists, forwards
+ * progress notifications, and turns a tool result into the content blocks pi-agent-core hands to a model. The
+ * workbench never starts a process or opens a socket on its own; a server is reached only at the address the person
+ * gave.
  */
+
+import {
+  McpClient,
+  StreamableHttpTransport,
+  normalizeMcpInputSchema,
+  toLlmContent,
+  type CallToolResult,
+  type LlmContent,
+  type ProgressNotification,
+  type Tool,
+} from '@earendil-works/pi-mcp'
 
 export interface McpServerConfig {
   readonly id: string
@@ -14,143 +26,22 @@ export interface McpServerConfig {
 
 export interface McpToolDescription {
   readonly name: string
+  readonly title?: string
   readonly description?: string
-  readonly inputSchema?: object
+  readonly inputSchema: Record<string, unknown>
 }
 
-interface RpcResponse {
-  readonly id?: number
-  readonly result?: unknown
-  readonly error?: { readonly code?: number; readonly message?: string }
+export interface McpToolResult {
+  readonly content: readonly LlmContent[]
+  readonly structuredContent?: unknown
+  readonly isError: boolean
 }
-
-const PROTOCOL = '2025-06-18'
-
-/** A server keeps its MCP session per address for the lifetime of the service. */
-const sessions = new Map<string, string>()
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-/** Reads a JSON-RPC answer from either a JSON body or a stream of `data:` events. */
-function messagesOf(body: string, contentType: string): RpcResponse[] {
-  if (!contentType.includes('text/event-stream')) {
-    const parsed: unknown = JSON.parse(body)
-    return Array.isArray(parsed) ? (parsed as RpcResponse[]) : [parsed as RpcResponse]
-  }
-  const found: RpcResponse[] = []
-  for (const event of body.split(/\r?\n\r?\n/)) {
-    const data = event
-      .split(/\r?\n/)
-      .filter((line) => line.startsWith('data:'))
-      .map((line) => line.slice(5).trimStart())
-      .join('\n')
-    if (data === '') continue
-    const parsed: unknown = JSON.parse(data)
-    for (const item of Array.isArray(parsed) ? parsed : [parsed]) found.push(item as RpcResponse)
-  }
-  return found
-}
-
-async function send(address: string, message: object): Promise<RpcResponse | undefined> {
-  const session = sessions.get(address)
-  const response = await fetch(address, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-      ...(session === undefined ? {} : { 'mcp-session-id': session }),
-    },
-    body: JSON.stringify(message),
-    signal: AbortSignal.timeout(60_000),
-  })
-  const kept = response.headers.get('mcp-session-id')
-  if (kept !== null) sessions.set(address, kept)
-  const body = await response.text()
-  if (body.trim() === '') {
-    if (!response.ok) throw new Error(`MCP 服务返回 HTTP ${response.status}`)
-    return undefined
-  }
-  const answers = messagesOf(body, response.headers.get('content-type') ?? '')
-  const answer = answers.find((item) => 'result' in item || 'error' in item)
-  if (answer?.error !== undefined) {
-    throw new Error(answer.error.message ?? `MCP 服务返回错误 ${answer.error.code ?? ''}`)
-  }
-  return answer
-}
-
-/** Opens the session once, so later tool calls need no handshake. */
-async function ensureSession(address: string): Promise<void> {
-  if (sessions.has(address)) return
-  const answer = await send(address, {
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'initialize',
-    params: {
-      protocolVersion: PROTOCOL,
-      capabilities: {},
-      clientInfo: { name: 'mindlink-workbench', version: '1.0.0' },
-    },
-  })
-  if (answer === undefined) throw new Error('MCP 服务没有回应初始化请求。')
-  await send(address, { jsonrpc: '2.0', method: 'notifications/initialized' })
-}
-
-export async function listTools(address: string): Promise<readonly McpToolDescription[]> {
-  await ensureSession(address)
-  const tools: McpToolDescription[] = []
-  let cursor: string | undefined
-  for (let page = 0; page < 20; page += 1) {
-    const answer = await send(address, {
-      jsonrpc: '2.0',
-      id: 2 + page,
-      method: 'tools/list',
-      params: cursor === undefined ? {} : { cursor },
-    })
-    const result = answer?.result
-    if (!isRecord(result) || !Array.isArray(result['tools'])) break
-    for (const item of result['tools']) {
-      if (!isRecord(item) || typeof item['name'] !== 'string') continue
-      tools.push({
-        name: item['name'],
-        ...(typeof item['description'] === 'string' ? { description: item['description'] } : {}),
-        ...(isRecord(item['inputSchema']) ? { inputSchema: item['inputSchema'] } : {}),
-      })
-    }
-    cursor = typeof result['nextCursor'] === 'string' ? result['nextCursor'] : undefined
-    if (cursor === undefined) break
-  }
-  return tools
-}
-
-export async function callTool(
-  address: string,
-  name: string,
-  args: Record<string, unknown>,
-): Promise<{ readonly text: string; readonly isError: boolean }> {
-  await ensureSession(address)
-  const answer = await send(address, {
-    jsonrpc: '2.0',
-    id: Date.now(),
-    method: 'tools/call',
-    params: { name, arguments: args },
-  })
-  const result = answer?.result
-  if (!isRecord(result)) return { text: '工具没有返回结果。', isError: true }
-  const parts = Array.isArray(result['content']) ? result['content'] : []
-  const text = parts
-    .filter(isRecord)
-    .filter((part) => part['type'] === 'text' && typeof part['text'] === 'string')
-    .map((part) => String(part['text']))
-    .join('\n')
-  return {
-    text: text === '' ? JSON.stringify(result) : text,
-    isError: result['isError'] === true,
-  }
-}
-
-/** Addresses come from the page. Keep the same shape the workbench's own MCP routes enforce. */
+/** Reads one server from the page's stored shape. */
 export function parseServer(input: unknown): McpServerConfig {
   if (!isRecord(input)) throw new Error('请填写 MCP 服务地址。')
   const url = typeof input['url'] === 'string' ? input['url'].trim() : ''
@@ -168,4 +59,75 @@ export function parseServer(input: unknown): McpServerConfig {
       ? input['id'].trim().slice(0, 64)
       : `${parsed.hostname}-${parsed.port || (parsed.protocol === 'https:' ? '443' : '80')}`
   return { id, url: parsed.toString(), enabled: input['enabled'] !== false }
+}
+
+const clients = new Map<string, Promise<McpClient>>()
+
+function open(address: string): Promise<McpClient> {
+  const existing = clients.get(address)
+  if (existing !== undefined) return existing
+  const client = new McpClient({ name: 'mindlink-workbench', version: '1.0.0' })
+  const connected = client
+    .connect(
+      new StreamableHttpTransport({
+        url: address,
+        // The workbench calls tools; it does not need the server's unsolicited notifications stream.
+        openGetStream: false,
+      }),
+    )
+    .then(() => {
+      client.onClose(() => clients.delete(address))
+      return client
+    })
+    .catch((error: unknown) => {
+      clients.delete(address)
+      throw error
+    })
+  clients.set(address, connected)
+  return connected
+}
+
+async function clientFor(address: string): Promise<McpClient> {
+  return open(address)
+}
+
+export async function listTools(address: string): Promise<readonly McpToolDescription[]> {
+  const client = await clientFor(address)
+  const tools: Tool[] = await client.listTools()
+  return tools.map((tool) => ({
+    name: tool.name,
+    ...(tool.title === undefined ? {} : { title: tool.title }),
+    ...(tool.description === undefined ? {} : { description: tool.description }),
+    inputSchema: normalizeMcpInputSchema(tool.inputSchema),
+  }))
+}
+
+export async function callTool(
+  address: string,
+  name: string,
+  args: Record<string, unknown>,
+  options?: {
+    readonly signal?: AbortSignal
+    readonly onProgress?: (progress: ProgressNotification) => void
+  },
+): Promise<McpToolResult> {
+  const client = await clientFor(address)
+  const result: CallToolResult = await client.callTool(name, args, {
+    ...(options?.signal === undefined ? {} : { signal: options.signal }),
+    ...(options?.onProgress === undefined ? {} : { onProgress: options.onProgress }),
+  })
+  return {
+    content: toLlmContent(result),
+    ...(result.structuredContent === undefined
+      ? {}
+      : { structuredContent: result.structuredContent }),
+    isError: result.isError === true,
+  }
+}
+
+/** Closes every open session. Called when the service stops, so no socket outlives it. */
+export async function closeMcpClients(): Promise<void> {
+  const open = [...clients.values()]
+  clients.clear()
+  await Promise.allSettled(open.map((client) => client.then((found) => found.close())))
 }

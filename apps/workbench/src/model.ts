@@ -1,13 +1,12 @@
 import { Agent, type AgentTool } from '@earendil-works/pi-agent-core'
 import { getModel, streamSimple } from '@earendil-works/pi-ai/compat'
-import type { Message } from '@earendil-works/pi-ai'
-import OpenAI from 'openai'
+import type { Message, OpenAICompletionsCompat, ThinkingLevel, Usage } from '@earendil-works/pi-ai'
 
 /**
  * The language model behind answers, kept behind one small interface so the provider can be replaced.
  *
- * Every OpenAI-compatible service works through one client: Ollama, DeepSeek, OpenRouter, OpenAI. A model must be
- * configured; the workbench refuses to answer without one rather than pretending.
+ * Every call runs through pi-agent-core: the same Agent, transcript, tool loop and event stream that drive the live
+ * answer on the page. A model must be configured; the workbench refuses to answer without one rather than pretending.
  */
 
 export interface ModelMessage {
@@ -29,6 +28,10 @@ export interface CompletionOptions {
   readonly sections?: Readonly<Record<string, string>>
   /** Called when a tool starts, so the page can show what the agent is doing. */
   readonly onToolCall?: (label: string) => void
+  /** Called while a tool reports progress, so the page can show the latest step. */
+  readonly onToolUpdate?: (label: string, detail: string) => void
+  /** The conversation this call belongs to, forwarded to providers that cache by session. */
+  readonly sessionId?: string
 }
 
 export interface ModelClient {
@@ -73,27 +76,17 @@ export interface RemoteModelOptions {
   readonly reasoningEffort?: string
 }
 
-function failureOf(error: unknown): ModelFailure {
-  if (error instanceof OpenAI.APIConnectionTimeoutError) {
-    return new ModelFailure('timeout', '模型超时没有回应。可以重试，或换一个更快的模型。')
-  }
-  if (
-    error instanceof OpenAI.AuthenticationError ||
-    error instanceof OpenAI.PermissionDeniedError
-  ) {
-    return new ModelFailure('unauthorized', '模型服务拒绝了凭据。请检查 EPISTEME_MODEL_API_KEY。')
-  }
-  if (error instanceof OpenAI.RateLimitError) {
-    return new ModelFailure('rate_limited', '模型服务限流或额度不足。请稍后重试。')
-  }
-  if (error instanceof OpenAI.APIError) {
-    return new ModelFailure(
-      'unavailable',
-      `模型服务暂时不可用（${String(error.status ?? '无响应')}）。`,
-    )
-  }
-  throw error
+const NO_USAGE: Usage = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 }
+
+/** How many turns of a long conversation the agent keeps in context. Older turns stay in the graph, not the prompt. */
+const MAX_CONTEXT_MESSAGES = 40
 
 function piFailureOf(error: unknown, aborted = false): ModelFailure {
   if (aborted) {
@@ -106,7 +99,7 @@ function piFailureOf(error: unknown, aborted = false): ModelFailure {
   if (/401|403|unauthor|api key|credential/i.test(message)) {
     return new ModelFailure('unauthorized', '模型服务拒绝了凭据。请检查模型配置。')
   }
-  if (/429|rate limit|quota/i.test(message)) {
+  if (/402|payment|quota|429|rate limit/i.test(message)) {
     return new ModelFailure('rate_limited', '模型服务限流或额度不足。请稍后重试。')
   }
   return new ModelFailure('unavailable', `模型服务暂时不可用：${message.slice(0, 160)}`)
@@ -116,6 +109,29 @@ function piFailureOf(error: unknown, aborted = false): ModelFailure {
 const THINKING = /<think>[\s\S]*?<\/think>/g
 
 export const DEFAULT_OUTPUT_TOKENS = 2048
+
+const COMPAT: OpenAICompletionsCompat = {
+  maxTokensField: 'max_tokens',
+  supportsReasoningEffort: true,
+  supportsUsageInStreaming: true,
+}
+
+function thinkingLevelOf(effort: string | undefined): ThinkingLevel | 'off' | undefined {
+  switch (effort) {
+    case 'none':
+    case 'off':
+      return 'off'
+    case 'minimal':
+    case 'low':
+    case 'medium':
+    case 'high':
+    case 'xhigh':
+    case 'max':
+      return effort
+    default:
+      return undefined
+  }
+}
 
 /** Text carried by a pi assistant message. */
 function textOf(message: unknown): string {
@@ -131,20 +147,72 @@ function textOf(message: unknown): string {
     .join('')
 }
 
+/** Text carried by a tool update, for the page's progress line. */
+function toolTextOf(result: unknown): string {
+  if (typeof result !== 'object' || result === null) return ''
+  const content = (result as { content?: unknown }).content
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter((part): part is { type: string; text: string } => {
+      const item = part as { type?: unknown; text?: unknown }
+      return item.type === 'text' && typeof item.text === 'string'
+    })
+    .map((part) => part.text)
+    .join(' ')
+    .trim()
+}
+
+/** The assistant turns in a model history become pi messages, so the agent keeps the conversation shape. */
+function assistantMessage(text: string, model: string): Message {
+  return {
+    role: 'assistant',
+    content: [{ type: 'text', text }],
+    api: 'openai-completions',
+    provider: 'openai',
+    model,
+    usage: NO_USAGE,
+    stopReason: 'stop',
+    timestamp: Date.now(),
+  }
+}
+
+function transcriptOf(
+  messages: readonly ModelMessage[],
+  model: string,
+): {
+  readonly systemPrompt: string | undefined
+  readonly history: readonly Message[]
+  readonly last: ModelMessage | undefined
+} {
+  const system = messages
+    .filter((message) => message.role === 'system')
+    .map((message) => message.content)
+    .join('\n\n')
+  const conversation = messages.filter((message) => message.role !== 'system')
+  const last = conversation.at(-1)
+  const history: readonly Message[] = conversation.slice(0, -1).map((message) => {
+    if (message.role === 'assistant') return assistantMessage(message.content, model)
+    const user: Message = {
+      role: 'user',
+      content: message.content,
+      timestamp: Date.now(),
+    }
+    return user
+  })
+  return {
+    systemPrompt: system === '' ? undefined : system,
+    history,
+    last,
+  }
+}
+
 /**
- * The model client. Ordinary calls keep the bounded OpenAI-compatible transport; calls that ask for progress use
- * pi-agent-core, whose event stream drives the live answer on the page. The workbench's evidence and organisation
- * rules stay above this boundary.
+ * The model client. One pi Agent runs every completion, with the transcript, tools, sections, event stream and
+ * lifecycle hooks that pi provides. The workbench's evidence and organisation rules stay above this boundary.
  */
 export function remoteModel(options: RemoteModelOptions): ModelClient {
-  const client = new OpenAI({
-    baseURL: options.baseUrl,
-    // The client insists on a key; a local server ignores it. Never written to a log or a response.
-    apiKey: options.apiKey ?? 'not-needed',
-    timeout: options.timeoutMs ?? 60_000,
-    maxRetries: 1,
-  })
   const catalog = getModel('openai', 'gpt-4o-mini')
+  const thinkingLevel = thinkingLevelOf(options.reasoningEffort)
   const piModel = {
     ...catalog,
     api: 'openai-completions',
@@ -152,72 +220,60 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
     name: options.model,
     baseUrl: options.baseUrl,
     maxTokens: options.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
-    reasoning: false,
+    reasoning: options.reasoningEffort !== undefined,
+    ...(options.reasoningEffort === 'none' ? { thinkingLevelMap: { off: 'none' } } : {}),
+    compat: COMPAT,
   }
   const timeout = options.timeoutMs ?? 60_000
 
-  const completeOnce = async (
-    messages: readonly ModelMessage[],
-  ): Promise<{
+  interface AgentReply {
     readonly text: string
-    readonly tokens: number | undefined
-    readonly cutOff: boolean
-  }> => {
-    let completion: OpenAI.Chat.Completions.ChatCompletion
-    try {
-      completion = await client.chat.completions.create({
-        model: options.model,
-        messages: messages.map(({ role, content }) => ({ role, content })),
-        max_tokens: options.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
-        temperature: 0.2,
-        ...(options.reasoningEffort === undefined
-          ? {}
-          : {
-              reasoning_effort: options.reasoningEffort as OpenAI.ReasoningEffort & string,
-            }),
-      })
-    } catch (error) {
-      throw failureOf(error)
-    }
-    const choice = completion.choices[0]
-    return {
-      text: (choice?.message.content ?? '').replace(THINKING, '').trim(),
-      tokens: completion.usage?.total_tokens,
-      cutOff: choice?.finish_reason === 'length',
-    }
+    readonly tokens?: number
+    readonly stopReason?: string
   }
 
-  const completeStream = async (
+  const completeAgent = async (
     messages: readonly ModelMessage[],
     completion: CompletionOptions,
-  ): Promise<ModelReply> => {
+  ): Promise<AgentReply> => {
+    const { systemPrompt, history, last } = transcriptOf(messages, options.model)
+    if (last === undefined || last.role !== 'user') {
+      throw new ModelFailure('unavailable', '模型请求缺少最后一条用户消息。')
+    }
     const onText = completion.onText ?? (() => undefined)
-    const system = messages
-      .filter((message) => message.role === 'system')
-      .map((message) => message.content)
-      .join('\n\n')
-    const prompt = messages
-      .filter((message) => message.role !== 'system')
-      .map((message) => `${message.role}: ${message.content}`)
-      .join('\n\n')
     const agent = new Agent({
       initialState: {
-        systemPrompt: system,
+        ...(systemPrompt === undefined ? {} : { systemPrompt }),
         model: piModel,
         tools: [...(completion.tools ?? [])],
-        messages: [] as Message[],
+        messages: [...history],
+        ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
       },
       streamFn: (model, context, streamOptions) => streamSimple(model, context, streamOptions),
       getApiKey: () => options.apiKey ?? 'not-needed',
+      ...(completion.sessionId === undefined ? {} : { sessionId: completion.sessionId }),
+      transformContext: (contextMessages) => {
+        if (contextMessages.length <= MAX_CONTEXT_MESSAGES) {
+          return Promise.resolve(contextMessages)
+        }
+        const system = contextMessages.filter((message) => message.role === 'system')
+        const rest = contextMessages.filter((message) => message.role !== 'system')
+        return Promise.resolve([...system, ...rest.slice(-MAX_CONTEXT_MESSAGES)])
+      },
+      beforeToolCall: ({ toolCall }) => {
+        completion.onToolCall?.(toolCall.name)
+        return Promise.resolve(undefined)
+      },
     })
-    let soFar = ''
+    let raw = ''
     const unsubscribe = agent.subscribe((event) => {
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
-        soFar = textOf(event.message).replace(THINKING, '').trim()
-        onText(soFar)
+        raw += event.assistantMessageEvent.delta
+        onText(raw.replace(THINKING, '').trim())
       }
-      if (event.type === 'tool_execution_start') {
-        completion.onToolCall?.(event.toolName)
+      if (event.type === 'tool_execution_update') {
+        const detail = toolTextOf(event.partialResult)
+        completion.onToolUpdate?.(event.toolName, detail)
       }
     })
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -227,27 +283,44 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
         aborted = true
         agent.abort()
       }, timeout)
-      const sections = completion.sections
-      if (sections === undefined || Object.keys(sections).length === 0) {
-        await agent.prompt(prompt)
+      if (completion.sections === undefined || Object.keys(completion.sections).length === 0) {
+        await agent.prompt(last.content)
       } else {
         await agent.prompt([
-          { role: 'system' as const, content: '', sections, timestamp: Date.now() },
-          { role: 'user' as const, content: prompt, timestamp: Date.now() },
+          {
+            role: 'system' as const,
+            content: '',
+            sections: completion.sections,
+            timestamp: Date.now(),
+          },
+          { role: 'user' as const, content: last.content, timestamp: Date.now() },
         ])
       }
       await agent.waitForIdle()
+      const assistant = agent.state.messages.filter((message) => message.role === 'assistant')
+      const lastAssistant = assistant.at(-1)
+      if (
+        lastAssistant !== undefined &&
+        (lastAssistant.stopReason === 'error' || lastAssistant.stopReason === 'aborted')
+      ) {
+        throw piFailureOf(
+          new Error(lastAssistant.errorMessage ?? '模型服务没有回应。'),
+          lastAssistant.stopReason === 'aborted',
+        )
+      }
+      if (lastAssistant === undefined && aborted) {
+        throw new ModelFailure('timeout', '模型超时没有回应。可以重试，或换一个更快的模型。')
+      }
       const final =
-        soFar === ''
-          ? agent.state.messages
-              .filter((message) => message.role === 'assistant')
-              .map(textOf)
-              .join('')
-              .replace(THINKING, '')
-              .trim()
-          : soFar
-      if (final === '') throw new ModelFailure('empty_reply', '模型没有返回内容。可以重试。')
-      return { text: final }
+        raw === ''
+          ? assistant.map(textOf).join('').replace(THINKING, '').trim()
+          : raw.replace(THINKING, '').trim()
+      const tokens = assistant.reduce((sum, message) => sum + message.usage.totalTokens, 0)
+      return {
+        text: final,
+        ...(tokens > 0 ? { tokens } : {}),
+        ...(lastAssistant === undefined ? {} : { stopReason: lastAssistant.stopReason }),
+      }
     } catch (error) {
       if (error instanceof ModelFailure) throw error
       throw piFailureOf(error, aborted)
@@ -261,31 +334,33 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
     name: options.model,
     simulated: false,
     async complete(messages, completionOptions) {
-      if (
-        completionOptions?.onText !== undefined ||
-        (completionOptions?.tools !== undefined && completionOptions.tools.length > 0) ||
-        completionOptions?.sections !== undefined
-      ) {
-        return completeStream(messages, completionOptions ?? {})
+      const completion = completionOptions ?? {}
+      const first = await completeAgent(messages, completion)
+      if (first.text !== '') {
+        return first.tokens === undefined
+          ? { text: first.text }
+          : { text: first.text, tokens: first.tokens }
       }
-      let reply = await completeOnce(messages)
-      let spent = reply.tokens
-      if (reply.text === '' && !reply.cutOff) {
-        reply = await completeOnce(messages)
-        spent =
-          spent === undefined && reply.tokens === undefined
-            ? undefined
-            : (spent ?? 0) + (reply.tokens ?? 0)
-      }
-      if (reply.text === '') {
-        throw new ModelFailure(
+      const empty = (reply: AgentReply): ModelFailure =>
+        new ModelFailure(
           'empty_reply',
-          reply.cutOff
+          reply.stopReason === 'length'
             ? '模型把输出额度用完了，还没写出回答，多半是都花在思考上了。请调高 EPISTEME_MODEL_MAX_OUTPUT_TOKENS，或把 EPISTEME_MODEL_REASONING_EFFORT 设为 none。'
-            : '模型连续两次没有返回内容。可以重试。',
+            : '模型没有返回内容。可以重试。',
         )
+      if (
+        first.stopReason === 'length' ||
+        (completion.tools !== undefined && completion.tools.length > 0)
+      ) {
+        throw empty(first)
       }
-      return spent === undefined ? { text: reply.text } : { text: reply.text, tokens: spent }
+      const second = await completeAgent(messages, completion)
+      const tokens =
+        first.tokens === undefined && second.tokens === undefined
+          ? undefined
+          : (first.tokens ?? 0) + (second.tokens ?? 0)
+      if (second.text === '') throw empty(second)
+      return tokens === undefined ? { text: second.text } : { text: second.text, tokens }
     },
   }
 }

@@ -25,6 +25,7 @@
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.7.0",
     "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-mcp": "1.7.0",
     "@episteme/application": "*",
     "@episteme/core": "*",
     "@episteme/distillation": "*",
@@ -34,7 +35,6 @@
     "@mindlink/skills": "workspace:*",
     "jsonc-parser": "3.3.1",
     "minisearch": "7.2.0",
-    "openai": "7.47.0",
     "unpdf": "2.1.0"
   }
 }
