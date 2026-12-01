@@ -184,6 +184,57 @@ describe('the conversation organizer', () => {
     expect(after.body.turns.filter((turn) => turn.text.includes('鸡蛋不要炒老'))).toHaveLength(1)
   })
 
+  it('updates topics from new turns instead of replaying the conversation', async () => {
+    const prompts: string[] = []
+    let organizerCalls = 0
+    const model: ModelClient = {
+      name: 'incremental-script',
+      simulated: false,
+      complete(messages) {
+        const system = messages.find((message) => message.role === 'system')?.content ?? ''
+        const user = messages.find((message) => message.role === 'user')?.content ?? ''
+        if (system.includes('判断学习者的新问题')) {
+          return Promise.resolve({ text: '{"branch":false,"confidence":0.9}' })
+        }
+        if (system.includes('学习对话的组织者')) {
+          prompts.push(user)
+          organizerCalls += 1
+          const turns = [...user.matchAll(/<turn id="([^"]+)"/g)].map((match) => match[1] ?? '')
+          const existing = /<existing topics>([\s\S]*?)<\/existing topics>/.exec(user)?.[1]
+          const held = (JSON.parse(existing ?? '[]') as readonly { id?: string }[])[0]?.id
+          return Promise.resolve({
+            text: JSON.stringify({
+              topics: [
+                {
+                  id: held ?? 'new',
+                  title: '位置编码',
+                  gist: '模型需要位置信息',
+                  points: [{ text: '位置编码补上了顺序', turn: turns[0] ?? '' }],
+                },
+              ],
+              merges: [],
+            }),
+          })
+        }
+        return Promise.resolve({ text: '编造的答案[推断]' })
+      },
+    }
+    await start(model)
+    const space = await newSpace()
+    const thread = await ask(space.id, '位置编码有什么用')
+    await ask(space.id, '为什么需要它', thread)
+    await ask(space.id, '具体怎么算', thread)
+    await call(`${scene}/organize`, { space: space.id, thread })
+    expect(prompts[0]).toContain('<conversation>')
+
+    await ask(space.id, '不同频率有什么作用', thread)
+    await call(`${scene}/organize`, { space: space.id, thread })
+    expect(organizerCalls).toBe(2)
+    expect(prompts[1]).toContain('<existing topics>')
+    expect(prompts[1]).toContain('不同频率有什么作用')
+    expect(prompts[1]).not.toContain('位置编码有什么用')
+  })
+
   it('leaves a simulated conversation untouched', async () => {
     await start()
     const space = await newSpace()
