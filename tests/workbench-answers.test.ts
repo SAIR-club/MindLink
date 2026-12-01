@@ -405,6 +405,20 @@ describe('the model client', () => {
     expect(auth).toBe('Bearer sk-test')
   })
 
+  it('sends an attached image with the last user message', async () => {
+    let seen: Record<string, unknown> = {}
+    const baseUrl = await serviceAnswering((body) => {
+      seen = body
+      return { status: 200, body: completion('红色') }
+    })
+    const reply = await remoteModel({ baseUrl, model: 'm' }).complete(
+      [{ role: 'user', content: '这张图片是什么颜色？' }],
+      { images: [{ data: 'aGVsbG8=', mimeType: 'image/png' }] },
+    )
+    expect(reply.text).toBe('红色')
+    expect(JSON.stringify(seen)).toContain('data:image/png;base64,aGVsbG8=')
+  })
+
   it.each([
     [401, 'unauthorized', false],
     [429, 'rate_limited', true],

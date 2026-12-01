@@ -19,7 +19,24 @@ export interface ModelReply {
   readonly tokens?: number
 }
 
+/** A picture attached to the question. `data` is base64, without the `data:` prefix. */
+export interface ModelImage {
+  readonly data: string
+  readonly mimeType: string
+}
+
+/** What a live answer offers while it is still running. */
+export interface AgentControl {
+  steer(text: string): void
+  followUp(text: string): void
+  abort(): void
+}
+
 export interface CompletionOptions {
+  /** Pictures attached to the last user message. */
+  readonly images?: readonly ModelImage[]
+  /** Called once the pi Agent exists, so a route can steer or follow up on this run. */
+  readonly onAgent?: (control: AgentControl) => void
   /** Called with the plain text generated so far, while the model is still writing. */
   readonly onText?: (soFar: string) => void
   /** Tools from MCP servers, handed to the pi agent for this answer. */
@@ -265,6 +282,11 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
         return Promise.resolve(undefined)
       },
     })
+    completion.onAgent?.({
+      steer: (text) => agent.steer({ role: 'user', content: text, timestamp: Date.now() }),
+      followUp: (text) => agent.followUp({ role: 'user', content: text, timestamp: Date.now() }),
+      abort: () => agent.abort(),
+    })
     let raw = ''
     const unsubscribe = agent.subscribe((event) => {
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
@@ -283,19 +305,36 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
         aborted = true
         agent.abort()
       }, timeout)
-      if (completion.sections === undefined || Object.keys(completion.sections).length === 0) {
-        await agent.prompt(last.content)
-      } else {
-        await agent.prompt([
-          {
-            role: 'system' as const,
-            content: '',
-            sections: completion.sections,
-            timestamp: Date.now(),
-          },
-          { role: 'user' as const, content: last.content, timestamp: Date.now() },
-        ])
+      const images = completion.images ?? []
+      const user: Message = {
+        role: 'user',
+        content:
+          images.length === 0
+            ? last.content
+            : [
+                { type: 'text', text: last.content },
+                ...images.map((image) => ({
+                  type: 'image' as const,
+                  data: image.data,
+                  mimeType: image.mimeType,
+                })),
+              ],
+        timestamp: Date.now(),
       }
+      const prompt: Message[] = [
+        ...(completion.sections === undefined || Object.keys(completion.sections).length === 0
+          ? []
+          : [
+              {
+                role: 'system' as const,
+                content: '',
+                sections: completion.sections,
+                timestamp: Date.now(),
+              },
+            ]),
+        user,
+      ]
+      await agent.prompt(prompt)
       await agent.waitForIdle()
       const assistant = agent.state.messages.filter((message) => message.role === 'assistant')
       const lastAssistant = assistant.at(-1)

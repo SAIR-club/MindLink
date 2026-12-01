@@ -1,3 +1,4 @@
+import { readSse } from './sse.js'
 import type {
   AgentSession,
   AgentSessionSummary,
@@ -8,6 +9,7 @@ import type {
   HeldNode,
   LaunchPlan,
   MaterialSummary,
+  ModelImage,
   ObjectiveReading,
   Plan,
   PublicQuestion,
@@ -30,6 +32,7 @@ export type {
   HeldNode,
   LaunchPlan,
   MaterialSummary,
+  ModelImage,
   ObjectiveReading,
   Plan,
   PublicQuestion,
@@ -462,6 +465,54 @@ async function request<T>(path: string, body?: unknown, signal?: AbortSignal): P
   return payload as T
 }
 
+/** A scene route that answers as `text/event-stream`; `done` carries the same JSON the plain route returns. */
+async function streamScene<T>(
+  path: string,
+  body: unknown,
+  onEvent: (event: string, data: Record<string, unknown>) => void,
+): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`/api/v1/scene/workbench${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError('offline', '连不上服务。请确认它还在运行，然后重试。')
+  }
+  if (response.status === 401) throw new ApiError('signed_out', '需要重新进入：请刷新页面。')
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => ({}))) as {
+      readonly code?: string
+      readonly error?: string
+    }
+    throw new ApiError(
+      payload.code ?? 'failed',
+      payload.error ?? `请求失败（${response.status}）。`,
+    )
+  }
+  let done: T | undefined
+  let failure: { code: string; message: string } | undefined
+  await readSse(response, (event, data) => {
+    const payload = (typeof data === 'object' && data !== null ? data : {}) as Record<
+      string,
+      unknown
+    >
+    if (event === 'failure') {
+      failure = {
+        code: typeof payload['code'] === 'string' ? payload['code'] : 'failed',
+        message: typeof payload['message'] === 'string' ? payload['message'] : '回答没有完成。',
+      }
+    }
+    if (event === 'done') done = payload as T
+    onEvent(event, payload)
+  })
+  if (failure !== undefined) throw new ApiError(failure.code, failure.message)
+  if (done === undefined) throw new ApiError('failed', '回答没有结束。')
+  return done
+}
+
 /** The model behind answers, as the page may see it: never the key. */
 export interface ModelInfo {
   readonly name: string
@@ -524,6 +575,14 @@ function base64Of(file: File): Promise<string> {
     reader.onerror = () => reject(new ApiError('unreadable', `读不了文件“${file.name}”。`))
     reader.readAsDataURL(file)
   })
+}
+
+/** Reads a picture for the question box. */
+export async function imageOf(file: File): Promise<ModelImage> {
+  return {
+    data: await base64Of(file),
+    mimeType: file.type.startsWith('image/') ? file.type : 'image/png',
+  }
 }
 
 export const api = {
@@ -709,43 +768,34 @@ export const api = {
     retry: boolean,
     onText?: (soFar: string) => void,
     onTool?: (label: string) => void,
+    images?: readonly ModelImage[],
+    onOpen?: (id: string) => void,
   ): Promise<Asked> {
-    if (onText === undefined) {
-      return scene('/ask', {
-        space,
-        question,
-        ...(thread === undefined ? {} : { thread }),
-        ...(retry ? { retry } : {}),
-      }) as Promise<Asked>
-    }
-    const id = crypto.randomUUID().replaceAll('-', '').slice(0, 32)
-    const controller = new AbortController()
-    const poll = async (): Promise<void> => {
-      while (!controller.signal.aborted) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 160))
-        try {
-          const progress = await request<{ text: string; done: boolean; tool?: string }>(
-            `/scene/workbench/ask/progress?id=${encodeURIComponent(id)}`,
-            undefined,
-            controller.signal,
-          )
-          if (typeof progress.text === 'string' && progress.text !== '') onText(progress.text)
-          if (typeof progress.tool === 'string') onTool?.(progress.tool)
-          if (progress.done === true) return
-        } catch {
-          return
-        }
-      }
-    }
-    void poll()
-    return scene('/ask', {
+    const body = {
       space,
       question,
       ...(thread === undefined ? {} : { thread }),
       ...(retry ? { retry } : {}),
-      progress: id,
-    }).finally(() => controller.abort()) as Promise<Asked>
+      ...(images === undefined || images.length === 0 ? {} : { images }),
+    }
+    if (
+      onText === undefined &&
+      onOpen === undefined &&
+      (images === undefined || images.length === 0)
+    ) {
+      return scene('/ask', body) as Promise<Asked>
+    }
+    return streamScene<Asked>('/ask/stream', body, (event, data) => {
+      if (event === 'open' && typeof data['id'] === 'string') onOpen?.(data['id'])
+      if (event === 'text' && typeof data['text'] === 'string') onText?.(data['text'])
+      if (event === 'tool' && typeof data['tool'] === 'string') {
+        const detail = typeof data['detail'] === 'string' ? data['detail'] : ''
+        onTool?.(detail === '' ? data['tool'] : `${data['tool']} · ${detail}`)
+      }
+    })
   },
+  steer: (id: string, text: string) => scene('/ask/steer', { id, text }),
+  followUp: (id: string, text: string) => scene('/ask/follow-up', { id, text }),
   candidates: (space: string, thread: string, reply: string) =>
     scene('/candidates', { space, thread, reply }) as Promise<Offered>,
   candidatesFromTurn: (space: string, thread: string, turn: string) =>
@@ -814,40 +864,16 @@ export const api = {
     retry: boolean,
     onText?: (soFar: string) => void,
   ): Promise<PlanMove> => {
-    if (onText === undefined) {
-      return scene('/plans/act', {
-        plan,
-        action,
-        ...(text === undefined ? {} : { text }),
-        ...(retry ? { retry } : {}),
-      }) as Promise<PlanMove>
-    }
-    const id = crypto.randomUUID().replaceAll('-', '').slice(0, 32)
-    const controller = new AbortController()
-    const poll = async (): Promise<void> => {
-      while (!controller.signal.aborted) {
-        await new Promise<void>((resolve) => setTimeout(resolve, 160))
-        try {
-          const progress = await request<{ text: string; done: boolean }>(
-            `/scene/workbench/plans/progress?id=${encodeURIComponent(id)}`,
-            undefined,
-            controller.signal,
-          )
-          if (typeof progress.text === 'string' && progress.text !== '') onText(progress.text)
-          if (progress.done === true) return
-        } catch {
-          return
-        }
-      }
-    }
-    void poll()
-    return scene('/plans/act', {
+    const body = {
       plan,
       action,
       ...(text === undefined ? {} : { text }),
       ...(retry ? { retry } : {}),
-      progress: id,
-    }).finally(() => controller.abort()) as Promise<PlanMove>
+    }
+    if (onText === undefined) return scene('/plans/act', body) as Promise<PlanMove>
+    return streamScene<PlanMove>('/plans/act/stream', body, (event, data) => {
+      if (event === 'text' && typeof data['text'] === 'string') onText(data['text'])
+    })
   },
   status: (space: string) => scene(`/status?space=${encoded(space)}`) as Promise<Status>,
   outcomes: (space: string) =>

@@ -31,7 +31,13 @@ import {
 } from './evidence.js'
 import { learningRoutes } from './learning.js'
 import { MaterialStore } from './materials.js'
-import { ModelFailure, type ModelClient, type ModelMessage } from './model.js'
+import {
+  ModelFailure,
+  type AgentControl,
+  type ModelClient,
+  type ModelImage,
+  type ModelMessage,
+} from './model.js'
 import { mergedBranchIds, organizerRoutes, ownTurns } from './organizer.js'
 import {
   OUTLINE_RULES,
@@ -43,8 +49,8 @@ import {
 } from './outline.js'
 import type { ModelSettings } from './model-settings.js'
 import { MAX_MATERIAL_BYTES, MaterialRefusal, parseMaterial } from './parse.js'
-import { Progress, PROGRESS_ID } from './progress.js'
 import { sharingRoutes } from './sharing.js'
+import { sseResponse } from './sse.js'
 import { coverage, tokenize } from './tokens.js'
 import { elsewhereFor, heldNodes, recalledFor, understandingRoutes } from './understanding.js'
 import {
@@ -69,8 +75,42 @@ import {
 const MAX_NAME = 80
 const MAX_QUESTION = 4000
 const THREAD_TITLE = 40
+const MAX_IMAGES = 4
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024
+const IMAGE_BODY = Math.ceil((MAX_IMAGE_BYTES * 4) / 3) * MAX_IMAGES + 100_000
 /** Base64 grows a file by a third; the rest of the body is a few short fields. */
 const MAX_UPLOAD_BODY = Math.ceil((MAX_MATERIAL_BYTES * 4) / 3) + 4096
+
+/** A live answer a route can steer. The control is gone once the answer settles. */
+interface LiveControl {
+  steer(text: string): Promise<void>
+  followUp(text: string): Promise<void>
+  abort(): void
+}
+
+function imagesOf(value: unknown): readonly ModelImage[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) refuse('invalid_request', '图片要用一组数据传过来。')
+  if (value.length > MAX_IMAGES) refuse('invalid_request', `一次最多附 ${MAX_IMAGES} 张图片。`)
+  return value.map((item) => {
+    if (typeof item !== 'object' || item === null) {
+      refuse('invalid_request', '图片格式不对。')
+    }
+    const data = (item as { data?: unknown }).data
+    const mimeType = (item as { mimeType?: unknown }).mimeType
+    if (
+      typeof data !== 'string' ||
+      typeof mimeType !== 'string' ||
+      !mimeType.startsWith('image/')
+    ) {
+      refuse('invalid_request', '图片需要 base64 数据和 image/ 开头的类型。')
+    }
+    if (data.length > Math.ceil((MAX_IMAGE_BYTES * 4) / 3) || !/^[A-Za-z0-9+/=]+$/.test(data)) {
+      refuse('invalid_request', '图片太大，或者不是有效的 base64。')
+    }
+    return { data, mimeType }
+  })
+}
 
 const OUTLINE_SYSTEM = `你把一段学习对话概括成可以扫读的大纲。
 只输出一个 JSON 对象，不要任何别的文字：
@@ -219,7 +259,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
   const { model } = options
   const now = options.now ?? Date.now
   const organizer = organizerRoutes({ model, now })
-  const progress = new Progress()
+  const controls = new Map<string, LiveControl>()
   const library = options.library ?? BUILT_IN_LIBRARY
   const problems = libraryProblems(library)
   if (problems.length > 0) throw new Error(`Invalid learning library: ${problems.join('; ')}`)
@@ -258,9 +298,11 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     onText?: (soFar: string) => void,
     onTool?: (label: string) => void,
     onToolUpdate?: (label: string, detail: string) => void,
+    controlId?: string,
   ) {
     const space = openSpaceOf(view, text(body, 'space'))
     const asked = text(body, 'question', MAX_QUESTION).trim()
+    const images = imagesOf(body['images'])
     // A `#name` in the composer picks a skill for this answer. The model reads the question without the mark.
     const namedSkills = [...asked.matchAll(/#([^\s#@/]+)/gu)].map((match) => match[1] ?? '')
     const question = asked.replace(/#[^\s#@/]+/gu, '').trim() || asked
@@ -342,6 +384,32 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         ...(section === undefined ? {} : { sections: { skills: section } }),
         ...(onTool === undefined ? {} : { onToolCall: onTool }),
         ...(onToolUpdate === undefined ? {} : { onToolUpdate }),
+        ...(images.length === 0 ? {} : { images }),
+        ...(controlId === undefined
+          ? {}
+          : {
+              onAgent: (control: AgentControl) => {
+                controls.set(controlId, {
+                  steer: async (said) => {
+                    await writes.appendTurn(threadId, {
+                      speaker: 'learner',
+                      text: said,
+                      writtenWith: 'person',
+                    })
+                    control.steer(said)
+                  },
+                  followUp: async (said) => {
+                    await writes.appendTurn(threadId, {
+                      speaker: 'learner',
+                      text: said,
+                      writtenWith: 'person',
+                    })
+                    control.followUp(said)
+                  },
+                  abort: () => control.abort(),
+                })
+              },
+            }),
         sessionId: threadId,
       })
       // Pointed to after the answer is made, so the model never reads another space.
@@ -354,6 +422,8 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         turn: turn.id,
         failure: { code: error.code, message: error.message, retryable: error.retryable },
       }
+    } finally {
+      if (controlId !== undefined) controls.delete(controlId)
     }
     const reply = await writes.appendTurn(threadId, {
       speaker: 'agent',
@@ -370,7 +440,6 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       library,
       now,
       materialsOf,
-      progress,
       ...(options.saveFlow === undefined ? {} : { saveFlow: options.saveFlow }),
     }),
     ...understandingRoutes({ model, now, materialsOf }),
@@ -743,35 +812,41 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         }
       }
     }),
-    route('POST', '/ask', async (context) => {
-      const id = context.body['progress']
-      if (typeof id !== 'string' || !PROGRESS_ID.test(id)) return ask(context)
-      const entry = progress.start(context.writes.actor, id)
-      if (entry === undefined) return ask(context)
-      try {
-        return await ask(
-          context,
-          (text) => {
-            entry.text = text
-          },
-          (tool) => {
-            entry.tool = tool
-          },
-          (tool, detail) => {
-            entry.tool = detail === '' ? tool : `${tool} · ${detail}`
-          },
-        )
-      } finally {
-        progress.finish(context.writes.actor, id)
-      }
+    route('POST', '/ask', (context) => ask(context), IMAGE_BODY),
+    route(
+      'POST',
+      '/ask/stream',
+      (context) => {
+        const id = randomUUID().replaceAll('-', '').slice(0, 32)
+        return sseResponse(async (sink) => {
+          sink.send('open', { id })
+          const result = await ask(
+            context,
+            (text) => sink.send('text', { text }),
+            (tool) => sink.send('tool', { tool }),
+            (tool, detail) => sink.send('tool', { tool, detail }),
+            id,
+          )
+          sink.send('done', result)
+        })
+      },
+      IMAGE_BODY,
+    ),
+    route('POST', '/ask/steer', async ({ body }) => {
+      const control = controls.get(text(body, 'id'))
+      if (control === undefined) refuse('not_running', '这次回答已经结束。')
+      const said = text(body, 'text', 4000).trim()
+      if (said === '') refuse('invalid_request', '插话不能为空。')
+      await control.steer(said)
+      return { ok: true }
     }),
-    route('GET', '/ask/progress', ({ query, writes }) => {
-      const entry = progress.get(writes.actor, query.get('id') ?? '')
-      return {
-        text: entry?.text ?? '',
-        ...(entry?.tool === undefined ? {} : { tool: entry.tool }),
-        done: entry === undefined,
-      }
+    route('POST', '/ask/follow-up', async ({ body }) => {
+      const control = controls.get(text(body, 'id'))
+      if (control === undefined) refuse('not_running', '这次回答已经结束。')
+      const said = text(body, 'text', 4000).trim()
+      if (said === '') refuse('invalid_request', '追问不能为空。')
+      await control.followUp(said)
+      return { ok: true }
     }),
     ...conversationRoutes(),
   ]
