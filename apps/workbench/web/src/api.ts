@@ -729,9 +729,9 @@ export const api = {
             undefined,
             controller.signal,
           )
-          if (progress.text !== '') onText(progress.text)
-          if (progress.tool !== undefined) onTool?.(progress.tool)
-          if (progress.done) return
+          if (typeof progress.text === 'string' && progress.text !== '') onText(progress.text)
+          if (typeof progress.tool === 'string') onTool?.(progress.tool)
+          if (progress.done === true) return
         } catch {
           return
         }
@@ -833,8 +833,8 @@ export const api = {
             undefined,
             controller.signal,
           )
-          if (progress.text !== '') onText(progress.text)
-          if (progress.done) return
+          if (typeof progress.text === 'string' && progress.text !== '') onText(progress.text)
+          if (progress.done === true) return
         } catch {
           return
         }
