@@ -38,7 +38,9 @@ interface RailProps {
   readonly guard: (work: () => Promise<unknown>) => void
   readonly onOpenNode: (node: string) => void
   readonly onOpenPending: () => void
-  readonly onOpenAll: () => void
+  /** Whether the layer fills the page instead of sitting beside it. */
+  readonly full: boolean
+  readonly onToggleFull: () => void
   readonly onClose: () => void
   readonly onAskAbout: (label: string) => void
   readonly onJump: (thread: string, turn: string | undefined) => void
@@ -84,19 +86,36 @@ export function Rail(props: RailProps) {
   return (
     <aside className="rail" aria-label="理解层">
       <div className="rail-head">
-        <span className="rail-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-            <circle cx="4" cy="9" r="2" fill="currentColor" />
-            <circle cx="14" cy="4" r="2" stroke="currentColor" strokeWidth="1.3" />
-            <circle cx="14" cy="14" r="2" stroke="currentColor" strokeWidth="1.3" />
-            <path
-              d="M5.8 8.2 12.2 4.8M5.8 9.8l6.4 3.4"
-              stroke="currentColor"
-              strokeWidth="1.3"
-              strokeLinecap="round"
-            />
-          </svg>
-        </span>
+        <button
+          type="button"
+          className="rail-full ui-icon-button"
+          aria-label={props.full ? '退出全屏' : '全屏查看'}
+          aria-pressed={props.full}
+          title={props.full ? '退出全屏（Esc）' : '全屏查看'}
+          onClick={props.onToggleFull}
+        >
+          {props.full ? (
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M9.5 6.5 13 3M13 3V6.5M13 3H9.5M6.5 9.5 3 13M3 13V9.5M3 13h3.5"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          ) : (
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M9.5 3H13v3.5M13 3 8.8 7.2M6.5 13H3V9.5M3 13l4.2-4.2"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
+        </button>
         <div className="segmented ui-segmented" role="group" aria-label="怎么看">
           <button
             type="button"
@@ -260,25 +279,6 @@ export function Rail(props: RailProps) {
             </details>
           )}
         </section>
-        <p className="rail-foot">
-          <button
-            type="button"
-            className="link icon ui-icon-button"
-            aria-label="整页查看理解"
-            title="整页查看理解"
-            onClick={props.onOpenAll}
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path
-                d="M9.5 3H13v3.5M13 3 8.8 7.2M6.5 13H3V9.5M3 13l4.2-4.2"
-                stroke="currentColor"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-        </p>
       </div>
     </aside>
   )
