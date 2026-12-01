@@ -9,8 +9,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
-  type TouchEvent as ReactTouchEvent,
-  type WheelEvent as ReactWheelEvent,
 } from 'react'
 import { useLocation, useSearch } from 'wouter'
 import { useHistoryState } from 'wouter/use-browser-location'
@@ -51,6 +49,7 @@ import { HomeOverview } from './HomeOverview.js'
 import { UnfiledPage } from './Unfiled.js'
 import { ModelPage } from './Model.js'
 import { mergeOutlines, outlineFromRecord } from './outlineFromRecord.js'
+import { useLineSwipe } from './swipe.js'
 import { Welcome } from './Welcome.js'
 import { PlanShelf, PlanView } from './Learning.js'
 import { MaterialsPage } from './Materials.js'
@@ -2195,44 +2194,7 @@ function Conversation(props: {
   const [caret, setCaret] = useState(0)
   const composer = useRef<HTMLTextAreaElement>(null)
   const end = useRef<HTMLDivElement>(null)
-  const swipe = useRef<{ readonly x: number; readonly y: number } | undefined>(undefined)
-  const wheel = useRef(0)
-  const wheelAt = useRef(0)
-  const activeChip = props.chips.findIndex((chip) => chip.active)
-
-  // A horizontal swipe on the conversation is the same move as the branch strip: left goes to the next line,
-  // right to the previous one. Vertical scrolling stays with the page.
-  const swipeStart = (event: ReactTouchEvent): void => {
-    const touch = event.touches[0]
-    if (touch !== undefined) swipe.current = { x: touch.clientX, y: touch.clientY }
-  }
-  const swipeEnd = (event: ReactTouchEvent): void => {
-    const start = swipe.current
-    swipe.current = undefined
-    const touch = event.changedTouches[0]
-    if (start === undefined || touch === undefined || props.chips.length < 2) return
-    const dx = touch.clientX - start.x
-    const dy = touch.clientY - start.y
-    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4) return
-    const chip = props.chips[activeChip + (dx < 0 ? 1 : -1)]
-    if (chip !== undefined) props.onOpenThread(chip.id)
-  }
-  // A trackpad's horizontal swipe is the same gesture; a vertical scroll is left alone.
-  const swipeWheel = (event: ReactWheelEvent): void => {
-    if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) {
-      wheel.current = 0
-      wheelAt.current = 0
-      return
-    }
-    const now = Date.now()
-    if (now - wheelAt.current > 220) wheel.current = 0
-    wheelAt.current = now
-    wheel.current += event.deltaX
-    if (Math.abs(wheel.current) < 60) return
-    const chip = props.chips[activeChip + (wheel.current > 0 ? 1 : -1)]
-    wheel.current = 0
-    if (chip !== undefined) props.onOpenThread(chip.id)
-  }
+  const swipe = useLineSwipe(props.chips, (thread) => props.onOpenThread(thread))
 
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' })
@@ -2327,12 +2289,7 @@ function Conversation(props: {
 
   return (
     <>
-      <div
-        className="page conversation-page"
-        onTouchStart={swipeStart}
-        onTouchEnd={swipeEnd}
-        onWheel={swipeWheel}
-      >
+      <div className="page conversation-page" {...swipe}>
         <h2 className="space-title">{space.name}</h2>
         {props.branchOf !== undefined && (
           <button
