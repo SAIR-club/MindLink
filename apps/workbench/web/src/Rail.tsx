@@ -14,7 +14,7 @@ import { KnowledgeGraph } from './KnowledgeGraph.js'
 import { LineGraph } from './LineGraph.js'
 import { branchLines, type LineChip } from './lines.js'
 import { kept, keep } from './storage.js'
-import { useLineSwipe } from './swipe.js'
+import { useLineSwipe, type LineMove } from './swipe.js'
 import { pendingId, shownFor, stateOf, type Scope } from './UnderstandingView.js'
 
 /**
@@ -45,7 +45,7 @@ interface RailProps {
   readonly onClose: () => void
   readonly onAskAbout: (label: string) => void
   readonly onJump: (thread: string, turn: string | undefined) => void
-  readonly onOpenThread: (thread: string) => void
+  readonly onOpenThread: (thread: string, move?: LineMove) => void
   readonly onTidy: () => Promise<void>
   readonly outline: Outline
   readonly layers: readonly LayerInfo[]
@@ -65,7 +65,8 @@ export function Rail(props: RailProps) {
     [understanding, scope, thread, turns],
   )
   const chips = useMemo(() => branchLines(props.sessions, thread), [props.sessions, thread])
-  const swipe = useLineSwipe(chips, (id) => props.onOpenThread(id))
+  const activeIndex = chips.findIndex((chip) => chip.active)
+  const swipe = useLineSwipe(chips, (id, move) => props.onOpenThread(id, move))
   const inScope = useMemo(
     () =>
       scope === 'thread' ? shown.nodes.filter((node) => shown.focus.has(node.nodeId)) : shown.nodes,
@@ -194,13 +195,18 @@ export function Rail(props: RailProps) {
 
       {chips.length > 1 && view !== 'blocks' && (
         <div className="rail-lines" role="group" aria-label="切换对话分支">
-          {chips.map((chip) => (
-            <LineButton key={chip.id} chip={chip} onOpen={props.onOpenThread} />
+          {chips.map((chip, index) => (
+            <LineButton
+              key={chip.id}
+              chip={chip}
+              move={index < activeIndex ? 'previous' : 'next'}
+              onOpen={props.onOpenThread}
+            />
           ))}
         </div>
       )}
 
-      <div className="rail-body" data-view={view} {...swipe}>
+      <div className="rail-body" key={view} data-view={view} {...swipe}>
         <section className="rail-section rail-structure">
           {view === 'blocks' ? (
             <BlockPanel
@@ -287,7 +293,15 @@ export function Rail(props: RailProps) {
 }
 
 /** One conversation among the branches beside this one. Both directions use the same button. */
-function LineButton({ chip, onOpen }: { chip: LineChip; onOpen: (thread: string) => void }) {
+function LineButton({
+  chip,
+  move,
+  onOpen,
+}: {
+  chip: LineChip
+  move: LineMove
+  onOpen: (thread: string, move?: LineMove) => void
+}) {
   return (
     <button
       type="button"
@@ -296,7 +310,7 @@ function LineButton({ chip, onOpen }: { chip: LineChip; onOpen: (thread: string)
       data-parent={chip.parent === true ? 'true' : undefined}
       title={chip.label}
       onClick={() => {
-        if (!chip.active) onOpen(chip.id)
+        if (!chip.active) onOpen(chip.id, move)
       }}
     >
       <BranchIcon state={chip.state} size={13} />

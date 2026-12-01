@@ -6,6 +6,7 @@ import { App } from './App.js'
 import '@mindlink/ui/tokens.css'
 import './style.css'
 import '@mindlink/ui/primitives.css'
+import './motion.css'
 
 const root = document.getElementById('root')
 if (root !== null) {
