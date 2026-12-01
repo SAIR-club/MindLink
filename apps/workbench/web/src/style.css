@@ -1179,7 +1179,119 @@ button:disabled {
   font-size: 15px;
   line-height: 1.85;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+}
+
+/* Rendered Markdown: notes and answers keep their headings, lists, tables, code and formulas. */
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md p,
+.md ul,
+.md ol,
+.md pre,
+.md table,
+.md blockquote {
+  margin: 0 0 10px;
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  margin: 14px 0 6px;
+  font-size: 1em;
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.md h1,
+.md h2 {
+  font-size: 1.1em;
+}
+
+.md ul,
+.md ol {
+  padding-left: 22px;
+}
+
+.md ul {
+  list-style: disc;
+}
+
+.md ol {
+  list-style: decimal;
+}
+
+.md blockquote {
+  padding-left: 10px;
+  border-left: 2px solid var(--rule-strong);
+  color: var(--ink-soft);
+}
+
+.md code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--paper-raised);
+  font-family: var(--mono);
+  font-size: 0.9em;
+}
+
+.md pre {
+  padding: 8px 10px;
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  line-height: 1.55;
+}
+
+.md pre code {
+  padding: 0;
+  background: none;
+}
+
+.md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.92em;
+  line-height: 1.55;
+}
+
+.md th,
+.md td {
+  padding: 4px 8px;
+  border: 1px solid var(--rule-strong);
+  text-align: left;
+  vertical-align: top;
+}
+
+.md th {
+  font-weight: 650;
+}
+
+.md .katex-display {
+  margin: 6px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.katex {
+  font-size: 1.05em;
+}
+
+/* A formula or code block inside a cited passage is marked whole. */
+.md mark .katex-display,
+.md mark pre {
+  background: var(--marker);
 }
 
 mark {

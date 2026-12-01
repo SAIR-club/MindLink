@@ -53,6 +53,7 @@ import { ModelPage } from './Model.js'
 import { mergeOutlines, outlineFromRecord } from './outlineFromRecord.js'
 import { Welcome } from './Welcome.js'
 import { PlanShelf, PlanView } from './Learning.js'
+import { MarkdownBlock, plainText, RenderedMaterial } from './Markdown.js'
 import { MaterialsPage } from './Materials.js'
 import { Outcomes } from './Outcomes.js'
 import {
@@ -1130,7 +1131,7 @@ function Desk({
               {crumbs.map((crumb, index) => (
                 // The same words can stand twice, a space and a conversation named alike.
                 // biome-ignore lint/suspicious/noArrayIndexKey: the crumbs are a fixed path, never reordered
-                <span key={index}>{crumb}</span>
+                <span key={index}>{plainText(crumb)}</span>
               ))}
             </p>
             {railAllowed && (
@@ -2129,7 +2130,7 @@ function ThreadTree(props: {
                   onClick={() => props.onSelect(row.session.id)}
                 >
                   <BranchIcon state={branchState(row.session)} size={12} />
-                  <span className="tree-title">{row.session.title}</span>
+                  <span className="tree-title">{plainText(row.session.title)}</span>
                   {branches.length > 0 && !isOpen && (
                     <span className="row-note">{branchCount(row.session.id)} 个分支</span>
                   )}
@@ -2314,11 +2315,11 @@ function Conversation(props: {
             key={branch.id}
             type="button"
             className="conversation-branch-hint"
-            aria-label={`进入分支《${branch.title}》`}
+            aria-label={`进入分支《${plainText(branch.title)}》`}
             onClick={() => props.onOpenThread(branch.id)}
           >
             <BranchIcon state={branchState(branch)} size={14} />
-            {branch.title}
+            {plainText(branch.title)}
           </button>
         ))}
       </>
@@ -2338,11 +2339,11 @@ function Conversation(props: {
           <button
             type="button"
             className="branch-back"
-            aria-label={`回到《${props.branchOf.title}》的分叉处`}
+            aria-label={`回到《${plainText(props.branchOf.title)}》的分叉处`}
             onClick={() => props.onForkPoint(props.branchOf?.parent ?? { thread: '', turn: '' })}
           >
             <BranchIcon state="parent" size={14} />
-            {props.branchOf.title}
+            {plainText(props.branchOf.title)}
           </button>
         )}
         {props.rewound !== undefined && (
@@ -2635,7 +2636,6 @@ function Side(props: { source: SourceRequest | undefined; onClose: () => void })
 function SourceView({ request }: { request: SourceRequest | undefined }) {
   const [material, setMaterial] = useState<MaterialText>()
   const [missing, setMissing] = useState(false)
-  const mark = useRef<HTMLElement>(null)
 
   useEffect(() => {
     setMaterial(undefined)
@@ -2654,10 +2654,6 @@ function SourceView({ request }: { request: SourceRequest | undefined }) {
       current = false
     }
   }, [request])
-
-  useEffect(() => {
-    mark.current?.scrollIntoView?.({ block: 'center' })
-  }, [material])
 
   if (request === undefined) {
     return <p className="hint">点回答里的角标，或左边的材料名，原文会在这里打开。</p>
@@ -2684,7 +2680,11 @@ function SourceView({ request }: { request: SourceRequest | undefined }) {
       <>
         {header}
         <p className="hint">这份材料已被删除。下面是回答时引用的片段。</p>
-        {citation !== undefined && <blockquote className="kept-quote">{citation.quote}</blockquote>}
+        {citation !== undefined && (
+          <blockquote className="kept-quote">
+            <MarkdownBlock text={citation.quote} />
+          </blockquote>
+        )}
       </>
     )
   }
@@ -2705,25 +2705,17 @@ function SourceView({ request }: { request: SourceRequest | undefined }) {
       <>
         {header}
         <p className="hint">材料在回答之后更新过。回答引用的是旧版本里的这段话：</p>
-        <blockquote className="kept-quote">{citation.quote}</blockquote>
-        <pre className="source-text">{material.text}</pre>
+        <blockquote className="kept-quote">
+          <MarkdownBlock text={citation.quote} />
+        </blockquote>
+        <RenderedMaterial text={material.text} />
       </>
     )
   }
   return (
     <>
       {header}
-      <pre className="source-text">
-        {marked === undefined ? (
-          material.text
-        ) : (
-          <>
-            {material.text.slice(0, marked.start)}
-            <mark ref={mark}>{material.text.slice(marked.start, marked.end)}</mark>
-            {material.text.slice(marked.end)}
-          </>
-        )}
-      </pre>
+      <RenderedMaterial text={material.text} marked={marked} />
     </>
   )
 }

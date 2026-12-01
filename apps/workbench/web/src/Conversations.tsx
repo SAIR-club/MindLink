@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, ApiError, type ConversationInfo } from './api.js'
+import { plainText } from './Markdown.js'
 
 /**
  * Every conversation of the workbench, across spaces: who took part, and the person's own names and archiving.
@@ -76,10 +77,10 @@ function Row(props: {
           <div className="agent-name">
             {conversation.space !== undefined && !conversation.archived ? (
               <button type="button" className="link conversation-title" onClick={props.onOpen}>
-                {conversation.title}
+                {plainText(conversation.title)}
               </button>
             ) : (
-              <strong>{conversation.title}</strong>
+              <strong>{plainText(conversation.title)}</strong>
             )}
           </div>
         )}

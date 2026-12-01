@@ -17,6 +17,7 @@ import {
   type Turn,
   type WorkflowInfo,
 } from './api.js'
+import { InlineMarkdown } from './Markdown.js'
 import { AgentTurn, messageOf, LearnerTurn } from './Turns.js'
 
 /** Plans in the shelf, a plan on the page, and what the record says so far. */
@@ -407,7 +408,9 @@ export function PlanView(props: {
               ) : (
                 <ul className="flow-chips">
                   {keyConcepts.map((node) => (
-                    <li key={node.nodeId}>{node.label}</li>
+                    <li key={node.nodeId}>
+                      <InlineMarkdown text={node.label} />
+                    </li>
                   ))}
                 </ul>
               )}
