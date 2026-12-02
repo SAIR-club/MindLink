@@ -315,7 +315,21 @@ export function DemoGraph(props: {
           </div>
         )}
       </div>
-      <p className="demo-graph-hint">指向一个节点，看它是谁的理解；点一下可以固定。</p>
+      <p
+        className="demo-graph-hint"
+        aria-label="指向一个节点，看它是谁的理解；点一下可以固定。"
+        title="指向一个节点，看它是谁的理解；点一下可以固定。"
+      >
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path
+            d="M5.2 2.8v5.1L3.9 7a1.1 1.1 0 0 0-1.4 1.6l3.1 3.9c.4.5 1 .8 1.7.8h2.2c1.5 0 2.7-1.2 2.7-2.7V8.2c0-.7-.6-1.3-1.3-1.3h-.9V5.5c0-.6-.5-1.1-1.1-1.1H8V2.8c0-.7-.6-1.3-1.4-1.3s-1.4.6-1.4 1.3Z"
+            stroke="currentColor"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </p>
     </div>
   )
 }
