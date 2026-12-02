@@ -152,6 +152,7 @@ export function ModelPage(props: {
                 key={preset.label}
                 type="button"
                 className="ui-button"
+                aria-pressed={baseUrl === preset.baseUrl}
                 onClick={() => {
                   setBaseUrl(preset.baseUrl)
                   if (preset.model !== '') setName(preset.model)

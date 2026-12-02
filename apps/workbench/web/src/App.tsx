@@ -1647,7 +1647,7 @@ function Desk({
             aria-current={pane === 'talk'}
             onClick={() => setPane('talk')}
           >
-            这一页
+            当前页
           </button>
           <button
             type="button"

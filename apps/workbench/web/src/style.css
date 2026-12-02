@@ -2834,6 +2834,12 @@ li[data-status="skipped"] > span:first-child {
   margin-top: 8px;
 }
 
+.presets .ui-button[aria-pressed="true"] {
+  border-color: var(--ml-accent);
+  background: var(--ml-accent-soft);
+  color: var(--ml-accent);
+}
+
 .model-form .actions {
   display: flex;
   flex-wrap: wrap;
@@ -3908,6 +3914,64 @@ li[data-status="skipped"] > span:first-child {
   font-size: 20px;
   font-weight: 600;
   line-height: 1.25;
+}
+
+.skeleton-line {
+  display: block;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  animation: skeleton-pulse 1.4s var(--ml-ease-out) infinite;
+}
+
+.skeleton-title {
+  width: 42%;
+  height: 28px;
+  margin: 0 0 10px;
+}
+
+.skeleton-hint {
+  width: min(64ch, 86%);
+  height: 14px;
+  margin: 0 0 18px;
+}
+
+.skeleton-label {
+  width: 52%;
+  height: 12px;
+}
+
+.skeleton-value {
+  width: 32%;
+  height: 24px;
+}
+
+.skeleton-heading {
+  width: 28%;
+  height: 16px;
+  margin: 0 0 12px;
+}
+
+.skeleton-card {
+  width: 100%;
+  height: 70px;
+  margin-bottom: 10px;
+}
+
+.skeleton-space {
+  width: 100%;
+  height: 112px;
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line {
+    animation: none;
+  }
 }
 
 .overview-facts {
