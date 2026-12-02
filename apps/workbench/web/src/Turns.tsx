@@ -300,11 +300,7 @@ export function Markdown({
               )
             }
             if (href?.startsWith('infer:') === true) {
-              return (
-                <span className="legend-icon" title="模型的推断，材料里没有">
-                  <WavyGlyph />
-                </span>
-              )
+              return <span className="inferred">{children}</span>
             }
             return (
               <a href={href} target="_blank" rel="noreferrer">
@@ -321,21 +317,32 @@ export function Markdown({
 }
 
 /** Markdown for a verified answer: citations become links the renderer turns into evidence buttons. */
+function escapeLinkText(text: string): string {
+  return text.replaceAll('[', '\\[').replaceAll(']', '\\]')
+}
+
 function answerMarkdown(answer: Answer): string {
-  return answer.segments
-    .map((segment) => {
-      if (segment.basis === 'question') return segment.text
-      if (segment.basis === 'material') {
-        const marks = segment.citations.map((n) => {
-          const evidence = segment.evidence?.find((found) => found.n === n)
-          const at = evidence === undefined ? '' : `:${evidence.start}:${evidence.end}`
-          return `[[${n}]](cite:${n}${at})`
-        })
-        return `${segment.text}${marks.join('')}`
-      }
-      return `${segment.text}[[推断]](infer:)`
-    })
-    .join('')
+  let markdown = ''
+  answer.segments.forEach((segment, index) => {
+    let text = segment.text
+    if (segment.basis === 'material') {
+      const marks = segment.citations.map((n) => {
+        const evidence = segment.evidence?.find((found) => found.n === n)
+        const at = evidence === undefined ? '' : `:${evidence.start}:${evidence.end}`
+        return `[[${n}]](cite:${n}${at})`
+      })
+      text = `${text}${marks.join('')}`
+    }
+    if (segment.basis === 'inference') {
+      text = `[${escapeLinkText(text)}](infer:)`
+    }
+    if (segment.block === 'item') text = `- ${text}`
+    if (index === 0) markdown = text
+    else if (segment.block === 'paragraph') markdown += `\n\n${text}`
+    else if (segment.block === 'item') markdown += `\n${text}`
+    else markdown += ` ${text}`
+  })
+  return markdown
 }
 
 export function MarkdownPreview({ text }: { text: string }) {

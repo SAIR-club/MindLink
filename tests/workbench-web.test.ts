@@ -198,7 +198,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
 
     await ask('位置编码有什么用')
     await page.locator('.markdown', { hasText: '我猜这也影响训练速度' }).waitFor()
-    await page.locator('.markdown .legend-icon').first().waitFor()
+    await page.locator('.markdown .inferred').first().waitFor()
     await page.locator('.markdown', { hasText: '位置编码把序列' }).waitFor()
 
     await ask('光合作用的暗反应在哪里发生')
