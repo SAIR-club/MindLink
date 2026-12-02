@@ -416,22 +416,11 @@ export function AgentTurn(props: {
   )
 }
 
-/** “1..17” for consecutive citations, “1, 5, 8..9” otherwise. */
+/** One material is one range: “1..28” even when a few numbers were filtered out. */
 function rangeLabel(numbers: readonly number[]): string {
-  const sorted = [...numbers].sort((a, b) => a - b)
-  const parts: string[] = []
-  let start = 0
-  for (let index = 1; index <= sorted.length; index += 1) {
-    const next = sorted[index]
-    const previous = sorted[index - 1] ?? 0
-    if (next === undefined || next !== previous + 1) {
-      const first = sorted[start] ?? 0
-      const last = previous
-      parts.push(first === last ? String(first) : `${first}..${last}`)
-      start = index
-    }
-  }
-  return parts.join(', ')
+  if (numbers.length === 0) return ''
+  if (numbers.length === 1) return String(numbers[0])
+  return `${Math.min(...numbers)}..${Math.max(...numbers)}`
 }
 
 /** One collapsed line per material; opening it shows each cited passage. */
