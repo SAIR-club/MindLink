@@ -97,10 +97,29 @@ export function HomeOverview(props: {
 
   if (snapshots === undefined) {
     return (
-      <div className="page home-overview">
-        <p className="working" role="status">
+      <div className="page home-overview home-loading" aria-busy="true">
+        <p className="visually-hidden" role="status">
           正在整理各空间概览…
         </p>
+        <h2 className="space-title skeleton-line skeleton-title" aria-hidden="true" />
+        <p className="hint page-hint skeleton-line skeleton-hint" aria-hidden="true" />
+        <section className="overview-stats" aria-hidden="true">
+          {[0, 1, 2, 3].map((card) => (
+            <div className="overview-stat" key={card}>
+              <span className="skeleton-line skeleton-label" />
+              <strong className="skeleton-line skeleton-value" />
+            </div>
+          ))}
+        </section>
+        <section className="panel" aria-hidden="true">
+          <h3 className="skeleton-line skeleton-heading" />
+          <div className="skeleton-line skeleton-card" />
+          <div className="skeleton-line skeleton-card" />
+        </section>
+        <section className="panel" aria-hidden="true">
+          <h3 className="skeleton-line skeleton-heading" />
+          <div className="skeleton-line skeleton-space" />
+        </section>
       </div>
     )
   }
