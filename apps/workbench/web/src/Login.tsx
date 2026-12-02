@@ -60,12 +60,23 @@ export function LoginPage(props: {
           <DemoGraph activePerson={active} compact />
         </div>
 
-        <footer className="login-stage-foot">
-          <span>
-            <i aria-hidden="true" />
-            {DEMO_PEOPLE.length} 位参与者 · {DEMO_NODES.length} 个共享节点 · 正在生长
+        <footer
+          className="login-stage-foot"
+          aria-label={`${DEMO_PEOPLE.length} 位参与者，${DEMO_NODES.length} 个共享节点。彩色的一笔代表一位参与者的确认。`}
+        >
+          <span className="login-fact" title={`${DEMO_PEOPLE.length} 位参与者`}>
+            <UsersGlyph />
+            {DEMO_PEOPLE.length}
           </span>
-          <p>演示图谱：彩色的一笔，代表一位参与者的确认。</p>
+          <span className="login-fact" title={`${DEMO_NODES.length} 个共享节点`}>
+            <NodesGlyph />
+            {DEMO_NODES.length}
+          </span>
+          <span className="login-fact login-graph-key" title="彩色的一笔代表一位参与者的确认">
+            <i aria-hidden="true" />
+            <i aria-hidden="true" />
+            <i aria-hidden="true" />
+          </span>
         </footer>
       </section>
 
@@ -127,7 +138,17 @@ export function LoginPage(props: {
         ) : (
           <form className="login-token-form" onSubmit={submit}>
             <label>
-              你的登录令牌
+              <span className="login-label">
+                你的登录令牌
+                <span
+                  className="login-help"
+                  role="img"
+                  aria-label="令牌在添加你的时候生成，只显示一次。没有的话，请找运行这个课程服务的人要一个。"
+                  title="令牌在添加你的时候生成，只显示一次。没有的话，请找运行这个课程服务的人要一个。"
+                >
+                  <InfoGlyph />
+                </span>
+              </span>
               <input
                 className="ui-input"
                 type="password"
@@ -150,9 +171,6 @@ export function LoginPage(props: {
             >
               {busy ? '正在登录…' : '登录'}
             </button>
-            <p className="login-token-hint">
-              令牌在添加你的时候生成，只显示一次。没有的话，请找运行这个课程服务的人要一个。
-            </p>
           </form>
         )}
 
@@ -217,7 +235,17 @@ export function LoginPage(props: {
             <summary>使用登录令牌进入</summary>
             <form onSubmit={submit}>
               <label>
-                你的登录令牌
+                <span className="login-label">
+                  你的登录令牌
+                  <span
+                    className="login-help"
+                    role="img"
+                    aria-label="令牌在添加你的时候生成，只显示一次。没有的话，请找运行这个课程服务的人要一个。"
+                    title="令牌在添加你的时候生成，只显示一次。没有的话，请找运行这个课程服务的人要一个。"
+                  >
+                    <InfoGlyph />
+                  </span>
+                </span>
                 <input
                   className="ui-input"
                   type="password"
@@ -244,13 +272,118 @@ export function LoginPage(props: {
           </details>
         )}
 
-        <footer className="login-panel-foot">
-          <p>演示身份只保存在本机浏览器，不会改动图谱里的任何内容。</p>
-          <p className="login-trust">
-            数据留在这台服务上。<span aria-hidden="true">·</span> 每次确认都有来源。
-          </p>
+        <footer
+          className="login-panel-foot"
+          aria-label="演示身份只保存在本机浏览器，不会改动图谱里的任何内容。数据留在这台服务上，每次确认都有来源。"
+        >
+          <span
+            className="login-trust-icon"
+            title="演示身份只保存在本机浏览器，不会改动图谱里的内容"
+          >
+            <LockGlyph />
+          </span>
+          <span className="login-trust-icon" title="数据留在这台服务上">
+            <ServerGlyph />
+          </span>
+          <span className="login-trust-icon" title="每次确认都有来源">
+            <LinkGlyph />
+          </span>
         </footer>
       </aside>
     </div>
+  )
+}
+
+function UsersGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="6" cy="5" r="2.3" stroke="currentColor" strokeWidth="1.2" />
+      <path
+        d="M2 13c.3-2.3 2-3.7 4-3.7s3.7 1.4 4 3.7M11 4.2a2.1 2.1 0 0 1 0 4.1M12 13c-.1-1.4-.6-2.5-1.4-3.2 2 .1 3.2 1.3 3.4 3.2"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
+function NodesGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="8" cy="8" r="2.2" stroke="currentColor" strokeWidth="1.2" />
+      <circle cx="3" cy="4" r="1.4" stroke="currentColor" strokeWidth="1.2" />
+      <circle cx="13" cy="4" r="1.4" stroke="currentColor" strokeWidth="1.2" />
+      <path
+        d="M4.2 5.1 6.5 7M11.8 5.1 9.5 7M5.8 8.8 4 12M10.2 8.8 12 12"
+        stroke="currentColor"
+        strokeWidth="1.1"
+      />
+    </svg>
+  )
+}
+
+function InfoGlyph() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.8" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M8 7.2v4M8 4.8v.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function LockGlyph() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect
+        x="3.2"
+        y="7"
+        width="9.6"
+        height="6.2"
+        rx="1.4"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      />
+      <path d="M5.3 7V5.3a2.7 2.7 0 0 1 5.4 0V7" stroke="currentColor" strokeWidth="1.2" />
+    </svg>
+  )
+}
+
+function ServerGlyph() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect
+        x="2.8"
+        y="3"
+        width="10.4"
+        height="4.2"
+        rx="1"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      />
+      <rect
+        x="2.8"
+        y="8.8"
+        width="10.4"
+        height="4.2"
+        rx="1"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      />
+      <path d="M5 5.1h.1M5 10.9h.1" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function LinkGlyph() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M6.2 9.8 9.8 6.2M6.9 4.6l.9-.9a2.5 2.5 0 0 1 3.5 3.5l-.9.9M9.1 11.4l-.9.9a2.5 2.5 0 0 1-3.5-3.5l.9-.9"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+    </svg>
   )
 }
