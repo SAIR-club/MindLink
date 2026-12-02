@@ -145,6 +145,7 @@ function promptFor(
   history: readonly ModelMessage[],
   instruction?: string,
   recalled: readonly RecalledUnderstanding[] = [],
+  system: string = SYSTEM,
 ): readonly ModelMessage[] {
   const excerpts = hits
     .map(({ material, chunk }, index) => {
@@ -157,7 +158,7 @@ function promptFor(
   return [
     {
       role: 'system',
-      content: instruction === undefined ? SYSTEM : `${SYSTEM}\n\n这一步的要求：${instruction}`,
+      content: instruction === undefined ? system : `${system}\n\n这一步的要求：${instruction}`,
     },
     // A plan's thread opens with the workbench speaking. Real services answer most such prompts with nothing at all, so
     // the conversation has to open with the person (docs/research/evaluation/round-2.md).
@@ -434,10 +435,13 @@ export async function answerFrom({
         }
   const withRecalled = (answer: Answer): Answer =>
     recalled.length === 0 ? answer : { ...answer, recalled }
-  const usable = relevant(hits)
-  if (usable.length === 0) {
-    if (model.simulated) return withRecalled(checkReply(INSUFFICIENT_MARK, [], model))
-    // No passage matches, so the question is ordinary conversation. Material stays optional.
+  const initial = relevant(hits)
+  if (initial.length === 0 && model.simulated) {
+    return withRecalled(checkReply(INSUFFICIENT_MARK, [], model))
+  }
+  const canRead = tools !== undefined && tools.length > 0
+  if (initial.length === 0 && !canRead) {
+    // No passage matches and no material tool is available, so this is ordinary conversation.
     const reply = await model.complete(
       [
         { role: 'system', content: CONVERSATION_SYSTEM },
@@ -461,11 +465,32 @@ export async function answerFrom({
       ...(recalled.length === 0 ? {} : { recalled }),
     }
   }
+  const system =
+    initial.length === 0
+      ? `${CONVERSATION_SYSTEM}\n材料可以用工具继续查；读到的摘录按编号引用，不要因为第一次没找到就说文件读不到。`
+      : SYSTEM
   const reply = await model.complete(
-    promptFor(question, usable, history, instruction, recalled),
+    promptFor(question, initial, history, instruction, recalled, system),
     completion(),
   )
-  return withRecalled(checkReply(reply.text, citationsOf(usable), model))
+  const final = relevant(hits)
+  if (final.length === 0) {
+    const segments: AnswerSegment[] = parse(reply.text).map(({ marks: _marks, ...sentence }) => ({
+      ...sentence,
+      basis: 'question',
+      citations: [],
+    }))
+    return {
+      status: 'conversation',
+      segments:
+        segments.length === 0 ? [{ text: reply.text, basis: 'question', citations: [] }] : segments,
+      citations: [],
+      invalidCitations: [],
+      model: { name: model.name, simulated: model.simulated },
+      ...(recalled.length === 0 ? {} : { recalled }),
+    }
+  }
+  return withRecalled(checkReply(reply.text, citationsOf(final), model))
 }
 
 /** The answer as one line of plain text, with its marks: what a thread keeps and a later turn reads. */

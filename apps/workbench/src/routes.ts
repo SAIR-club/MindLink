@@ -30,7 +30,8 @@ import {
   type LearningEvidence,
 } from './evidence.js'
 import { learningRoutes } from './learning.js'
-import { MaterialStore } from './materials.js'
+import { materialTools } from './material-tools.js'
+import { MaterialStore, type SearchHit } from './materials.js'
 import {
   ModelFailure,
   type AgentControl,
@@ -303,9 +304,13 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     const space = openSpaceOf(view, text(body, 'space'))
     const asked = text(body, 'question', MAX_QUESTION).trim()
     const images = imagesOf(body['images'])
-    // A `#name` in the composer picks a skill for this answer. The model reads the question without the mark.
+    // A `#name` picks a skill; `@file.pdf` points at material. The model reads neither mark.
     const namedSkills = [...asked.matchAll(/#([^\s#@/]+)/gu)].map((match) => match[1] ?? '')
-    const question = asked.replace(/#[^\s#@/]+/gu, '').trim() || asked
+    const question =
+      asked
+        .replace(/#[^\s#@/]+/gu, '')
+        .replace(/@[^\s@，。！？、（）"“”]+\.(?:pdf|md|txt)/giu, '')
+        .trim() || asked
     const scope = scopeOf(space.id)
     let threadId =
       typeof body['thread'] === 'string'
@@ -354,7 +359,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         })
 
     const store = await materialsOf(writes)
-    const namedFiles = [...asked.matchAll(/([^\s，。！？、（）"“”]+\.(?:pdf|md|txt))/giu)].map(
+    const namedFiles = [...asked.matchAll(/@?([^\s@，。！？、（）"“”]+\.(?:pdf|md|txt))/giu)].map(
       (match) => match[1] ?? '',
     )
     const elsewhere = namedFiles
@@ -371,7 +376,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         },
       }
     }
-    let hits = store.search(writes.actor, space.id, question)
+    let hits: SearchHit[] = [...store.search(writes.actor, space.id, question)]
     // Only a real follow-up borrows the previous question. A new topic must answer as a new question, even
     // when the conversation happens to be about material the space already holds.
     const followUp = /^(为什么|为何|怎么|如何|继续|然后呢|还有呢|这个|那个|它|[?？]+)/u.test(
@@ -380,10 +385,10 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     if (followUp && relevant(hits).length === 0) {
       const previous = earlier.findLast((candidate) => candidate.speaker === 'learner')
       if (previous !== undefined) {
-        hits = store.search(writes.actor, space.id, `${previous.text}\n${question}`)
+        hits = [...store.search(writes.actor, space.id, `${previous.text}\n${question}`)]
       }
     }
-    hits = onTopic(question, hits)
+    hits = [...onTopic(question, hits)]
     const recalled = await recalledFor(view, space.id, question)
     let answer: Answer
     try {
@@ -391,7 +396,9 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         mcpServers(writes.log(MCP_LOG)),
         enabledSkills(writes.log(SKILL_LOG)),
       ])
-      const { tools } = await agentTools(servers)
+      const { tools: connected } = await agentTools(servers)
+      const material = materialTools(store, writes.actor, space.id, hits)
+      const tools = [...connected, ...material.tools]
       const chosen =
         namedSkills.length === 0
           ? skills
@@ -413,7 +420,10 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         recalled,
         ...(onText === undefined ? {} : { onText }),
         ...(tools.length === 0 ? {} : { tools }),
-        ...(section === undefined ? {} : { sections: { skills: section } }),
+        sections: {
+          ...(section === undefined ? {} : { skills: section }),
+          materials: material.section,
+        },
         ...(onTool === undefined ? {} : { onToolCall: onTool }),
         ...(onToolUpdate === undefined ? {} : { onToolUpdate }),
         ...(images.length === 0 ? {} : { images }),
