@@ -1742,11 +1742,11 @@ function SpaceNav(props: {
               className="row"
               aria-current={props.section === id ? 'page' : undefined}
               data-waiting={id === 'review' && props.pending > 0}
-              aria-label={count === undefined ? undefined : `${label}（${count}）`}
+              aria-label={count === undefined ? undefined : `${label} ${count}`}
               onClick={() => props.onShow(id)}
             >
               {label}
-              {/* Read aloud as “待确认（3）”; seen as a small count at the end of the row. */}
+              {/* Read aloud as “待确认 3”; seen as a small count at the end of the row. */}
               {count !== undefined && (
                 <span className="count" aria-hidden="true">
                   {count}

@@ -40,7 +40,7 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
   }
 
   const upload = async (name: string): Promise<void> => {
-    await page.getByRole('button', { name: /^材料（/ }).click()
+    await page.getByRole('button', { name: /^材料 / }).click()
     await page.locator('.upload input').setInputFiles({
       name,
       mimeType: 'text/plain',
@@ -207,9 +207,9 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
       .locator('.learner-turn', { hasText: '我认为位置编码告诉模型词的顺序' })
       .getByRole('button', { name: '这是我的理解' })
       .click()
-    await page.getByRole('button', { name: '待确认（1）' }).click()
+    await page.getByRole('button', { name: '待确认 1' }).click()
     await page.getByRole('button', { name: '确认为我的理解' }).click()
-    await page.getByRole('button', { name: /我的理解（/ }).click()
+    await page.getByRole('button', { name: /我的理解 / }).click()
     await page.locator('.node-row', { hasText: '我认为位置编码告诉模型词的顺序' }).click()
 
     // Back to the words on their own line.
