@@ -2033,6 +2033,21 @@ function ThreadTree(props: {
   for (const branches of below.values()) branches.sort((a, b) => a.createdAt - b.createdAt)
   roots.sort((a, b) => a.createdAt - b.createdAt)
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set(below.keys()))
+  const [showAll, setShowAll] = useState(false)
+  const currentRoot = (() => {
+    let line = current
+    while (line !== undefined) {
+      const parent = byId.get(line)?.parent?.thread
+      if (parent === undefined || !byId.has(parent)) return line
+      line = parent
+    }
+    return undefined
+  })()
+  const recentRoots = showAll ? roots : roots.slice(-6)
+  const shownRoots = showAll
+    ? roots
+    : roots.filter((root) => recentRoots.includes(root) || root.id === currentRoot)
+  const hiddenRoots = roots.length - shownRoots.length
 
   // Sessions arrive after the shelf mounts; fold their branches once they do, then unfold the open path.
   const branchKey = [...below.keys()].join(' ')
@@ -2071,7 +2086,7 @@ function ThreadTree(props: {
       walk(child, Math.min(lane + 1, 3), session.id)
     }
   }
-  for (const root of roots) walk(root, 0, undefined)
+  for (const root of shownRoots) walk(root, 0, undefined)
 
   useEffect(() => {
     const panel = box.current
@@ -2173,6 +2188,7 @@ function ThreadTree(props: {
                   className={row.parent === undefined ? 'row root-row' : 'row'}
                   aria-current={row.session.id === current}
                   data-above={above.includes(row.session.id) ? 'true' : undefined}
+                  title={row.session.title}
                   onClick={() => props.onSelect(row.session.id)}
                 >
                   <BranchIcon state={branchState(row.session)} size={12} />
@@ -2186,6 +2202,11 @@ function ThreadTree(props: {
           )
         })}
       </ul>
+      {hiddenRoots > 0 && (
+        <button type="button" className="link thread-more" onClick={() => setShowAll(true)}>
+          更早的 {hiddenRoots} 个对话
+        </button>
+      )}
     </div>
   )
 }

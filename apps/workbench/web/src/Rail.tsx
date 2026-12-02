@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { BlockPanel } from './BlockPanel.js'
 import { BranchIcon } from './BranchIcon.js'
 import type {
@@ -29,6 +29,15 @@ const RAIL_VIEW = 'workbench.rail-view'
 function railViewWas(): 'thread' | 'graph' | 'blocks' {
   const saved = kept(RAIL_VIEW)
   return saved === 'graph' || saved === 'blocks' ? saved : 'thread'
+}
+
+function RailEmpty({ children }: { children: ReactNode }) {
+  return (
+    <div className="rail-empty">
+      <span className="rail-empty-mark" aria-hidden="true" />
+      <p>{children}</p>
+    </div>
+  )
 }
 
 interface RailProps {
@@ -226,7 +235,7 @@ export function Rail(props: RailProps) {
                 }}
               />
             ) : (
-              <span className="rail-empty-mark" role="img" aria-label="还没有理解" />
+              <RailEmpty>还没有理解。确认过的理解会出现在这里。</RailEmpty>
             )
           ) : props.outline.topics.length > 0 ? (
             <LineGraph
@@ -255,7 +264,7 @@ export function Rail(props: RailProps) {
               ))}
             </ol>
           ) : (
-            <span className="rail-empty-mark" role="img" aria-label="还没有理解" />
+            <RailEmpty>这条对话还没有可看的脉络。先说几句，或去积木里选一个开始。</RailEmpty>
           )}
           {past.length > 0 && view === 'thread' && (
             <details className="rail-past">

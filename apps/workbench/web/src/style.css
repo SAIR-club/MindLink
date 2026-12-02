@@ -1086,6 +1086,22 @@ button:disabled {
   background: repeating-linear-gradient(to right, var(--rule-strong) 0 3px, transparent 3px 6px);
 }
 
+.rail-empty {
+  max-width: 28ch;
+  margin: 24px 4px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.rail-empty .rail-empty-mark {
+  margin: 0 0 10px;
+}
+
+.rail-empty p {
+  margin: 0;
+}
+
 .review .pending,
 .understanding .understood {
   max-width: 62ch;
@@ -1331,6 +1347,20 @@ mark {
   flex: none;
   max-width: 40%;
   text-align: right;
+}
+
+@media (max-width: 640px) {
+  .plan-steps li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 7px 0;
+  }
+
+  .plan-steps li .hint {
+    max-width: none;
+    text-align: left;
+  }
 }
 
 li[data-status="done"] {
@@ -2845,6 +2875,11 @@ li[data-status="skipped"] > span:first-child {
 .thread-tree.graph {
   position: relative;
   z-index: 1;
+}
+
+.thread-more {
+  margin: 6px 0 0 26px;
+  font-size: 12px;
 }
 
 .thread-tree.graph li {
