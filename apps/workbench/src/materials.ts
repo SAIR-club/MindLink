@@ -99,6 +99,14 @@ export class MaterialStore {
     return material?.owner === owner ? material : undefined
   }
 
+  /** Finds one of this person's materials by the title a person might type in a question. */
+  findByTitle(owner: string, title: string): Material | undefined {
+    const wanted = title.trim().toLowerCase()
+    return [...this.#materials.values()].find(
+      (material) => material.owner === owner && material.title.toLowerCase() === wanted,
+    )
+  }
+
   /** Keeps a material, or finds the one in this space with the same words and keeps nothing new. */
   add(input: {
     readonly owner: string

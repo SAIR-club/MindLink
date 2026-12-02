@@ -770,6 +770,7 @@ export const api = {
     onTool?: (label: string) => void,
     images?: readonly ModelImage[],
     onOpen?: (id: string) => void,
+    editTurn?: string,
   ): Promise<Asked> {
     const body = {
       space,
@@ -777,6 +778,7 @@ export const api = {
       ...(thread === undefined ? {} : { thread }),
       ...(retry ? { retry } : {}),
       ...(images === undefined || images.length === 0 ? {} : { images }),
+      ...(editTurn === undefined ? {} : { editTurn }),
     }
     if (
       onText === undefined &&

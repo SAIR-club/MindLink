@@ -315,12 +315,27 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     if (thread === undefined || thread.thread.scope !== scope) {
       refuse('unknown_thread', '这个空间里没有这段对话。')
     }
-    const shown = await visibleTurns(writes, threadId, thread.turns)
+    let shown = await visibleTurns(writes, threadId, thread.turns)
     // Retrying after a failed call answers the same turn, instead of asking the question twice.
     const last = shown.at(-1)
     const retrying = body['retry'] === true && last?.speaker === 'learner' && last.text === question
+    const editTurn = typeof body['editTurn'] === 'string' ? body['editTurn'] : undefined
+    if (editTurn !== undefined && !retrying) {
+      const at = shown.findIndex((turn) => turn.id === editTurn && turn.speaker === 'learner')
+      if (at < 0) refuse('unknown_turn', '这一轮不在当前对话里，不能重新编辑。')
+      const point = shown[at - 1]?.id
+      const edited =
+        point === undefined
+          ? await writes.openThread({ title: titleFrom(question), scope })
+          : await writes.forkThread(threadId, point, titleFrom(question))
+      threadId = edited.id
+      const opened = view.threadView(threadId)
+      if (opened === undefined) refuse('unknown_thread', '编辑后的对话没有打开。')
+      thread = opened
+      shown = await visibleTurns(writes, threadId, thread.turns)
+    }
     // A topic change starts its own line before the question is written, keeping the old line clean.
-    if (!retrying && typeof body['thread'] === 'string') {
+    if (!retrying && editTurn === undefined && typeof body['thread'] === 'string') {
       const shift = await topicShiftOf(model, view, thread.thread, question)
       if (shift !== undefined && shift.turn !== undefined) {
         const forked = await writes.forkThread(threadId, shift.turn, shift.title)
@@ -339,6 +354,23 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         })
 
     const store = await materialsOf(writes)
+    const namedFiles = [...asked.matchAll(/([^\s，。！？、（）"“”]+\.(?:pdf|md|txt))/giu)].map(
+      (match) => match[1] ?? '',
+    )
+    const elsewhere = namedFiles
+      .map((title) => store.findByTitle(writes.actor, title))
+      .find((material) => material !== undefined && material.space !== space.id)
+    if (elsewhere !== undefined) {
+      return {
+        thread: threadId,
+        turn: turn.id,
+        failure: {
+          code: 'material_elsewhere',
+          message: `“${elsewhere.title}”不在这个空间里。材料按空间分开；请到“所有材料”找到它，进入它所在的空间后再问。`,
+          retryable: false,
+        },
+      }
+    }
     let hits = store.search(writes.actor, space.id, question)
     // Only a real follow-up borrows the previous question. A new topic must answer as a new question, even
     // when the conversation happens to be about material the space already holds.

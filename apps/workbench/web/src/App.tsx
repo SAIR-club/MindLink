@@ -307,6 +307,7 @@ function Desk({
   const [sessions, setSessions] = useState<readonly Session[]>([])
   const [turns, setTurns] = useState<readonly Turn[]>([])
   const [rewound, setRewound] = useState<string>()
+  const [editRequest, setEditRequest] = useState<{ id: string; text: string }>()
   /** The conversation `turns` were read for: until it is the one on show, its turns are still on their way. */
   const [turnsOf, setTurnsOf] = useState<string>()
   /** A conversation whose turns are already in hand because asking just started it. */
@@ -648,7 +649,12 @@ function Desk({
 
   const clearSeed = useCallback((): void => setAskSeed(undefined), [])
 
-  const ask = (question: string, retry: boolean, images?: readonly ModelImage[]): void => {
+  const ask = (
+    question: string,
+    retry: boolean,
+    images?: readonly ModelImage[],
+    editTurn?: string,
+  ): void => {
     if (spaceId === undefined) return
     setAsking(true)
     setStreamId(undefined)
@@ -684,6 +690,7 @@ function Desk({
             })),
           images,
           setStreamId,
+          editTurn,
         )
         const shown = await api.session(asked.thread)
         setTurns(shown.turns)
@@ -968,6 +975,7 @@ function Desk({
     sharing: me.sharing,
     offer: offerTurn,
     fork: canFork ? forkAt : undefined,
+    edit: canFork ? (turn: string, text: string) => setEditRequest({ id: turn, text }) : undefined,
   }
   if (legacyVision !== undefined) return null
 
@@ -1496,6 +1504,8 @@ function Desk({
                 })),
               ]}
               rewound={rewound}
+              editRequest={editRequest}
+              onEditConsumed={() => setEditRequest(undefined)}
               onRestore={() => {
                 void restoreTurns()
               }}
@@ -1524,6 +1534,7 @@ function Desk({
               onMaterials={() => {
                 if (spaceId !== undefined) moveTo({ kind: 'materials', space: spaceId })
               }}
+              onAllMaterials={() => moveTo({ kind: 'all-materials' })}
               extract={
                 <ExtractFromThread space={spaceId} thread={threadId} onMade={madeFromThread} />
               }
@@ -2238,6 +2249,8 @@ function Conversation(props: {
   onRewind: (turn: string) => void
   onForkAt: (turn: string) => void
   rewound?: string | undefined
+  editRequest?: { id: string; text: string } | undefined
+  onEditConsumed: () => void
   onRestore: () => void
   references: readonly PickerItem[]
   /** Undefined while the conversation's turns are being read, so another conversation's never show under its name. */
@@ -2246,12 +2259,18 @@ function Conversation(props: {
   pendingText: string | undefined
   pendingTool?: string | undefined
   failed: { question: string; failure: Failure } | undefined
-  onAsk: (question: string, retry: boolean, images?: readonly ModelImage[]) => void
+  onAsk: (
+    question: string,
+    retry: boolean,
+    images?: readonly ModelImage[],
+    editTurn?: string,
+  ) => void
   onSteer: (text: string) => void
   onFollowUp: (text: string) => void
   onCite: (citation: Citation, evidence?: Evidence) => void
   onCandidates: (reply: string) => Promise<string | undefined>
   onMaterials: () => void
+  onAllMaterials: () => void
   extract: ReactNode
   /** Words the live panel sends into the composer, with a new nonce each time so the same words count again. */
   seed?: { readonly text: string; readonly nonce: number }
@@ -2265,6 +2284,7 @@ function Conversation(props: {
   const [caret, setCaret] = useState(0)
   const [images, setImages] = useState<readonly ModelImage[]>([])
   const [menuActive, setMenuActive] = useState<string>()
+  const [editTurn, setEditTurn] = useState<string>()
   const composer = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const end = useRef<HTMLDivElement>(null)
@@ -2280,6 +2300,15 @@ function Conversation(props: {
     composer.current?.focus()
     props.onSeedUsed?.()
   }, [props.seed, props.onSeedUsed])
+
+  useEffect(() => {
+    if (props.editRequest === undefined) return
+    setDraft(props.editRequest.text)
+    setEditTurn(props.editRequest.id)
+    setCaret(props.editRequest.text.length)
+    composer.current?.focus()
+    props.onEditConsumed()
+  }, [props.editRequest, props.onEditConsumed])
 
   if (space === undefined) {
     return (
@@ -2298,8 +2327,9 @@ function Conversation(props: {
       props.onSteer(question)
       return
     }
-    props.onAsk(question, false, images)
+    props.onAsk(question, false, images, editTurn)
     setImages([])
+    setEditTurn(undefined)
   }
 
   const queue = (): void => {
@@ -2445,6 +2475,11 @@ function Conversation(props: {
         {failed !== undefined && (
           <div className="failed" role="alert">
             <p>{failed.failure.message}你的问题已保留。</p>
+            {failed.failure.code === 'material_elsewhere' && (
+              <button type="button" onClick={props.onAllMaterials}>
+                去所有材料
+              </button>
+            )}
             {failed.failure.retryable && (
               <button type="button" onClick={() => props.onAsk(failed.question, true)}>
                 重试
@@ -2455,6 +2490,14 @@ function Conversation(props: {
         <div ref={end} />
       </div>
       <div className="composer-wrap">
+        {editTurn !== undefined && (
+          <p className="edit-notice">
+            编辑并重发：这句话会从上一轮分叉，原文保留在旧线上。
+            <button type="button" className="link" onClick={() => setEditTurn(undefined)}>
+              取消
+            </button>
+          </p>
+        )}
         {images.length > 0 && (
           <ul className="composer-images" aria-label="附带的图片">
             {images.map((image, index) => (

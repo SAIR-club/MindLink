@@ -3033,6 +3033,17 @@ li[data-status="skipped"] > span:first-child {
   position: relative;
 }
 
+.edit-notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: min(760px, calc(100% - 48px));
+  margin: 0 auto 8px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
 .composer-images {
   display: flex;
   flex-wrap: wrap;
