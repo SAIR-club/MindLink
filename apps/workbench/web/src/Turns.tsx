@@ -27,6 +27,8 @@ interface TurnLinks {
    * an archived space, or while a question is still being answered.
    */
   readonly fork?: ((turn: string) => Promise<void>) | undefined
+  /** Puts a learner's own words back into the composer for an edited resend. */
+  readonly edit?: ((turn: string, text: string) => void) | undefined
 }
 
 export const Links = createContext<TurnLinks>({
@@ -133,14 +135,22 @@ export function LearnerTurn({
       {source !== undefined && <p className="hint turn-source">{source}</p>}
       <p className="turn-actions">
         {made !== undefined ? (
-          <button type="button" className="link" onClick={() => links.openNode(made.nodeId)}>
-            已记成理解，去看看
+          <button
+            type="button"
+            className="link turn-icon"
+            aria-label="已记成理解，去看看"
+            title="已记成理解，去看看"
+            onClick={() => links.openNode(made.nodeId)}
+          >
+            <OwnWordsGlyph held />
           </button>
         ) : (
           canOffer && (
             <button
               type="button"
-              className="link own-words"
+              className="link turn-icon own-words"
+              aria-label={working ? '正在记下…' : '这是我的理解'}
+              title={working ? '正在记下…' : '这是我的理解'}
               disabled={working}
               onClick={() => {
                 setWorking(true)
@@ -152,11 +162,30 @@ export function LearnerTurn({
                   .finally(() => setWorking(false))
               }}
             >
-              {working ? '正在记下…' : '这是我的理解'}
+              <OwnWordsGlyph />
             </button>
           )
         )}
         <ForkHere turn={turn} />
+        {canOffer && links.edit !== undefined && (
+          <button
+            type="button"
+            className="link turn-icon"
+            aria-label={`编辑并重发：${turn.text.slice(0, 24)}`}
+            title="编辑并重发"
+            onClick={() => links.edit?.(turn.id, turn.text)}
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="m10.2 3.1 2.7 2.7M3.3 12.7l.7-3 6.1-6.1a1.2 1.2 0 0 1 1.7 0l.6.6a1.2 1.2 0 0 1 0 1.7l-6.1 6.1-3 .7Z"
+                stroke="currentColor"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+        )}
         {onRewind !== undefined && <RewindHere onRewind={onRewind} />}
       </p>
       {note !== undefined && made === undefined && <p className="hint">{note}</p>}
@@ -301,7 +330,13 @@ export function AgentTurn(props: {
         {usable && (
           <button
             type="button"
-            className="link"
+            className="link turn-icon"
+            aria-label={
+              state === 'working' ? '正在提炼…' : state === 'done' ? '已提炼' : '提炼成待确认的理解'
+            }
+            title={
+              state === 'working' ? '正在提炼…' : state === 'done' ? '已提炼' : '提炼成待确认的理解'
+            }
             disabled={state !== 'idle'}
             onClick={() => {
               setState('working')
@@ -317,7 +352,7 @@ export function AgentTurn(props: {
                 })
             }}
           >
-            {state === 'working' ? '正在提炼…' : state === 'done' ? '已提炼' : '提炼成待确认的理解'}
+            <DistillGlyph done={state === 'done'} />
           </button>
         )}
         <ForkHere turn={turn} />
@@ -480,27 +515,134 @@ function AnswerBody({
   return (
     <>
       {answer.status === 'inference_only' && (
-        <p className="hint">这条回答没有一句能在材料里找到依据。下面全是模型的推断。</p>
+        <p className="hint">
+          <span
+            className="legend-icon"
+            role="img"
+            aria-label="这条回答没有一句能在材料里找到依据，下面全是模型的推断"
+            title="这条回答没有一句能在材料里找到依据，下面全是模型的推断"
+          >
+            <WarningGlyph />
+          </span>
+        </p>
       )}
       <AnswerBlocks answer={answer} onCite={onCite} />
       {answer.invalidCitations.length > 0 && (
         <p className="hint">
-          模型引用了不存在的片段（{answer.invalidCitations.join('、')}），相应的句子已按推断处理。
+          <span
+            className="legend-icon"
+            role="img"
+            aria-label={`模型引用了不存在的片段（${answer.invalidCitations.join('、')}），相应的句子已按推断处理`}
+            title={`模型引用了不存在的片段（${answer.invalidCitations.join('、')}），相应的句子已按推断处理`}
+          >
+            <WarningGlyph />
+          </span>
         </p>
       )}
       <Sources answer={answer} onCite={onCite} />
       <p className="legend">
         {answer.segments.some((segment) => segment.basis === 'inference') && (
-          <span>
-            <span className="inferred">波浪线</span>：模型的推断，材料里没有
+          <span
+            className="legend-icon"
+            role="img"
+            aria-label="波浪线表示模型的推断，材料里没有"
+            title="波浪线表示模型的推断，材料里没有"
+          >
+            <WavyGlyph />
           </span>
         )}
         {answer.segments.some((segment) => segment.weak === true) && (
-          <span>
-            <span className="weak">虚线</span>：引用可能不对，请核对原文
+          <span
+            className="legend-icon"
+            role="img"
+            aria-label="虚线表示引用可能不对，请核对原文"
+            title="虚线表示引用可能不对，请核对原文"
+          >
+            <DashedGlyph />
           </span>
         )}
       </p>
     </>
+  )
+}
+
+function OwnWordsGlyph({ held = false }: { held?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M8 2.2c2.4 0 4.1 1.7 4.1 4.1 0 2.1-1.3 3.4-2.1 4.4-.5.6-.7 1.1-.8 1.7H6.8c-.1-.6-.3-1.1-.8-1.7C5.2 9.7 3.9 8.4 3.9 6.3 3.9 3.9 5.6 2.2 8 2.2Z"
+        stroke="currentColor"
+        strokeWidth="1.1"
+        strokeLinejoin="round"
+      />
+      <path
+        d={held ? 'm6.3 6.4 1.2 1.2 2.3-2.4' : 'M8 12.9v1.1M6.2 14h3.6'}
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function DistillGlyph({ done = false }: { done?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M3 3.4h10L9.6 8.1v3.2L6.4 13V8.1L3 3.4Z"
+        stroke="currentColor"
+        strokeWidth="1.1"
+        strokeLinejoin="round"
+      />
+      {done && (
+        <path
+          d="m6.2 8.2 1.2 1.2 2.4-2.5"
+          stroke="currentColor"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+        />
+      )}
+    </svg>
+  )
+}
+
+function WavyGlyph() {
+  return (
+    <svg width="22" height="10" viewBox="0 0 22 10" fill="none" aria-hidden="true">
+      <path
+        d="M1 7c2-3 4-3 6 0s4 3 6 0 4-3 6 0"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
+function DashedGlyph() {
+  return (
+    <svg width="22" height="10" viewBox="0 0 22 10" fill="none" aria-hidden="true">
+      <path d="M1 7h5M9 7h5M17 7h4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function WarningGlyph() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path
+        d="M8 2.6 14 13H2L8 2.6Z"
+        stroke="currentColor"
+        strokeWidth="1.1"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8 6.4v3.1M8 11.4v.2"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+    </svg>
   )
 }
