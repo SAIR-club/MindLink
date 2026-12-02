@@ -498,7 +498,13 @@ export function PlanView(props: {
           ),
         )}
         {pendingText !== '' && (
-          <div className="pending-answer" aria-busy="true">
+          <div
+            className="pending-answer"
+            role="status"
+            aria-live="polite"
+            aria-atomic="false"
+            aria-busy="true"
+          >
             <MarkdownPreview text={pendingText} />
           </div>
         )}

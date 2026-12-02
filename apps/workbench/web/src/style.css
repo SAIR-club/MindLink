@@ -4245,10 +4245,22 @@ li[data-status="skipped"] > span:first-child {
 
 .palette-block {
   min-width: 0;
-  padding: 6px 8px;
+  padding: 0;
   border: 1px solid var(--ml-line);
   border-radius: 7px;
   background: var(--ml-surface);
+}
+
+.palette-block-action {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  cursor: inherit;
+  text-align: left;
 }
 
 .palette-block-head {
@@ -4337,7 +4349,7 @@ li[data-status="skipped"] > span:first-child {
   cursor: grab;
 }
 
-.palette-block:focus-visible {
+.palette-block-action:focus-visible {
   outline: 2px solid var(--ml-accent);
   outline-offset: 1px;
 }

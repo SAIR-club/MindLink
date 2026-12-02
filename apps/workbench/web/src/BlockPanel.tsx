@@ -219,20 +219,20 @@ export function BlockPanel(props: {
                       event.dataTransfer.setData('text/plain', block.id)
                       event.dataTransfer.effectAllowed = 'copy'
                     }}
-                    onClick={() => add(block.id)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') add(block.id)
-                    }}
-                    role="button"
-                    tabIndex={0}
                   >
-                    <div className="palette-block-head">
-                      <strong>{block.title}</strong>
-                      <span className="palette-kind">
-                        {KIND[block.interaction] ?? block.interaction}
-                      </span>
-                    </div>
-                    {block.description !== undefined && <p>{block.description}</p>}
+                    <button
+                      type="button"
+                      className="palette-block-action"
+                      onClick={() => add(block.id)}
+                    >
+                      <div className="palette-block-head">
+                        <strong>{block.title}</strong>
+                        <span className="palette-kind">
+                          {KIND[block.interaction] ?? block.interaction}
+                        </span>
+                      </div>
+                      {block.description !== undefined && <p>{block.description}</p>}
+                    </button>
                   </li>
                 ))}
               </ul>
