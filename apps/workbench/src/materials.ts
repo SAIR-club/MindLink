@@ -101,7 +101,7 @@ export class MaterialStore {
 
   /** Finds one of this person's materials by the title a person might type in a question. */
   findByTitle(owner: string, title: string): Material | undefined {
-    const wanted = title.trim().toLowerCase()
+    const wanted = title.replace(/^@/u, '').trim().toLowerCase()
     return [...this.#materials.values()].find(
       (material) => material.owner === owner && material.title.toLowerCase() === wanted,
     )
