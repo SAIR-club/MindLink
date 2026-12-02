@@ -423,6 +423,11 @@ function rangeLabel(numbers: readonly number[]): string {
   return `${Math.min(...numbers)}..${Math.max(...numbers)}`
 }
 
+/** “第 520 页” for a PDF, “第 318 行” for a text file. Never a mixed “页/行”. */
+function locationOf(citation: Citation): string {
+  return citation.page === undefined ? `第 ${citation.line} 行` : `第 ${citation.page} 页`
+}
+
 /** One collapsed line per material; opening it shows each cited passage. */
 function Sources({
   answer,
@@ -444,24 +449,24 @@ function Sources({
         <li key={materialId}>
           <details className="source-group">
             <summary>
+              <ChevronGlyph />
               <span className="source-n">{rangeLabel(group.citations.map((item) => item.n))}</span>
               <span className="source-where">{group.title}</span>
               <span className="source-count">{group.citations.length} 处</span>
             </summary>
-            <ul>
+            <ul className="source-items">
               {group.citations.map((citation) => (
                 <li key={citation.n}>
                   <button
                     type="button"
-                    className="source-chip plain"
-                    aria-label={`打开原文 ${citation.n}：${citation.section ?? citation.title}`}
+                    className="source-row"
+                    aria-label={`打开原文 ${citation.n}：${locationOf(citation)}${citation.section === undefined ? '' : `，${citation.section}`}`}
                     title={citation.quote.slice(0, 160)}
                     onClick={() => onCite(citation)}
                   >
                     <span className="source-n">{citation.n}</span>
-                    <span className="source-where">
-                      {citation.section ?? `第 ${citation.page ?? citation.line} 页/行`}
-                    </span>
+                    <span className="source-location">{locationOf(citation)}</span>
+                    <span className="source-quote">{citation.quote.slice(0, 28)}</span>
                   </button>
                 </li>
               ))}
@@ -615,6 +620,27 @@ function WarningGlyph() {
         stroke="currentColor"
         strokeWidth="1.3"
         strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
+function ChevronGlyph() {
+  return (
+    <svg
+      className="source-caret"
+      width="12"
+      height="12"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <path
+        d="m6 3.5 4.5 4.5L6 12.5"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   )

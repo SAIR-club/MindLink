@@ -1621,19 +1621,73 @@ li[data-status="skipped"] > span:first-child {
   border-radius: 10px 10px 0 0;
 }
 
-.source-group ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.source-caret {
+  flex: none;
+  color: var(--ink-soft);
+  transition: transform 0.16s var(--ml-ease-out);
+}
+
+.source-group[open] .source-caret {
+  transform: rotate(90deg);
+}
+
+.source-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 4px 8px;
   margin: 6px 0 8px;
   padding: 0;
   list-style: none;
+}
+
+.source-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--paper-raised);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.source-row:hover,
+.source-row:focus-visible {
+  border-color: var(--rule-strong);
+  background: var(--paper);
+}
+
+.source-location {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+}
+
+.source-quote {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .source-count {
   margin-left: auto;
   color: var(--ink-soft);
   font-size: 11.5px;
+}
+
+@media (max-width: 640px) {
+  .source-items {
+    grid-template-columns: 1fr;
+  }
 }
 
 .markdown {
@@ -1692,24 +1746,6 @@ li[data-status="skipped"] > span:first-child {
 
 .markdown .cite {
   vertical-align: baseline;
-}
-
-.source-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 280px;
-  padding: 3px 10px 3px 4px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 999px;
-  background: var(--paper);
-  color: var(--ink);
-  cursor: pointer;
-  font-size: 12.5px;
-}
-
-.source-chip:hover {
-  border-color: var(--ink-soft);
 }
 
 .source-n {
