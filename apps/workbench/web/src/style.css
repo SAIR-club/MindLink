@@ -878,6 +878,17 @@ button:disabled {
   font-size: 12px;
 }
 
+.legend-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-soft);
+  cursor: help;
+}
+
+.hint .legend-icon {
+  color: var(--ink-soft);
+}
+
 .no-evidence {
   color: var(--ink-soft);
 }
