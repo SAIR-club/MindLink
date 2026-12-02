@@ -1600,9 +1600,11 @@ li[data-status="skipped"] > span:first-child {
 }
 
 .source-group > summary {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
+  width: fit-content;
+  max-width: 100%;
   min-height: 28px;
   padding: 3px 10px 3px 4px;
   border: 1px solid var(--rule);
