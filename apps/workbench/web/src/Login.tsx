@@ -38,11 +38,11 @@ export function LoginPage(props: {
     <div className="login-page">
       <section className="login-stage" aria-labelledby="login-heading">
         <header className="login-brand">
-          <span className="login-logo" aria-hidden="true">
-            ✦
+          <span className="wordmark login-wordmark">
+            <img src="./icon.svg" alt="" />
+            MindLink
           </span>
-          <span className="login-wordmark">MindLink</span>
-          <span className="login-badge">共享知识图谱</span>
+          <span className="ui-tag login-badge">共享知识图谱</span>
         </header>
 
         <div className="login-intro">
@@ -69,8 +69,12 @@ export function LoginPage(props: {
         </footer>
       </section>
 
-      <aside className="login-panel" aria-label="登录">
+      <aside className="login-panel ui-sheet" aria-label="登录">
         <div className="login-panel-top">
+          <span className="wordmark login-panel-brand">
+            <img src="./icon.svg" alt="" />
+            MindLink
+          </span>
           {props.onCancel !== undefined && (
             <button type="button" className="login-back" onClick={props.onCancel}>
               返回工作台 <span aria-hidden="true">→</span>
@@ -125,6 +129,7 @@ export function LoginPage(props: {
             <label>
               你的登录令牌
               <input
+                className="ui-input"
                 type="password"
                 autoComplete="off"
                 value={token}
@@ -137,7 +142,12 @@ export function LoginPage(props: {
                 {note ?? props.notice}
               </p>
             )}
-            <button className="login-submit" type="submit" disabled={busy || token.trim() === ''}>
+            <button
+              className="login-submit ui-button"
+              data-variant="primary"
+              type="submit"
+              disabled={busy || token.trim() === ''}
+            >
               {busy ? '正在登录…' : '登录'}
             </button>
             <p className="login-token-hint">
@@ -209,6 +219,7 @@ export function LoginPage(props: {
               <label>
                 你的登录令牌
                 <input
+                  className="ui-input"
                   type="password"
                   autoComplete="off"
                   value={token}
@@ -221,7 +232,12 @@ export function LoginPage(props: {
                   {note ?? props.notice}
                 </p>
               )}
-              <button className="login-submit" type="submit" disabled={busy || token.trim() === ''}>
+              <button
+                className="login-submit ui-button"
+                data-variant="primary"
+                type="submit"
+                disabled={busy || token.trim() === ''}
+              >
                 {busy ? '正在登录…' : '登录'}
               </button>
             </form>
