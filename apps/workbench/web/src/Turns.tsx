@@ -1,5 +1,10 @@
 import { createContext, useContext, useState } from 'react'
-import type { Answer, AnswerSegment, Citation, Evidence, HeldNode, Turn } from './api.js'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
+import type { Answer, Citation, Evidence, HeldNode, Turn } from './api.js'
 import { ForkIcon } from './BranchIcon.js'
 
 /** What the agent said, shared by a conversation and a plan. */
@@ -254,38 +259,87 @@ function Recalled({ answer }: { answer: Answer }) {
   )
 }
 
-/** Plain text while the answer streams. Markdown is rendered the same limited way as a finished answer. */
-export function MarkdownPreview({ text }: { text: string }) {
-  const lines = text.split(/\r?\n/)
-  const blocks: { list: boolean; lines: string[] }[] = []
-  for (const line of lines) {
-    const trimmed = line.trim()
-    const list = /^[-*•]\s+/.test(trimmed)
-    const body = list ? trimmed.replace(/^[-*•]\s+/, '') : trimmed
-    if (body === '') continue
-    const last = blocks.at(-1)
-    if (last === undefined || last.list !== list || !list) blocks.push({ list, lines: [body] })
-    else last.lines.push(body)
-  }
+/** Renders the answer with a full Markdown parser: GFM tables, task lists, code, links, footnotes and math. */
+export function Markdown({
+  text,
+  answer,
+  onCite,
+}: {
+  text: string
+  answer?: Answer | undefined
+  onCite?: (citation: Citation, evidence?: Evidence) => void
+}) {
+  const byNumber = new Map((answer?.citations ?? []).map((citation) => [citation.n, citation]))
   return (
-    <>
-      {blocks.map((block, index) =>
-        block.list ? (
-          <ul className="answer-list" key={index}>
-            {block.lines.map((line, lineIndex) => (
-              <li key={lineIndex}>
-                <InlineText text={line} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="answer" key={index}>
-            <InlineText text={block.lines[0] ?? ''} />
-          </p>
-        ),
-      )}
-    </>
+    <div className="markdown">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[rehypeKatex]}
+        urlTransform={(url) =>
+          url.startsWith('cite:') || url.startsWith('infer:') ? url : defaultUrlTransform(url)
+        }
+        components={{
+          a: ({ href, children }) => {
+            if (href?.startsWith('cite:') === true) {
+              const [number, start, end] = href.slice(5).split(':')
+              const n = Number(number)
+              const citation = byNumber.get(n)
+              const evidence =
+                start !== undefined && end !== undefined && start !== '' && end !== ''
+                  ? { n, start: Number(start), end: Number(end) }
+                  : undefined
+              return citation === undefined ? null : (
+                <button
+                  type="button"
+                  className="cite"
+                  aria-label={`查看引用 ${n}：${citation.title}`}
+                  onClick={() => onCite?.(citation, evidence)}
+                >
+                  [{n}]
+                </button>
+              )
+            }
+            if (href?.startsWith('infer:') === true) {
+              return (
+                <span className="legend-icon" title="模型的推断，材料里没有">
+                  <WavyGlyph />
+                </span>
+              )
+            }
+            return (
+              <a href={href} target="_blank" rel="noreferrer">
+                {children}
+              </a>
+            )
+          },
+        }}
+      >
+        {text}
+      </ReactMarkdown>
+    </div>
   )
+}
+
+/** Markdown for a verified answer: citations become links the renderer turns into evidence buttons. */
+function answerMarkdown(answer: Answer): string {
+  return answer.segments
+    .map((segment) => {
+      if (segment.basis === 'question') return segment.text
+      if (segment.basis === 'material') {
+        const marks = segment.citations.map((n) => {
+          const evidence = segment.evidence?.find((found) => found.n === n)
+          const at = evidence === undefined ? '' : `:${evidence.start}:${evidence.end}`
+          return `[[${n}]](cite:${n}${at})`
+        })
+        return `${segment.text}${marks.join('')}`
+      }
+      return `${segment.text}[[推断]](infer:)`
+    })
+    .join('')
+}
+
+export function MarkdownPreview({ text }: { text: string }) {
+  return <Markdown text={text} />
 }
 
 export function AgentTurn(props: {
@@ -362,10 +416,25 @@ export function AgentTurn(props: {
   )
 }
 
-/**
- * Where the answer stands in the material: each passage it cites, by the section it sits in. Opening one shows the
- * passage beside the answer, the same as the number in the text.
- */
+/** “1..17” for consecutive citations, “1, 5, 8..9” otherwise. */
+function rangeLabel(numbers: readonly number[]): string {
+  const sorted = [...numbers].sort((a, b) => a - b)
+  const parts: string[] = []
+  let start = 0
+  for (let index = 1; index <= sorted.length; index += 1) {
+    const next = sorted[index]
+    const previous = sorted[index - 1] ?? 0
+    if (next === undefined || next !== previous + 1) {
+      const first = sorted[start] ?? 0
+      const last = previous
+      parts.push(first === last ? String(first) : `${first}..${last}`)
+      start = index
+    }
+  }
+  return parts.join(', ')
+}
+
+/** One collapsed line per material; opening it shows each cited passage. */
 function Sources({
   answer,
   onCite,
@@ -374,129 +443,44 @@ function Sources({
   onCite: (citation: Citation, evidence?: Evidence) => void
 }) {
   if (answer.citations.length === 0) return null
+  const groups = new Map<string, { title: string; citations: Citation[] }>()
+  for (const citation of answer.citations) {
+    const group = groups.get(citation.materialId) ?? { title: citation.title, citations: [] }
+    group.citations.push(citation)
+    groups.set(citation.materialId, group)
+  }
   return (
     <ul className="sources" aria-label="这条回答引用的原文">
-      {answer.citations.map((citation) => (
-        <li key={citation.n}>
-          <button
-            type="button"
-            className="source-chip plain"
-            aria-label={`打开原文 ${citation.n}：${citation.section ?? citation.title}`}
-            title={citation.quote.slice(0, 160)}
-            onClick={() => onCite(citation)}
-          >
-            <span className="source-n">{citation.n}</span>
-            <span className="source-where">
-              {citation.section ?? citation.title}
-              {citation.section !== undefined && (
-                <span className="source-title">{citation.title}</span>
-              )}
-            </span>
-          </button>
+      {[...groups].map(([materialId, group]) => (
+        <li key={materialId}>
+          <details className="source-group">
+            <summary>
+              <span className="source-n">{rangeLabel(group.citations.map((item) => item.n))}</span>
+              <span className="source-where">{group.title}</span>
+              <span className="source-count">{group.citations.length} 处</span>
+            </summary>
+            <ul>
+              {group.citations.map((citation) => (
+                <li key={citation.n}>
+                  <button
+                    type="button"
+                    className="source-chip plain"
+                    aria-label={`打开原文 ${citation.n}：${citation.section ?? citation.title}`}
+                    title={citation.quote.slice(0, 160)}
+                    onClick={() => onCite(citation)}
+                  >
+                    <span className="source-n">{citation.n}</span>
+                    <span className="source-where">
+                      {citation.section ?? `第 ${citation.page ?? citation.line} 页/行`}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
         </li>
       ))}
     </ul>
-  )
-}
-
-function InlineText({ text }: { text: string }) {
-  return (
-    <>
-      {text
-        .split('**')
-        .map((part, index) => (index % 2 === 1 ? <strong key={index}>{part}</strong> : part))}
-    </>
-  )
-}
-
-function Segment({
-  segment,
-  index,
-  byNumber,
-  onCite,
-}: {
-  segment: AnswerSegment
-  index: number
-  byNumber: ReadonlyMap<number, Citation>
-  onCite: (citation: Citation, evidence?: Evidence) => void
-}) {
-  const kind =
-    segment.basis === 'question'
-      ? 'asked'
-      : segment.basis === 'inference'
-        ? 'inferred'
-        : segment.weak === true
-          ? 'weak'
-          : 'sourced'
-  return (
-    // Segments never move: an answer is stored once and only read after that.
-    // biome-ignore lint: index is the identity here
-    <span key={index} className={kind}>
-      {kind === 'inferred' && <span className="visually-hidden">（模型推断）</span>}
-      {kind === 'weak' && <span className="visually-hidden">（引用待核对）</span>}
-      <InlineText text={segment.text} />
-      {segment.citations.map((n) => {
-        const citation = byNumber.get(n)
-        return citation === undefined ? null : (
-          <button
-            type="button"
-            key={n}
-            className="cite"
-            aria-label={`查看引用 ${n}：${citation.title}`}
-            onClick={() =>
-              onCite(
-                citation,
-                segment.evidence?.find((found) => found.n === n),
-              )
-            }
-          >
-            {n}
-          </button>
-        )
-      })}
-    </span>
-  )
-}
-
-/** Paragraphs and list items come from the model's block markers; the rest of the answer is plain inline text. */
-function AnswerBlocks({
-  answer,
-  onCite,
-}: {
-  answer: Answer
-  onCite: (citation: Citation, evidence?: Evidence) => void
-}) {
-  const byNumber = new Map(answer.citations.map((citation) => [citation.n, citation]))
-  const groups: { list: boolean; segments: AnswerSegment[] }[] = []
-  for (const segment of answer.segments) {
-    const list = segment.block === 'item'
-    const last = groups.at(-1)
-    if (last === undefined || segment.block !== undefined || last.list !== list) {
-      groups.push({ list, segments: [segment] })
-    } else {
-      last.segments.push(segment)
-    }
-  }
-  return (
-    <>
-      {groups.map((group, groupIndex) =>
-        group.list ? (
-          <ul className="answer-list" key={groupIndex}>
-            {group.segments.map((segment, index) => (
-              <li key={index}>
-                <Segment segment={segment} index={index} byNumber={byNumber} onCite={onCite} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="answer" key={groupIndex}>
-            {group.segments.map((segment, index) => (
-              <Segment segment={segment} index={index} byNumber={byNumber} onCite={onCite} />
-            ))}
-          </p>
-        ),
-      )}
-    </>
   )
 }
 
@@ -526,7 +510,7 @@ function AnswerBody({
           </span>
         </p>
       )}
-      <AnswerBlocks answer={answer} onCite={onCite} />
+      <Markdown text={answerMarkdown(answer)} answer={answer} onCite={onCite} />
       {answer.invalidCitations.length > 0 && (
         <p className="hint">
           <span

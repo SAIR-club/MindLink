@@ -197,8 +197,9 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await addMaterial('a.md', NOTES)
 
     await ask('位置编码有什么用')
-    await page.locator('.inferred', { hasText: '我猜这也影响训练速度' }).waitFor()
-    await page.locator('.sourced', { hasText: '位置编码把序列' }).waitFor()
+    await page.locator('.markdown', { hasText: '我猜这也影响训练速度' }).waitFor()
+    await page.locator('.markdown .legend-icon').first().waitFor()
+    await page.locator('.markdown', { hasText: '位置编码把序列' }).waitFor()
 
     await ask('光合作用的暗反应在哪里发生')
     await page.getByRole('main').getByText('材料没有讲暗反应').waitFor()
