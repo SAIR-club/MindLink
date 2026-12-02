@@ -2264,6 +2264,7 @@ function Conversation(props: {
   const [draft, setDraft] = useState('')
   const [caret, setCaret] = useState(0)
   const [images, setImages] = useState<readonly ModelImage[]>([])
+  const [menuActive, setMenuActive] = useState<string>()
   const composer = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const end = useRef<HTMLDivElement>(null)
@@ -2431,7 +2432,13 @@ function Conversation(props: {
           </p>
         )}
         {pendingText !== undefined && pendingText !== '' && (
-          <div className="pending-answer" aria-busy="true">
+          <div
+            className="pending-answer"
+            role="status"
+            aria-live="polite"
+            aria-atomic="false"
+            aria-busy="true"
+          >
             <MarkdownPreview text={pendingText} />
           </div>
         )}
@@ -2471,6 +2478,7 @@ function Conversation(props: {
           skills={skillItems}
           references={props.references}
           commands={commandItems}
+          onActive={setMenuActive}
           onPick={(text, item) => {
             if (item.run !== undefined) {
               setDraft('')
@@ -2509,6 +2517,11 @@ function Conversation(props: {
             ref={composer}
             className="ui-textarea"
             aria-label="你的问题"
+            aria-autocomplete="list"
+            aria-haspopup="listbox"
+            aria-expanded={menuActive !== undefined}
+            aria-controls={menuActive === undefined ? undefined : 'composer-menu'}
+            aria-activedescendant={menuActive}
             placeholder={space.archived ? '这个空间已归档' : '问一个问题。# 技能，@ 引用，/ 命令'}
             rows={1}
             value={draft}

@@ -36,6 +36,8 @@ export function ComposerMenu(props: {
   readonly references: readonly PickerItem[]
   readonly commands: readonly PickerItem[]
   readonly onPick: (text: string, item: PickerItem) => void
+  /** The id of the option a screen reader should treat as active, or undefined when the menu is closed. */
+  readonly onActive: (id: string | undefined) => void
 }) {
   const trigger = useMemo(() => triggerOf(props.value, props.caret), [props.value, props.caret])
   const items =
@@ -53,19 +55,50 @@ export function ComposerMenu(props: {
 
   useEffect(() => setActive(0), [trigger?.mark, trigger?.query])
 
-  if (trigger === undefined || shown.length === 0) return null
-
-  const pick = (item: PickerItem): void => {
-    if (trigger.mark === '/') {
-      props.onPick(props.value.slice(0, trigger.start - 1), item)
+  useEffect(() => {
+    if (trigger === undefined || shown.length === 0) {
+      props.onActive(undefined)
       return
     }
-    const mark = trigger.mark === '#' ? `#${item.id}` : `@${item.label}`
-    props.onPick(`${props.value.slice(0, trigger.start - 1)}${mark} `, item)
-  }
+    props.onActive(`composer-option-${active}`)
+  }, [trigger, shown.length, active, props.onActive])
+
+  useEffect(() => {
+    if (trigger === undefined || shown.length === 0) return
+    const keydown = (event: KeyboardEvent): void => {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        event.stopPropagation()
+        setActive((at) => (at + 1) % shown.length)
+        return
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault()
+        event.stopPropagation()
+        setActive((at) => (at - 1 + shown.length) % shown.length)
+        return
+      }
+      if (event.key === 'Enter') {
+        const item = shown[active]
+        if (item === undefined) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (trigger.mark === '/') {
+          props.onPick(props.value.slice(0, trigger.start - 1), item)
+          return
+        }
+        const mark = trigger.mark === '#' ? `#${item.id}` : `@${item.label}`
+        props.onPick(`${props.value.slice(0, trigger.start - 1)}${mark} `, item)
+      }
+    }
+    document.addEventListener('keydown', keydown, true)
+    return () => document.removeEventListener('keydown', keydown, true)
+  }, [trigger, shown, active, props])
+
+  if (trigger === undefined || shown.length === 0) return null
 
   return (
-    <div className="composer-menu ui-sheet" role="listbox" aria-label="选择">
+    <div id="composer-menu" className="composer-menu ui-sheet" role="listbox" aria-label="选择">
       <div className="composer-menu-head">
         <span className="ui-tag">{trigger.mark}</span>
         <span>{trigger.mark === '#' ? '技能' : trigger.mark === '@' ? '引用' : '命令'}</span>
@@ -73,6 +106,7 @@ export function ComposerMenu(props: {
       {shown.map((item, index) => (
         <button
           key={item.id}
+          id={`composer-option-${index}`}
           type="button"
           role="option"
           aria-selected={index === active}
@@ -81,7 +115,12 @@ export function ComposerMenu(props: {
           onMouseEnter={() => setActive(index)}
           onMouseDown={(event) => {
             event.preventDefault()
-            pick(item)
+            if (trigger.mark === '/') {
+              props.onPick(props.value.slice(0, trigger.start - 1), item)
+              return
+            }
+            const mark = trigger.mark === '#' ? `#${item.id}` : `@${item.label}`
+            props.onPick(`${props.value.slice(0, trigger.start - 1)}${mark} `, item)
           }}
         >
           <span>{trigger.mark === '/' ? `/${item.id}` : item.label}</span>
