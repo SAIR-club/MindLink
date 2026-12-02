@@ -36,7 +36,7 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
   }
 
   const upload = async (name: string): Promise<void> => {
-    await page.getByRole('button', { name: /^材料（/ }).click()
+    await page.getByRole('button', { name: /^材料 / }).click()
     await page.locator('.upload input').setInputFiles({
       name,
       mimeType: 'text/plain',
@@ -249,12 +249,12 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
     await expect.poll(() => page.locator('mark').textContent()).toContain('位置编码把序列的顺序')
 
     // Review is a page of its own; the source stays open beside it.
-    await page.getByRole('button', { name: /待确认（/ }).click()
+    await page.getByRole('button', { name: /待确认 / }).click()
     await page.waitForURL(/#\/spaces\/[^/]+\/review/)
     await page.reload()
     await main().getByRole('heading', { name: '待确认' }).waitFor()
     await expect.poll(() => page.locator('mark').textContent()).toContain('位置编码把序列的顺序')
-    expect(await page.getByRole('button', { name: /待确认（/ }).getAttribute('aria-current')).toBe(
+    expect(await page.getByRole('button', { name: /待确认 / }).getAttribute('aria-current')).toBe(
       'page',
     )
 
@@ -286,13 +286,13 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
     await main()
       .getByText(/^Markdown，\d+ 字，\d+ 段，/)
       .waitFor()
-    await page.getByRole('button', { name: '材料（1）' }).waitFor()
+    await page.getByRole('button', { name: '材料 1' }).waitFor()
 
     await page.reload()
     await title.click()
     await page.locator('.side').getByText('位置编码把序列的顺序').first().waitFor()
     expect(page.url()).toMatch(/\?material=[^#]+#\/spaces\/[^/]+\/materials$/)
-    expect(await page.getByRole('button', { name: '材料（1）' }).getAttribute('aria-current')).toBe(
+    expect(await page.getByRole('button', { name: '材料 1' }).getAttribute('aria-current')).toBe(
       'page',
     )
     // The shelf keeps only the way to learning, not a second list of files.
@@ -426,7 +426,7 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
     await ask('位置编码有什么用')
     const conversation = page.url()
     await page.getByRole('button', { name: '提炼成待确认的理解' }).first().click()
-    await page.getByRole('button', { name: /待确认（[1-9]/ }).waitFor()
+    await page.getByRole('button', { name: /待确认 [1-9]/ }).waitFor()
     // Distilling leaves the person in the conversation.
     expect(page.url()).toBe(conversation)
 

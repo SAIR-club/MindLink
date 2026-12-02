@@ -161,7 +161,7 @@ describe.skipIf(browser === undefined)('outcomes in a browser', () => {
       .last()
       .getByRole('button', { name: '确认为我的理解' })
       .click()
-    await page.getByRole('button', { name: '待确认（1）' }).waitFor()
+    await page.getByRole('button', { name: '待确认 1' }).waitFor()
     await page.getByRole('button', { name: '概览', exact: true }).click()
     await reading.getByText('你确认过').waitFor()
     // Confirming says nothing about the attempts: the gap stays what they showed.

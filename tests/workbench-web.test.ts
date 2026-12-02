@@ -60,7 +60,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
   }
 
   const upload = async (name: string, content: string): Promise<void> => {
-    await page.getByRole('button', { name: /^材料（/ }).click()
+    await page.getByRole('button', { name: /^材料 / }).click()
     await page.locator('.upload input').setInputFiles({
       name,
       mimeType: 'text/plain',
@@ -72,7 +72,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
   const addMaterial = async (name: string, content: string): Promise<void> => {
     await upload(name, content)
     await page.locator('.material-list').getByRole('button', { name, exact: true }).waitFor()
-    await page.getByRole('button', { name: /^材料（[1-9]/ }).waitFor()
+    await page.getByRole('button', { name: /^材料 [1-9]/ }).waitFor()
     await page.getByRole('button', { name: '学习', exact: true }).click()
   }
 
@@ -124,13 +124,13 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     expect(await page.locator('mark').textContent()).not.toContain('注意力机制')
 
     // Nothing is understanding until the person says so.
-    await page.getByRole('button', { name: '我的理解（0）' }).waitFor()
+    await page.getByRole('button', { name: '我的理解 0' }).waitFor()
     await page.getByRole('button', { name: '提炼成待确认的理解' }).click()
-    await page.getByRole('button', { name: '待确认（1）' }).click()
-    await page.getByRole('button', { name: '我的理解（0）' }).waitFor()
+    await page.getByRole('button', { name: '待确认 1' }).click()
+    await page.getByRole('button', { name: '我的理解 0' }).waitFor()
 
     await page.getByRole('button', { name: '确认为我的理解' }).click()
-    await page.getByRole('button', { name: '我的理解（1）' }).click()
+    await page.getByRole('button', { name: '我的理解 1' }).click()
     await page.locator('.understood li', { hasText: '位置编码' }).waitFor()
 
     await close()
@@ -139,7 +139,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await page.getByRole('heading', { name: '所有空间概览' }).waitFor()
     await page.getByRole('button', { name: '进入概览' }).click()
     await page.getByRole('heading', { name: '机器学习' }).waitFor()
-    await page.getByRole('button', { name: '材料（1）' }).click()
+    await page.getByRole('button', { name: '材料 1' }).click()
     await page
       .locator('.material-list')
       .getByRole('button', { name: '编码笔记.md', exact: true })
@@ -150,7 +150,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await page.getByRole('button', { name: '回到“位置编码有什么用”' }).click()
     await page.locator('.question', { hasText: '位置编码有什么用' }).waitFor()
     await page.getByRole('button', { name: /查看引用 1/ }).waitFor()
-    await page.getByRole('button', { name: '我的理解（1）' }).click()
+    await page.getByRole('button', { name: '我的理解 1' }).click()
     await page.locator('.understood li', { hasText: '位置编码' }).waitFor()
 
     // Learning again, in a new conversation after the restart, brings back what was confirmed: the same node the
@@ -239,12 +239,12 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     const cite = page.getByRole('button', { name: /查看引用 1/ })
     await cite.waitFor()
 
-    await page.getByRole('button', { name: '材料（1）' }).click()
+    await page.getByRole('button', { name: '材料 1' }).click()
     const remove = page.getByRole('button', { name: '删除 a.md' })
     await remove.click()
     await remove.click()
     await expect.poll(() => page.getByRole('button', { name: 'a.md', exact: true }).count()).toBe(0)
-    await page.getByRole('button', { name: '材料（0）' }).waitFor()
+    await page.getByRole('button', { name: '材料 0' }).waitFor()
     await page.getByRole('button', { name: '学习', exact: true }).click()
 
     await cite.click()
@@ -300,7 +300,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
 
     // What the plan said can go to review, like any answer.
     await page.getByRole('button', { name: '提炼成待确认的理解' }).first().click()
-    await page.getByRole('button', { name: /待确认（[1-9]/ }).waitFor()
+    await page.getByRole('button', { name: /待确认 [1-9]/ }).waitFor()
 
     // Pausing survives a reload.
     await page.getByRole('button', { name: '暂停', exact: true }).click()
@@ -379,10 +379,10 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await ask(words)
     const turn = page.locator('.learner-turn', { hasText: words })
     await turn.getByRole('button', { name: '这是我的理解' }).click()
-    await page.getByRole('button', { name: '待确认（1）' }).click()
+    await page.getByRole('button', { name: '待确认 1' }).click()
     await page.locator('.pending').getByText('你的原话').first().waitFor()
     await page.getByRole('button', { name: '确认为我的理解' }).click()
-    await page.getByRole('button', { name: /我的理解（/ }).click()
+    await page.getByRole('button', { name: /我的理解 / }).click()
     await page.locator('.node-row', { hasText: words }).click()
     await page.locator('.node-label', { hasText: words }).waitFor()
   }
@@ -420,11 +420,11 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     expect(await ownTurn.locator('.turn-source').count()).toBe(0)
 
     await relayedTurn.getByRole('button', { name: '这是我的理解' }).click()
-    await page.getByRole('button', { name: '待确认（1）' }).click()
+    await page.getByRole('button', { name: '待确认 1' }).click()
     await page.locator('.pending').getByText('Agent 转述').first().waitFor()
     expect(await page.locator('.pending').getByText('你的原话').count()).toBe(0)
     await page.getByRole('button', { name: '确认为我的理解' }).click()
-    await page.getByRole('button', { name: /我的理解（/ }).click()
+    await page.getByRole('button', { name: /我的理解 / }).click()
     await page.locator('.node-row', { hasText: relayed }).click()
     await page.locator('.node-detail .hint', { hasText: 'Agent 转述' }).first().waitFor()
     await page.locator('.trail').getByText('Agent 转述的话，经你确认').waitFor()
@@ -451,7 +451,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await page.getByLabel('你的质疑').fill('没有它，模型怎么知道先后？')
     await page.getByRole('button', { name: '记下这条质疑' }).click()
     await page.locator('.challenge', { hasText: '怎么知道先后' }).waitFor()
-    await page.getByRole('button', { name: '我的理解（1）' }).waitFor()
+    await page.getByRole('button', { name: '我的理解 1' }).waitFor()
 
     await page.getByRole('button', { name: '它说得对，修正' }).click()
     await page.getByLabel('现在你怎么想').fill(better)
@@ -467,7 +467,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await page.locator('.node-label', { hasText: said }).waitFor()
     await page.locator('.marks').getByText('已修正').waitFor()
     await page.locator('.trail').getByText('你据此修正了这一条').waitFor()
-    await page.getByRole('button', { name: '我的理解（1）' }).waitFor()
+    await page.getByRole('button', { name: '我的理解 1' }).waitFor()
 
     // Back to the words it came from.
     await page.getByRole('button', { name: '回到当时的对话' }).click()
@@ -488,7 +488,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     // All of it is still there after a restart.
     await close()
     await open()
-    await page.getByRole('button', { name: '我的理解（1）' }).click()
+    await page.getByRole('button', { name: '我的理解 1' }).click()
     await page.locator('.node-row', { hasText: better }).click()
     await page
       .locator('.trail', { hasText: '修正而来' })
@@ -543,7 +543,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await page.locator('.node-label', { hasText: '位置编码不是必需的' }).waitFor()
 
     // Neither is forced out, and the conversation says so when it brings one up.
-    await page.getByRole('button', { name: '我的理解（2）' }).waitFor()
+    await page.getByRole('button', { name: '我的理解 2' }).waitFor()
     await page.getByRole('button', { name: '全部理解' }).click()
     await page.locator('.map circle').first().waitFor()
     await page.getByRole('button', { name: '开始新对话' }).click()
@@ -552,9 +552,9 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
 
     await page.locator('.recalled button').first().click()
     await page.getByRole('button', { name: '撤回', exact: true }).click()
-    await page.getByRole('button', { name: '我的理解（1）' }).waitFor()
+    await page.getByRole('button', { name: '我的理解 1' }).waitFor()
     await page.getByRole('button', { name: '恢复', exact: true }).click()
-    await page.getByRole('button', { name: '我的理解（2）' }).waitFor()
+    await page.getByRole('button', { name: '我的理解 2' }).waitFor()
   }, 120_000)
 
   it('fits a phone', async () => {
@@ -568,7 +568,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await page.getByRole('button', { name: '原文', exact: true }).click()
     await page.getByText('点回答里的角标').waitFor()
     await page.getByRole('button', { name: '空间', exact: true }).click()
-    await page.getByRole('button', { name: '我的理解（0）' }).click()
+    await page.getByRole('button', { name: '我的理解 0' }).click()
     await page.getByRole('heading', { name: '我的理解' }).waitFor()
   }, 60_000)
 })
