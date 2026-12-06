@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type HeldNode, type PendingCandidate } from './api.js'
+import { mergeUnderstandingLabels } from './mergeLabels.js'
 import { messageOf } from './Turns.js'
 import { wordsOf } from './Understanding.js'
 
@@ -175,7 +176,7 @@ function PendingItem(props: {
         : node.label === candidate.similar,
     )
     .slice(0, 4)
-  const combined = target === undefined ? '' : `${target.label}；${proposalText}`
+  const combined = target === undefined ? '' : mergeUnderstandingLabels(target.label, proposalText)
   const merge = (): void => {
     if (space === undefined || target === undefined) return
     decide(async () => {
