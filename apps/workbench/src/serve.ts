@@ -44,7 +44,7 @@ const { values, positionals } = parseArgs({
 
 if (values.help === true) {
   process.stdout.write(
-    `EPISTEME · 学习工作台\n\n  用法：pnpm workbench [--graph <文件>] [--port <端口>]\n\n` +
+    `MindLink · 学习工作台\n\n  用法：pnpm workbench [--graph <文件>] [--port <端口>]\n\n` +
       `  默认图谱：~/.episteme/workbench.db；默认端口：4322。\n\n` +
       `  分享（默认关闭，理解只有你自己能看到）：\n` +
       `    --sharing                  允许发布已审阅的理解\n` +
@@ -224,7 +224,7 @@ try {
   mcpUrl = service.mcpUrl
   const webUrl = service.workspaceUrl ?? service.url
   process.stdout.write(
-    `\nEPISTEME · 学习工作台\n\n  打开：${webUrl}\n  登录页：${webUrl.replace(/\/$/, '')}/#/login\n  图谱：${service.graph}\n` +
+    `\nMindLink · 学习工作台\n\n  打开：${webUrl}\n  登录页：${webUrl.replace(/\/$/, '')}/#/login\n  图谱：${service.graph}\n` +
       `  模型：${model.name === '未设置' ? '未设置（请到“模型”页配置）' : model.name}\n` +
       `  ${describeEmbeddings(service.embeddings)}\n` +
       `  分享：${values.sharing === true ? '已开启，发布前都会让你确认' : '关闭'}\n\n  按 Ctrl+C 停止。\n\n`,
