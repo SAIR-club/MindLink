@@ -35,6 +35,8 @@ describe('workbench CLI (serve.js)', () => {
     for (const flag of ['--help', '-h']) {
       const res = runCli(flag)
       expect(res.status).toBe(0)
+      expect(res.stdout).toContain('MindLink · 学习工作台')
+      expect(res.stdout).not.toContain('EPISTEME · 学习工作台')
       expect(res.stdout).toContain('pnpm workbench')
     }
   })
