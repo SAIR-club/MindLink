@@ -239,6 +239,32 @@ describe.skipIf(browser === undefined)(
       120_000,
     )
 
+    it('strips a trailing period before joining when merging into an existing node', async () => {
+      const { space, pendingLabel } = await seedPending(service)
+      const existingLabel = 'TD 用自举更新估计值。'
+      const created = await pageRest<{ node: { nodeId: string } }>(service, '/nodes', {
+        label: existingLabel,
+        kind: 'claim',
+        scope: `workbench:${space.id}`,
+      })
+
+      await page.goto(`${service.workspaceUrl ?? ''}#/spaces/${space.id}/review`)
+      await page.getByText(/影响预览：接受后会把这条理解写入「机器学习基础」的理解网络/).waitFor()
+      await page.getByRole('button', { name: '合并到已有节点', exact: true }).click()
+      await page.getByLabel('选择已有节点').selectOption(created.body.node.nodeId)
+
+      const expectedCombined = `TD 用自举更新估计值；${pendingLabel}`
+      const shownCombined = await page.getByLabel('合并后的理解').textContent()
+      expect(shownCombined).toBe(expectedCombined)
+      expect(shownCombined).not.toContain('。；')
+
+      await page.getByRole('button', { name: '确认合并', exact: true }).click()
+      await page.getByText('没有待确认的内容').waitFor()
+      const after = await stateOf(service, space.id)
+      expect(after.nodes.some((node) => node.label === expectedCombined)).toBe(true)
+      expect(after.pending).toHaveLength(0)
+    }, 120_000)
+
     it('shows state-candidate impact preview and only offers agree or disagree', async () => {
       const { space, held } = await seedDoubt(service)
       const before = await stateOf(service, space.id)
