@@ -1,4 +1,5 @@
 import type { SummaryBlock } from './api.js'
+import { InlineMarkdown } from './Markdown.js'
 
 /**
  * The summary's content grammar. The model chooses the shape that fits the discussion; this component only renders
@@ -113,7 +114,9 @@ export function SummaryBlocks({ blocks }: { blocks: readonly SummaryBlock[] }) {
                   ))}
                 </div>
               )}
-              <p>{block.text}</p>
+              <p>
+                <InlineMarkdown text={block.text} />
+              </p>
             </div>
           )
         }

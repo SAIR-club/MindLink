@@ -5385,3 +5385,13 @@ li[data-status="skipped"] > span:first-child {
     transition: none;
   }
 }
+
+/* A label or excerpt rendered from Markdown stays on its line, even when it holds a display formula. */
+.inline-markdown .katex-display {
+  display: inline;
+  margin: 0;
+}
+
+.inline-markdown .katex-display > .katex {
+  display: inline;
+}
