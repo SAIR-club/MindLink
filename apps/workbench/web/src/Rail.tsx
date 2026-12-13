@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { BlockPanel } from './BlockPanel.js'
 import { BranchIcon } from './BranchIcon.js'
+import { InlineMarkdown, plainText } from './Markdown.js'
 import type {
   BlockInfo,
   LayerInfo,
@@ -253,12 +254,12 @@ export function Rail(props: RailProps) {
                   <span className="rail-line-dot" data-state={stateOf(node)} aria-hidden="true" />
                   <button
                     type="button"
-                    aria-label={`定位到「${node.label}」的原对话`}
+                    aria-label={`定位到「${plainText(node.label)}」的原对话`}
                     onClick={() =>
                       props.onJump(node.origin?.thread ?? thread ?? '', node.origin?.turn)
                     }
                   >
-                    {node.label}
+                    <InlineMarkdown text={node.label} />
                   </button>
                 </li>
               ))}
@@ -288,7 +289,7 @@ export function Rail(props: RailProps) {
                       className="link"
                       onClick={() => props.onOpenNode(node.nodeId)}
                     >
-                      {node.label}
+                      <InlineMarkdown text={node.label} />
                     </button>
                   </li>
                 ))}

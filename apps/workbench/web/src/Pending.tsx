@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type HeldNode, type PendingCandidate } from './api.js'
 import { mergeUnderstandingLabels } from './mergeLabels.js'
+import { InlineMarkdown, plainText } from './Markdown.js'
 import { messageOf } from './Turns.js'
 import { wordsOf } from './Understanding.js'
 
@@ -208,14 +209,18 @@ function PendingItem(props: {
           onChange={(event) => setLabel(event.target.value)}
         />
       ) : (
-        <p className="candidate">{candidate.proposal.label}</p>
+        <p className="candidate">
+          <InlineMarkdown text={candidate.proposal.label ?? ''} />
+        </p>
       )}
       <p className="hint">
         {wordsOf(candidate.basis, candidate.wordsBy)}。{candidate.rationale}
       </p>
       {candidate.origin?.excerpt !== undefined &&
         candidate.origin.excerpt !== candidate.proposal.label && (
-          <blockquote className="pending-excerpt">{candidate.origin.excerpt}</blockquote>
+          <blockquote className="pending-excerpt">
+            <InlineMarkdown text={candidate.origin.excerpt} />
+          </blockquote>
         )}
       {candidate.similar !== undefined && <p className="hint">和这一条相近：{candidate.similar}</p>}
       <div className="pending-impact">
@@ -224,7 +229,7 @@ function PendingItem(props: {
         </p>
         {related.length > 0 && (
           <p className="hint">
-            相关现有节点（可合并）：{related.map((node) => node.label).join('、')}
+            相关现有节点（可合并）：{related.map((node) => plainText(node.label)).join('、')}
           </p>
         )}
       </div>
@@ -235,7 +240,9 @@ function PendingItem(props: {
             return (
               <li key={each.id} data-relation={each.proposal.relation} title={each.rationale}>
                 <span className="relation-words">{words}</span>
-                <span className="relation-other">{other}</span>
+                <span className="relation-other">
+                  <InlineMarkdown text={other} />
+                </span>
               </li>
             )
           })}
@@ -252,13 +259,15 @@ function PendingItem(props: {
             >
               {targets.map((node) => (
                 <option key={node.nodeId} value={node.nodeId}>
-                  {node.label}
+                  {plainText(node.label)}
                 </option>
               ))}
             </select>
           </label>
           <p className="hint">合并后的理解：</p>
-          <blockquote aria-label="合并后的理解">{combined}</blockquote>
+          <blockquote aria-label="合并后的理解">
+            <InlineMarkdown text={combined} />
+          </blockquote>
           <div className="pending-merge-actions">
             <button type="button" className="ui-button" onClick={merge}>
               确认合并

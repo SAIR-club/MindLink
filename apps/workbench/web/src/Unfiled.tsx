@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api, type Space, type UnfiledCandidate } from './api.js'
+import { InlineMarkdown } from './Markdown.js'
 import { wordsOf } from './Understanding.js'
 
 /**
@@ -44,7 +45,9 @@ function UnfiledItem(props: {
   const open = props.spaces.filter((each) => !each.archived)
   return (
     <li>
-      <p className="candidate">{label}</p>
+      <p className="candidate">
+        <InlineMarkdown text={label} />
+      </p>
       <p className="hint">
         {wordsOf(candidate.basis, candidate.wordsBy)}。{candidate.rationale}
       </p>

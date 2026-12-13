@@ -10,6 +10,7 @@ import {
 } from './api.js'
 import { Lineage, PublishFlow } from './Commons.js'
 import { KnowledgeGraph } from './KnowledgeGraph.js'
+import { InlineMarkdown } from './Markdown.js'
 import { Links, messageOf } from './Turns.js'
 import { pendingId, shownFor } from './UnderstandingView.js'
 
@@ -123,7 +124,7 @@ function NodeRow({ node, onSelect }: { node: HeldNode; onSelect: (node: string) 
   return (
     <li data-held={isHeld(node)}>
       <button type="button" className="node-row" onClick={() => onSelect(node.nodeId)}>
-        {node.label}
+        <InlineMarkdown text={node.label} />
       </button>
       <Marks node={node} />
     </li>
@@ -253,7 +254,7 @@ function NodeDetail(props: PanelProps & { node: HeldNode }) {
         全部理解
       </button>
       <h3 className="node-label" data-held={held}>
-        {node.label}
+        <InlineMarkdown text={node.label} />
       </h3>
       <Marks node={node} />
       <p className="hint">
@@ -271,7 +272,12 @@ function NodeDetail(props: PanelProps & { node: HeldNode }) {
             </button>
           </>
         )}
-        {node.excerpt !== undefined && node.excerpt !== node.label && <>：“{node.excerpt}”</>}
+        {node.excerpt !== undefined && node.excerpt !== node.label && (
+          <>
+            ：“
+            <InlineMarkdown text={node.excerpt} />”
+          </>
+        )}
         {node.origin?.thread !== undefined && (
           <>
             {' '}
@@ -288,14 +294,23 @@ function NodeDetail(props: PanelProps & { node: HeldNode }) {
 
       {open.map((challenge) => (
         <section key={challenge.id} className="challenge">
-          <p>{challenge.text}</p>
+          <p>
+            <InlineMarkdown text={challenge.text} />
+          </p>
           <p className="hint">
             {byWhom(challenge.by)}提出。
-            {challenge.quote === undefined
-              ? challenge.by === 'self'
-                ? ''
-                : '这是模型自己的看法，材料里没有对应的话。'
-              : `材料里说：“${challenge.quote}”`}
+            {challenge.quote === undefined ? (
+              challenge.by === 'self' ? (
+                ''
+              ) : (
+                '这是模型自己的看法，材料里没有对应的话。'
+              )
+            ) : (
+              <>
+                材料里说：“
+                <InlineMarkdown text={challenge.quote} />”
+              </>
+            )}
           </p>
           <p className="decisions">
             <button
@@ -647,7 +662,7 @@ function TrailLine(props: {
         <p>
           由{' '}
           <button type="button" className="link" onClick={() => props.onSelect(entry.node)}>
-            {entry.label}
+            <InlineMarkdown text={entry.label} />
           </button>{' '}
           修正而来。{entry.reason}
         </p>
@@ -657,7 +672,7 @@ function TrailLine(props: {
         <p>
           修正为{' '}
           <button type="button" className="link" onClick={() => props.onSelect(entry.node)}>
-            {entry.label}
+            <InlineMarkdown text={entry.label} />
           </button>
           。{entry.reason}
         </p>

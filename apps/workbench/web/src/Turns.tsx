@@ -8,6 +8,7 @@ import type { Answer, Citation, Evidence, HeldNode, Turn } from './api.js'
 import { ForkIcon } from './BranchIcon.js'
 import { texDelimiters } from './texDelimiters.js'
 import { waitingLine } from './waiting.js'
+import { InlineMarkdown, plainText } from './Markdown.js'
 
 /** What the agent said, shared by a conversation and a plan. */
 
@@ -232,7 +233,7 @@ function Elsewhere({ answer }: { answer: Answer }) {
               className="link"
               onClick={() => links.openElsewhere(item.space, item.nodeId)}
             >
-              {item.label}
+              <InlineMarkdown text={item.label} />
             </button>
             <span className="hint">（在“{item.spaceName}”）</span>
           </li>
@@ -255,7 +256,7 @@ function Recalled({ answer }: { answer: Answer }) {
         {answer.recalled.map((item) => (
           <li key={item.nodeId}>
             <button type="button" className="link" onClick={() => links.openNode(item.nodeId)}>
-              {item.label}
+              <InlineMarkdown text={item.label} />
             </button>
             {item.conflict && <span className="hint">（你还有未解决的矛盾）</span>}
             {item.from !== undefined && (
@@ -382,9 +383,9 @@ export function AgentTurn(props: {
   if (turn.answer === undefined) {
     return (
       <>
-        <p id={`turn-${turn.id}`} className="answer" data-focused={links.focused === turn.id}>
-          {turn.text}
-        </p>
+        <div id={`turn-${turn.id}`} className="answer" data-focused={links.focused === turn.id}>
+          <MarkdownPreview text={turn.text} />
+        </div>
         {(links.fork !== undefined || props.onRewind !== undefined) && (
           <p className="turn-actions">
             <ForkHere turn={turn} />
@@ -478,7 +479,7 @@ function Sources({
             <summary>
               <ChevronGlyph />
               <span className="source-n">{rangeLabel(group.citations.map((item) => item.n))}</span>
-              <span className="source-where">{group.title}</span>
+              <span className="source-where">{plainText(group.title)}</span>
               <span className="source-count">{group.citations.length} 处</span>
             </summary>
             <ul className="source-items">
@@ -488,12 +489,12 @@ function Sources({
                     type="button"
                     className="source-row"
                     aria-label={`打开原文 ${citation.n}：${locationOf(citation)}${citation.section === undefined ? '' : `，${citation.section}`}`}
-                    title={citation.quote.slice(0, 160)}
+                    title={plainText(citation.quote).slice(0, 160)}
                     onClick={() => onCite(citation)}
                   >
                     <span className="source-n">{citation.n}</span>
                     <span className="source-location">{locationOf(citation)}</span>
-                    <span className="source-quote">{citation.quote.slice(0, 28)}</span>
+                    <span className="source-quote">{plainText(citation.quote).slice(0, 28)}</span>
                   </button>
                 </li>
               ))}
