@@ -1444,21 +1444,15 @@ function Desk({
             ) : (
               <div className="page understanding">
                 <h2 className="space-title">我的理解</h2>
-                <button
-                  type="button"
-                  disabled={exportingNotes || understanding.nodes.length === 0}
-                  title={
-                    understanding.nodes.length === 0
-                      ? '确认一条理解后，就可以导出笔记。'
-                      : undefined
-                  }
-                  aria-describedby={
-                    understanding.nodes.length === 0 ? 'understanding-empty' : undefined
-                  }
-                  onClick={() => exportNotes(place.space)}
-                >
-                  {exportingNotes ? '正在导出…' : '导出为 Markdown 笔记'}
-                </button>
+                {understanding.nodes.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={exportingNotes}
+                    onClick={() => exportNotes(place.space)}
+                  >
+                    {exportingNotes ? '正在导出…' : '导出为 Markdown 笔记'}
+                  </button>
+                )}
                 <UnderstandingPanel
                   space={place.space}
                   understanding={understanding}
