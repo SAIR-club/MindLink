@@ -6,6 +6,7 @@ import rehypeKatex from 'rehype-katex'
 import 'katex/dist/katex.min.css'
 import type { Answer, Citation, Evidence, HeldNode, Turn } from './api.js'
 import { ForkIcon } from './BranchIcon.js'
+import { texDelimiters } from './texDelimiters.js'
 
 /** What the agent said, shared by a conversation and a plan. */
 
@@ -324,7 +325,8 @@ function escapeLinkText(text: string): string {
 function answerMarkdown(answer: Answer): string {
   let markdown = ''
   answer.segments.forEach((segment, index) => {
-    let text = segment.text
+    // Before link escaping, which writes [ as \[ and would read as a display formula.
+    let text = texDelimiters(segment.text)
     if (segment.basis === 'material') {
       const marks = segment.citations.map((n) => {
         const evidence = segment.evidence?.find((found) => found.n === n)
@@ -346,7 +348,7 @@ function answerMarkdown(answer: Answer): string {
 }
 
 export function MarkdownPreview({ text }: { text: string }) {
-  return <Markdown text={text} />
+  return <Markdown text={texDelimiters(text)} />
 }
 
 export function AgentTurn(props: {
