@@ -630,13 +630,6 @@ function Desk({
       .catch(() => undefined)
   }
 
-  /** Live notes enter the understanding layer as they are made; there is no separate queue to watch. */
-  const acceptThese = async (ids: readonly string[]): Promise<void> => {
-    if (ids.length === 0) return
-    for (const id of ids) await api.accept(id).catch(() => undefined)
-    await refreshUnderstanding()
-  }
-
   const madeFromThread = async (made: Offered): Promise<void> => {
     await refreshUnderstanding()
     relateLater(made)
@@ -718,13 +711,10 @@ function Desk({
         if (asked.failure === undefined) {
           clearTimeout(summaryTimer.current)
           summaryTimer.current = setTimeout(() => {
+            // The candidates wait on the review page: only the learner confirms an understanding.
             void api
               .candidatesFromThread(spaceId, asked.thread)
-              .then(async (made) => {
-                const ids = made.suggestions.map((suggestion) => suggestion.id)
-                const related = ids.length > 0 ? await api.relations(spaceId, ids) : undefined
-                await acceptThese([...ids, ...(related?.suggestions ?? [])])
-              })
+              .then(madeFromThread)
               .catch(() => undefined)
           }, 4000)
         }
@@ -780,10 +770,7 @@ function Desk({
   /** The rail's "整理": one pass over the whole conversation, still ending in the person's decision. */
   const tidyThread = async (): Promise<void> => {
     if (spaceId === undefined || threadId === undefined) return
-    const made = await api.candidatesFromThread(spaceId, threadId)
-    const ids = made.suggestions.map((suggestion) => suggestion.id)
-    const related = ids.length > 0 ? await api.relations(spaceId, ids) : undefined
-    await acceptThese([...ids, ...(related?.suggestions ?? [])])
+    await madeFromThread(await api.candidatesFromThread(spaceId, threadId))
   }
 
   const offerTurn = async (thread: string, turn: string): Promise<string | undefined> => {
