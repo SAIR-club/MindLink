@@ -37,6 +37,8 @@ const { values } = parseArgs({
     repeats: { type: 'string', default: '3' },
     systems: { type: 'string', default: 'episteme,model-only,paste-all' },
     'no-journey': { type: 'boolean', default: false },
+    'no-candidates': { type: 'boolean', default: false },
+    'candidates-only': { type: 'boolean', default: false },
     'retrieval-only': { type: 'boolean', default: false },
     'max-calls': { type: 'string', default: '300' },
     simulated: { type: 'boolean', default: false },
@@ -147,6 +149,22 @@ function summarize(runs) {
       0.5,
     ),
     errors: runs.filter((run) => run.error !== undefined).length,
+    // Only a system that streams has a first word to time; a refusal shows none, so it is left out of the count.
+    firstTextMs: {
+      n: runs.filter((r) => typeof r.answer?.firstTextMs === 'number').length,
+      p50: percentile(
+        runs.flatMap((r) =>
+          typeof r.answer?.firstTextMs === 'number' ? [r.answer.firstTextMs] : [],
+        ),
+        0.5,
+      ),
+      p95: percentile(
+        runs.flatMap((r) =>
+          typeof r.answer?.firstTextMs === 'number' ? [r.answer.firstTextMs] : [],
+        ),
+        0.95,
+      ),
+    },
     latencyMs: {
       p50: percentile(
         runs.map((r) => r.ms),
@@ -173,11 +191,13 @@ function metered() {
     client: {
       name: inner.name,
       simulated: inner.simulated,
-      async complete(messages) {
+      // The options carry what the product hands the model besides the messages (streamed text, tools, sections), so
+      // dropping them would measure a different product.
+      async complete(messages, options) {
         if (spent.calls >= limit) throw new Error(`more than ${limit} calls`)
         spent.calls += 1
         try {
-          const reply = await inner.complete(messages)
+          const reply = await inner.complete(messages, options)
           spent.tokens += reply.tokens ?? 0
           return reply
         } catch (error) {
@@ -236,6 +256,44 @@ async function openWorkbench(client) {
       return JSON.parse(text)
     },
     scene: (path, body, who) => bench.call(`/scene/workbench${path}`, body, who),
+    /**
+     * A scene route that answers as a stream, read the way the page reads it. `firstTextMs` is when the first visible
+     * words arrived, counted from sending; a refusal that shows no words has none.
+     */
+    async stream(path, body, who = 'lin') {
+      bench.requests += 1
+      const sentAt = performance.now()
+      const response = await fetch(`${bench.service.apiUrl}/scene/workbench${path}`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: { authorization: `Bearer ${tokens[who]}`, 'content-type': 'application/json' },
+      })
+      if (!response.ok) {
+        throw new Error(`${path}: ${response.status} ${(await response.text()).slice(0, 300)}`)
+      }
+      let firstTextMs = null
+      let done
+      let buffer = ''
+      const decoder = new TextDecoder()
+      for await (const chunk of response.body) {
+        buffer += decoder.decode(chunk, { stream: true })
+        let end = buffer.indexOf('\n\n')
+        while (end !== -1) {
+          const block = buffer.slice(0, end)
+          buffer = buffer.slice(end + 2)
+          end = buffer.indexOf('\n\n')
+          const event = /^event: (.*)$/m.exec(block)?.[1]
+          const data = JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? 'null')
+          if (event === 'text' && firstTextMs === null && (data?.text ?? '') !== '') {
+            firstTextMs = Math.round(performance.now() - sentAt)
+          }
+          if (event === 'done') done = data
+          if (event === 'failure') throw new Error(`${data.code}: ${data.message}`)
+        }
+      }
+      if (done === undefined) throw new Error(`${path}: the stream ended without an answer`)
+      return { firstTextMs, reply: done }
+    },
     async space(name, who, files = FILES) {
       const { space } = await bench.scene('/spaces', { name }, who)
       for (const file of files) {
@@ -267,7 +325,8 @@ const SYSTEMS = {
         space = await bench.space('评测')
       },
       async ask(question) {
-        const reply = await bench.scene('/ask', { space, question })
+        // The streaming route the page uses, so the time to the first words is the time a person waits for them.
+        const { firstTextMs, reply } = await bench.stream('/ask/stream', { space, question })
         if (reply.failure !== undefined)
           throw new Error(`${reply.failure.code}: ${reply.failure.message}`)
         return {
@@ -277,6 +336,7 @@ const SYSTEMS = {
               ? '材料里没有足够的依据讲这一点。'
               : reply.answer.segments.map((segment) => segment.text).join(''),
           status: reply.answer.status,
+          firstTextMs,
           invalidCitations: reply.answer.invalidCitations,
           citations: reply.answer.citations.map((c) => ({ file: c.title, quote: c.quote })),
           evidence: reply.answer.segments.flatMap((segment) =>
@@ -666,6 +726,81 @@ async function runJourney() {
   return { startupMs: bench.startupMs, spent, tasks }
 }
 
+const CANDIDATES = JSON.parse(readFileSync(join(ROOT, 'candidates.json'), 'utf8'))
+
+/**
+ * What a model picks out of a whole conversation, against what the person actually said. Each dialogue gets a space of
+ * its own, so a pick already waiting from another dialogue cannot hide this one's.
+ */
+async function runCandidates() {
+  const { client, spent } = metered()
+  const bench = await openWorkbench(client)
+  const runs = []
+  for (let repeat = 0; repeat < Number(values.repeats); repeat += 1) {
+    for (const dialogue of CANDIDATES.dialogues) {
+      const row = { id: dialogue.id, repeat }
+      const startedAt = performance.now()
+      try {
+        const space = await bench.space(`提炼 ${dialogue.id} ${repeat}`, 'lin', [])
+        const { thread } = await bench.call('/threads', {
+          title: dialogue.id,
+          scope: `workbench:${space}`,
+        })
+        for (const turn of dialogue.turns) await bench.call(`/threads/${thread.id}/turns`, turn)
+        const reply = await bench.scene('/candidates/thread', { space, thread: thread.id })
+        if (reply.failure !== undefined)
+          throw new Error(`${reply.failure.code}: ${reply.failure.message}`)
+        // The wording is what the person reads and confirms, so that is what is judged.
+        const nodes = reply.suggestions.filter(({ proposal }) => proposal.kind === 'node')
+        const picks = nodes.map(({ proposal }) => proposal.label)
+        const on = (patterns, pick) => patterns.some((pattern) => new RegExp(pattern).test(pick))
+        const { pending } = await bench.scene(`/understanding?space=${space}`)
+        const speakerOf = new Map(pending.map((item) => [item.id, item.speaker]))
+        Object.assign(row, {
+          ...(reply.message === undefined ? {} : { message: reply.message }),
+          proposals: reply.suggestions.map(({ id, proposal }) => ({
+            ...proposal,
+            speaker: speakerOf.get(id) ?? null,
+          })),
+          fromLearner: nodes.filter(({ id }) => speakerOf.get(id) === 'learner').length,
+          keep: dialogue.keep.length,
+          kept: dialogue.keep.filter((pattern) => picks.some((pick) => on([pattern], pick))).length,
+          picks: picks.length,
+          picksOnKeep: picks.filter((pick) => on(dialogue.keep, pick)).length,
+          picksOnLeave: picks.filter((pick) => on(dialogue.leave, pick)).length,
+        })
+      } catch (error) {
+        row.error = String(error.message ?? error)
+      }
+      row.ms = Math.round(performance.now() - startedAt)
+      runs.push(row)
+      process.stderr.write(`candidates ${repeat} ${dialogue.id} ${row.error ?? 'ok'}\n`)
+    }
+  }
+  await bench.close()
+  const done = runs.filter((run) => run.error === undefined)
+  const sum = (key) => done.reduce((total, run) => total + run[key], 0)
+  return {
+    questionSet: CANDIDATES.version,
+    model: client.name,
+    spent,
+    summary: {
+      n: done.length,
+      errors: runs.length - done.length,
+      recall: share(sum('kept'), sum('keep')),
+      precision: share(sum('picksOnKeep'), sum('picks')),
+      picksOnLeave: sum('picksOnLeave'),
+      fromLearner: share(sum('fromLearner'), sum('picks')),
+      // A dialogue with nothing worth keeping should come back with nothing.
+      quietWhenNothing: share(
+        done.filter((run) => run.keep === 0 && run.picks === 0).length,
+        done.filter((run) => run.keep === 0).length,
+      ),
+    },
+    runs,
+  }
+}
+
 /**
  * Where a wrong answer starts, with no model involved: was the right passage found, did it survive the relevance gate,
  * and is the answer inside the part of it a citation shows? Answer scores alone cannot tell these apart.
@@ -752,12 +887,27 @@ if (values['retrieval-only']) {
   process.exit(0)
 }
 
+if (values['candidates-only']) {
+  const candidates = await runCandidates()
+  if (values.out !== undefined) {
+    writeFileSync(
+      values.out,
+      `${JSON.stringify({ simulated: values.simulated, node: process.version, candidates }, null, 2)}\n`,
+    )
+  }
+  process.stdout.write(
+    `${JSON.stringify({ simulated: values.simulated, ...candidates.summary })}\n`,
+  )
+  process.exit(0)
+}
+
 const startedAt = new Date().toISOString()
 const names = values.systems.split(',').filter((name) => name !== '')
 const results = []
 for (const name of names) results.push(await runQuestions(name))
 const journey = values['no-journey'] ? null : await runJourney()
 const retrieval = await runRetrieval()
+const candidates = values['no-candidates'] ? null : await runCandidates()
 
 const report = {
   round: QUESTIONS.version,
@@ -771,6 +921,7 @@ const report = {
   results,
   journey,
   retrieval,
+  candidates,
 }
 if (values.out !== undefined) writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`)
 process.stdout.write(
@@ -778,6 +929,7 @@ process.stdout.write(
     {
       simulated: report.simulated,
       systems: results.map((r) => ({ system: r.system, spent: r.spent, ...r.summary })),
+      candidates: candidates?.summary ?? null,
       journey: journey?.tasks.map((t) => ({
         task: t.task,
         completed: t.completed,
