@@ -228,12 +228,13 @@ export function KnowledgeGraph(props: {
         }
       }
     }
-    if (still) {
-      sim.stop().tick(300)
-      keep()
-      fit.current()
-      setFrame((count) => count + 1)
-    } else {
+    // The layout settles before it is drawn, so the same understanding always opens as the same still picture.
+    sim.stop().tick(300)
+    keep()
+    fit.current()
+    setFrame((count) => count + 1)
+    if (!still) {
+      // Only a drag or a re-arrange the person asks for sets it moving again.
       sim.on('tick', () => {
         keep()
         if (frame === 0) {
