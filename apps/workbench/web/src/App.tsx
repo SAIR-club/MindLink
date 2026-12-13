@@ -68,7 +68,7 @@ import {
   type Place,
   type Section,
 } from './routes.js'
-import { AgentTurn, LearnerTurn, Links, MarkdownPreview, messageOf, WaitingText } from './Turns.js'
+import { AgentTurn, LearnerTurn, Links, MarkdownPreview, messageOf } from './Turns.js'
 import { PendingList } from './Pending.js'
 import { Rail } from './Rail.js'
 import { UnderstandingPanel } from './Understanding.js'
@@ -1444,21 +1444,15 @@ function Desk({
             ) : (
               <div className="page understanding">
                 <h2 className="space-title">我的理解</h2>
-                <button
-                  type="button"
-                  disabled={exportingNotes || understanding.nodes.length === 0}
-                  title={
-                    understanding.nodes.length === 0
-                      ? '确认一条理解后，就可以导出笔记。'
-                      : undefined
-                  }
-                  aria-describedby={
-                    understanding.nodes.length === 0 ? 'understanding-empty' : undefined
-                  }
-                  onClick={() => exportNotes(place.space)}
-                >
-                  {exportingNotes ? '正在导出…' : '导出为 Markdown 笔记'}
-                </button>
+                {understanding.nodes.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={exportingNotes}
+                    onClick={() => exportNotes(place.space)}
+                  >
+                    {exportingNotes ? '正在导出…' : '导出为 Markdown 笔记'}
+                  </button>
+                )}
                 <UnderstandingPanel
                   space={place.space}
                   understanding={understanding}
@@ -2486,11 +2480,7 @@ function Conversation(props: {
         {own.map(shown)}
         {pendingText === '' && (
           <p className="working" role="status">
-            {props.pendingTool === undefined ? (
-              <WaitingText text="正在回答…" afterFive="模型正在思考…" />
-            ) : (
-              `正在调用 ${props.pendingTool}`
-            )}
+            {props.pendingTool === undefined ? '正在回答…' : `正在调用 ${props.pendingTool}`}
           </p>
         )}
         {pendingText !== undefined && pendingText !== '' && (
