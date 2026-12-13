@@ -68,7 +68,7 @@ import {
   type Place,
   type Section,
 } from './routes.js'
-import { AgentTurn, LearnerTurn, Links, MarkdownPreview, messageOf, WaitingText } from './Turns.js'
+import { AgentTurn, LearnerTurn, Links, MarkdownPreview, messageOf } from './Turns.js'
 import { PendingList } from './Pending.js'
 import { Rail } from './Rail.js'
 import { UnderstandingPanel } from './Understanding.js'
@@ -2486,11 +2486,7 @@ function Conversation(props: {
         {own.map(shown)}
         {pendingText === '' && (
           <p className="working" role="status">
-            {props.pendingTool === undefined ? (
-              <WaitingText text="正在回答…" afterFive="模型正在思考…" />
-            ) : (
-              `正在调用 ${props.pendingTool}`
-            )}
+            {props.pendingTool === undefined ? '正在回答…' : `正在调用 ${props.pendingTool}`}
           </p>
         )}
         {pendingText !== undefined && pendingText !== '' && (

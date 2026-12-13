@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useState } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -7,7 +7,6 @@ import 'katex/dist/katex.min.css'
 import type { Answer, Citation, Evidence, HeldNode, Turn } from './api.js'
 import { ForkIcon } from './BranchIcon.js'
 import { texDelimiters } from './texDelimiters.js'
-import { waitingLine } from './waiting.js'
 import { InlineMarkdown, plainText } from './Markdown.js'
 
 /** What the agent said, shared by a conversation and a plan. */
@@ -119,23 +118,6 @@ function RewindHere({ onRewind }: { onRewind: () => void }) {
 }
 
 /** What the person said, which they can make their own, or see what it became. */
-/**
- * A waiting line that says how long it has been once a wait passes five seconds, so a model that thinks before its
- * first word does not look like a page that hung.
- */
-export function WaitingText({ text, afterFive = text }: { text: string; afterFive?: string }) {
-  const [seconds, setSeconds] = useState(0)
-  useEffect(() => {
-    const started = performance.now()
-    const ticking = setInterval(
-      () => setSeconds(Math.floor((performance.now() - started) / 1000)),
-      1000,
-    )
-    return () => clearInterval(ticking)
-  }, [])
-  return waitingLine(text, afterFive, seconds)
-}
-
 export function LearnerTurn({
   turn,
   thread,

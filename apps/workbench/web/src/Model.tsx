@@ -13,7 +13,7 @@ interface Preset {
   readonly needsKey: boolean
 }
 
-/** Past this, the save's one-line test answer was slow enough to say so. */
+/** Past this, the save's one-line test answer was slow enough to say so, once, in the same line. */
 const SLOW_TEST_SECONDS = 8
 
 // Addresses only; model names change too often to suggest, so each preset shows an example to replace.
@@ -41,7 +41,7 @@ export function ModelPage(props: {
   const [key, setKey] = useState('')
   const [thinking, setThinking] = useState(model?.reasoningEffort === 'none')
   const [working, setWorking] = useState<'saving' | 'clearing'>()
-  const [result, setResult] = useState<{ ok: boolean; text: string; slowSeconds?: number }>()
+  const [result, setResult] = useState<{ ok: boolean; text: string }>()
 
   // Opened by its address, the page can come before the saved settings do: fill in what is still empty.
   const savedUrl = model?.baseUrl
@@ -81,12 +81,12 @@ export function ModelPage(props: {
           return
         }
         setKey('')
-        const elapsed = (performance.now() - started) / 1000
+        const seconds = Math.ceil((performance.now() - started) / 1000)
         setResult({
           ok: true,
-          text: `已保存。${reply.model.name} 回答了测试问题，之后的回答都由它来写。`,
-          // A one-line test answer that takes this long means everyday answers will feel slow too.
-          ...(elapsed > SLOW_TEST_SECONDS ? { slowSeconds: Math.ceil(elapsed) } : {}),
+          text: `已保存。${reply.model.name} 回答了测试问题，之后的回答都由它来写。${
+            seconds > SLOW_TEST_SECONDS ? `这一句用了 ${seconds} 秒，嫌慢可以勾上“关掉思考”。` : ''
+          }`,
         })
         props.onChanged(reply.model)
       })
@@ -153,10 +153,6 @@ export function ModelPage(props: {
       ) : (
         <form className="panel model-form" onSubmit={save}>
           <h3>{saved ? '换一个模型' : '设置模型'}</h3>
-          <p className="hint">
-            回答慢多半是因为模型先思考再作答。选一个不先思考的模型会快很多，例如 DeepSeek 的
-            deepseek-chat。
-          </p>
           <div className="presets" role="group" aria-label="常用服务">
             {PRESETS.map((preset) => (
               <button
@@ -217,7 +213,7 @@ export function ModelPage(props: {
               checked={thinking}
               onChange={(event) => setThinking(event.target.checked)}
             />
-            关掉思考（回答更快；本机思考型模型回答为空时也勾上）
+            关掉思考（本机思考型模型回答为空时勾上）
           </label>
           <div className="actions">
             <button
@@ -243,12 +239,6 @@ export function ModelPage(props: {
           {result !== undefined && (
             <p className={result.ok ? 'hint' : 'banner banner-error'} role="status">
               {result.text}
-            </p>
-          )}
-          {result?.slowSeconds !== undefined && (
-            <p className="hint" role="status">
-              这个模型回答一句测试问题用了 {result.slowSeconds}{' '}
-              秒，平时提问可能也会比较慢。可以换一个不先思考的模型，或者勾上“关掉思考”。
             </p>
           )}
           <p className="hint">
