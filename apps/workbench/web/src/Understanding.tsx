@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   api,
   type Challenge,
@@ -10,6 +10,7 @@ import {
 } from './api.js'
 import { Lineage, PublishFlow } from './Commons.js'
 import { KnowledgeGraph } from './KnowledgeGraph.js'
+import { QuizPanel } from './Quiz.js'
 import { InlineMarkdown } from './Markdown.js'
 import { Links, messageOf } from './Turns.js'
 import { pendingId, shownFor } from './UnderstandingView.js'
@@ -58,7 +59,24 @@ interface PanelProps {
 }
 
 export function UnderstandingPanel(props: PanelProps) {
-  const { understanding, selected } = props
+  const { understanding, selected, space } = props
+  // Which items the latest practice answer went wrong on. Read apart from the items: it is evidence, not what they hold.
+  const [shaky, setShaky] = useState<ReadonlySet<string>>(new Set())
+  const readShaky = useCallback(() => {
+    api
+      .quizStanding(space)
+      .then(({ standings }) =>
+        setShaky(
+          new Set(
+            standings
+              .filter((standing) => standing.status === 'shaky')
+              .map((standing) => standing.node),
+          ),
+        ),
+      )
+      .catch(() => setShaky(new Set()))
+  }, [space])
+  useEffect(readShaky, [readShaky, understanding])
   const node = understanding.nodes.find((candidate) => candidate.nodeId === selected)
   if (node !== undefined) return <NodeDetail {...props} node={node} />
   if (understanding.nodes.length === 0) {
@@ -69,9 +87,22 @@ export function UnderstandingPanel(props: PanelProps) {
   return (
     <>
       <SpaceGraph understanding={understanding} onSelect={props.onSelect} />
+      {current.length > 0 && (
+        <QuizPanel
+          space={space}
+          simulated={props.simulated}
+          shaky={current.filter((held) => shaky.has(held.nodeId)).length}
+          onAnswered={readShaky}
+        />
+      )}
       <ul className="understood">
         {current.map((held) => (
-          <NodeRow key={held.nodeId} node={held} onSelect={props.onSelect} />
+          <NodeRow
+            key={held.nodeId}
+            node={held}
+            shaky={shaky.has(held.nodeId)}
+            onSelect={props.onSelect}
+          />
         ))}
       </ul>
       {current.length === 0 && <p className="hint">你现在没有持有的理解了，它们都被修正或撤回。</p>}
@@ -80,7 +111,7 @@ export function UnderstandingPanel(props: PanelProps) {
           <summary>已修正或撤回（{past.length}）</summary>
           <ul className="understood">
             {past.map((held) => (
-              <NodeRow key={held.nodeId} node={held} onSelect={props.onSelect} />
+              <NodeRow key={held.nodeId} node={held} shaky={false} onSelect={props.onSelect} />
             ))}
           </ul>
         </details>
@@ -116,12 +147,23 @@ function SpaceGraph(props: {
   )
 }
 
-function NodeRow({ node, onSelect }: { node: HeldNode; onSelect: (node: string) => void }) {
+function NodeRow({
+  node,
+  shaky,
+  onSelect,
+}: {
+  node: HeldNode
+  shaky: boolean
+  onSelect: (node: string) => void
+}) {
   return (
     <li data-held={isHeld(node)}>
       <button type="button" className="node-row" onClick={() => onSelect(node.nodeId)}>
         <InlineMarkdown text={node.label} />
       </button>
+      {shaky && (
+        <span className="quiz-mark" role="img" aria-label="练习时没答对" title="练习时没答对" />
+      )}
       <Marks node={node} />
     </li>
   )

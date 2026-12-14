@@ -53,6 +53,7 @@ import { MAX_MATERIAL_BYTES, MaterialRefusal, parseMaterial } from './parse.js'
 import { sharingRoutes } from './sharing.js'
 import { sseResponse } from './sse.js'
 import { coverage, tokenize } from './tokens.js'
+import { quizRoutes } from './quiz.js'
 import { elsewhereFor, heldNodes, recalledFor, understandingRoutes } from './understanding.js'
 import {
   ANSWER_PREFIX,
@@ -485,6 +486,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       ...(options.saveFlow === undefined ? {} : { saveFlow: options.saveFlow }),
     }),
     ...understandingRoutes({ model, now, materialsOf }),
+    ...quizRoutes({ model, now, materialsOf }),
     ...sharingRoutes({ now }),
     route('GET', '/model', () =>
       options.modelSettings === undefined

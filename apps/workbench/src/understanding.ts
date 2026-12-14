@@ -213,15 +213,41 @@ export function topicsAt(
   turn: string | undefined,
   words?: string,
 ): readonly Topic[] {
+  // Count the sentences that rest on each part, so the most cited part comes first.
+  const counted = new Map<string, { topic: Topic; count: number }>()
+  for (const { citation, at } of citedAt(view, thread, turn, words)) {
+    const section = sectionAt(citation, at)
+    const topic: Topic = {
+      materialId: citation.materialId,
+      title: citation.title,
+      ...(section === undefined ? {} : { section }),
+    }
+    const key = `${topic.materialId}\u0000${topic.section ?? ''}`
+    const held = counted.get(key)
+    counted.set(key, { topic, count: (held?.count ?? 0) + 1 })
+  }
+  return [...counted.values()].sort((a, b) => b.count - a.count).map(({ topic }) => topic)
+}
+
+/**
+ * The passages an item rests on, read as {@link topicsAt} reads its parts: one entry for each time a sentence cites
+ * one, with the place in it, so the most cited passage comes up most often.
+ */
+function citedAt(
+  view: SceneView,
+  thread: string | undefined,
+  turn: string | undefined,
+  words?: string,
+): readonly { readonly citation: Answer['citations'][number]; readonly at?: number }[] {
   if (thread === undefined || turn === undefined) return []
   const turns = view.threadView(thread)?.turns ?? []
-  const at = turns.findIndex((candidate) => candidate.id === turn)
-  if (at < 0) return []
-  const said = turns[at]
+  const index = turns.findIndex((candidate) => candidate.id === turn)
+  if (index < 0) return []
+  const said = turns[index]
   const source = said?.speaker === 'learner' ? undefined : words?.trim()
   const around =
     said?.speaker === 'learner'
-      ? [...turns.slice(at + 1), ...turns.slice(0, at).reverse()]
+      ? [...turns.slice(index + 1), ...turns.slice(0, index).reverse()]
       : said === undefined
         ? []
         : [said]
@@ -238,28 +264,34 @@ export function topicsAt(
           return source.includes(text) || text.includes(source) || coverage(text, source) >= 0.5
         })
       : []
-    // Count the sentences that rest on each part, so the most cited part comes first.
-    const counted = new Map<string, { topic: Topic; count: number }>()
-    for (const segment of matching.length > 0 ? matching : material) {
-      for (const n of segment.citations) {
+    const cited = (matching.length > 0 ? matching : material).flatMap((segment) =>
+      segment.citations.flatMap((n) => {
         const citation = byNumber.get(n)
-        if (citation === undefined) continue
+        if (citation === undefined) return []
         const at = segment.evidence?.find((found) => found.n === n)?.start
-        const section = sectionAt(citation, at)
-        const topic: Topic = {
-          materialId: citation.materialId,
-          title: citation.title,
-          ...(section === undefined ? {} : { section }),
-        }
-        const key = `${topic.materialId}\u0000${topic.section ?? ''}`
-        const held = counted.get(key)
-        counted.set(key, { topic, count: (held?.count ?? 0) + 1 })
-      }
-    }
-    if (counted.size === 0) continue
-    return [...counted.values()].sort((a, b) => b.count - a.count).map(({ topic }) => topic)
+        return [at === undefined ? { citation } : { citation, at }]
+      }),
+    )
+    if (cited.length > 0) return cited
   }
   return []
+}
+
+/**
+ * The quotes of the material a held item was learned from, the most cited first and each once. Numbered from 1 in
+ * that order. Empty when it rests on none: words typed with no answer around them, or an item cited from elsewhere.
+ */
+export function quotesOf(view: SceneView, node: HeldNode): readonly Answer['citations'][number][] {
+  const kept = originOf(view, node.fromSuggestion)
+  const counted = new Map<string, { citation: Answer['citations'][number]; count: number }>()
+  for (const { citation } of citedAt(view, kept?.thread, kept?.turn, kept?.quote ?? node.label)) {
+    const key = `${citation.materialId}\u0000${citation.start}\u0000${citation.end}`
+    const held = counted.get(key)
+    counted.set(key, { citation, count: (held?.count ?? 0) + 1 })
+  }
+  return [...counted.values()]
+    .sort((a, b) => b.count - a.count)
+    .map(({ citation }, index) => ({ ...citation, n: index + 1 }))
 }
 
 const HEADING = /^#{1,6}[ \t]+(.+?)[ \t#]*$/gmu

@@ -629,11 +629,12 @@ function DialogControls(props: {
   )
 }
 
-function QuestionForm(props: {
+export function QuestionForm(props: {
   question: PublicQuestion
   working: boolean
   onAnswer: (text: string) => void
   onSkip: () => void
+  skipLabel?: string
 }) {
   const { question } = props
   const [draft, setDraft] = useState('')
@@ -676,7 +677,7 @@ function QuestionForm(props: {
           提交答案
         </button>
         <button type="button" className="link" disabled={props.working} onClick={props.onSkip}>
-          不答了，往下走
+          {props.skipLabel ?? '不答了，往下走'}
         </button>
       </p>
     </form>
