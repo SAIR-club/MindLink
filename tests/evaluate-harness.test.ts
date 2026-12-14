@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
  */
 
 const SCRIPT = join(import.meta.dirname, '..', 'scripts', 'evaluate.mjs')
+const METRICS = join(import.meta.dirname, '..', 'scripts', 'metrics.mjs')
 
 function withoutModel(): NodeJS.ProcessEnv {
   return Object.fromEntries(
@@ -38,6 +39,7 @@ interface Report {
   readonly journey: {
     readonly tasks: readonly { readonly task: string; readonly completed: boolean }[]
   }
+  readonly candidates: { readonly runs: readonly { readonly id: string }[] }
 }
 
 describe('the evaluation harness', () => {
@@ -74,10 +76,59 @@ describe('the evaluation harness', () => {
       const absent = report.results[0]?.runs.find((row) => row.kind === 'absent')
       expect(absent?.score).toHaveProperty('abstained')
       expect(absent?.score).not.toHaveProperty('correct')
+
+      // Every fixed dialogue is put to the product, and canned answers are never read as an extraction result.
+      expect(report.candidates.runs.map((row) => row.id)).toEqual([
+        'c1',
+        'c2',
+        'c3',
+        'c4',
+        'c5',
+        'c6',
+        'c7',
+        'c8',
+      ])
+      const metrics = spawnSync(process.execPath, [METRICS, out], { encoding: 'utf8' })
+      expect(metrics.status).toBe(0)
+      const read = JSON.parse(metrics.stdout) as {
+        simulated: boolean
+        candidateAccuracy: { measured: boolean }
+      }
+      expect(read).toMatchObject({ simulated: true, candidateAccuracy: { measured: false } })
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
   }, 120_000)
+
+  it('reads the competition metrics from a saved report, and says what it did not measure', () => {
+    const round3 = join(
+      import.meta.dirname,
+      '..',
+      'docs',
+      'research',
+      'evaluation',
+      'results',
+      'round-3.json',
+    )
+    const done = spawnSync(process.execPath, [METRICS, round3], { encoding: 'utf8' })
+    expect(done.status).toBe(0)
+    const read = JSON.parse(done.stdout) as {
+      simulated: boolean
+      systems: {
+        system: string
+        citationAccuracy: { citedTheAnswer: number }
+        firstText: { measured: boolean }
+      }[]
+      retrievalRecall: { at3: number }
+      candidateAccuracy: { measured: boolean }
+    }
+    const episteme = read.systems.find((system) => system.system === 'episteme')
+    expect(read.simulated).toBe(false)
+    expect(episteme?.citationAccuracy.citedTheAnswer).toBe(0.957)
+    expect(episteme?.firstText).toEqual({ measured: false })
+    expect(read.retrievalRecall.at3).toBe(1)
+    expect(read.candidateAccuracy).toEqual({ measured: false })
+  })
 
   it('does not count an answer from elsewhere as staying within the material', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'episteme-evaluate-test-'))
