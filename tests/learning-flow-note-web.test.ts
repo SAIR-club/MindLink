@@ -32,15 +32,14 @@ const model: ModelClient = {
   },
 }
 
+// Without a browser it skips locally, like the other journeys; installedBrowser already fails a CI run without one.
 const browser = await installedBrowser('the UI journey')
-if (browser === undefined)
-  throw new Error('An installed Edge or Chrome is required for the UI journey')
-const installed = browser
 
 const rest = <T>(service: EpistemeService, path: string, body?: unknown) =>
   pageBody<T>(service, path, body)
 
-describe('the learning-flow page and a doubt note', () => {
+describe.skipIf(browser === undefined)('the learning-flow page and a doubt note', () => {
+  const installed = browser as NonNullable<typeof browser>
   let built: string
   let directory: string
   let service: EpistemeService
