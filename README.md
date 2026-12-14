@@ -9,6 +9,19 @@ front end over REST. What MindLink is to become, and the issues that build it, a
 
 ## Setup & Quick Start
 
+One command sets everything up and opens the page (Windows, macOS and Linux; needs Node.js 22+ and Git):
+
+```bash
+pnpm start                        # or: node scripts/start.mjs
+```
+
+It checks Node.js and pnpm (and says how to get pnpm with `corepack enable` if it is missing), puts Episteme in
+`../Episteme` at the pinned commit, installs, builds, starts the workbench and opens http://127.0.0.1:4322 in the
+default browser. Steps with nothing to do are skipped, so later starts are quick. `--no-open` skips the browser;
+other options go to the workbench, e.g. `pnpm start --port 4323`.
+
+The same, step by step:
+
 MindLink builds against the Episteme commit named in `episteme.ref`, checked out beside this repository as
 `../Episteme`. `scripts/setup-episteme.mjs` puts it there and builds it.
 
