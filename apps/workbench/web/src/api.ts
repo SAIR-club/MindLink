@@ -710,10 +710,11 @@ export const api = {
     }>,
   material: (id: string) =>
     scene(`/material?id=${encoded(id)}`) as Promise<{ material: MaterialText }>,
-  async upload(space: string, file: File) {
+  /** `title` is the name the material keeps; a file from a picked folder keeps its path inside the folder. */
+  async upload(space: string, file: File, title = file.name) {
     return scene('/materials', {
       space,
-      fileName: file.name,
+      fileName: title,
       contentBase64: await base64Of(file),
     }) as Promise<{ id: string; duplicate: boolean }>
   },

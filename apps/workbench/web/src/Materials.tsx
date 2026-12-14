@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   api,
+  ApiError,
   type AgentSessionInfo,
   type MaterialSummary,
   type Me,
@@ -14,6 +15,7 @@ import {
   type TranscriptImportResult,
 } from './transcriptImport.js'
 import { messageOf } from './Turns.js'
+import { importable } from './folderImport.js'
 
 /** What the space learns from: every file, with what it holds, and the ways to add, replace and remove one. */
 
@@ -24,6 +26,23 @@ const KIND: Readonly<Record<string, string>> = {
 }
 
 const ACCEPT = '.txt,.md,.markdown,.pdf'
+
+/** One file of an upload of several: a dot that fills as it is read, faint when its words were already here. */
+interface UploadStep {
+  readonly title: string
+  readonly state: 'waiting' | 'kept' | 'duplicate' | 'refused'
+  readonly reason?: string
+}
+
+const STEP_LABEL: Readonly<Record<UploadStep['state'], string>> = {
+  waiting: '等待',
+  kept: '已加入',
+  duplicate: '已在空间里',
+  refused: '未加入',
+}
+
+/** Errors that stop the whole upload: every later file would fail the same way. */
+const STOPS = new Set(['offline', 'signed_out'])
 
 export function materialSizeSummary(material: MaterialSummary): string {
   const characters =
@@ -55,6 +74,7 @@ export function MaterialsPage(props: {
   const { space, materials, me, guard } = props
   const [uploading, setUploading] = useState(false)
   const [note, setNote] = useState<string>()
+  const [steps, setSteps] = useState<readonly UploadStep[]>([])
   const [armedDelete, setArmedDelete] = useState<string>()
   const [sourceMode, setSourceMode] = useState<'agent' | 'paste'>(() =>
     me.mode === 'local' ? 'agent' : 'paste',
@@ -76,6 +96,7 @@ export function MaterialsPage(props: {
   useEffect(() => {
     setImportResult(undefined)
     setImportError(undefined)
+    setSteps([])
   }, [space.id])
 
   useEffect(() => {
@@ -149,15 +170,26 @@ export function MaterialsPage(props: {
   }
 
   const upload = (files: FileList | null): void => {
-    if (files === null || files.length === 0) return
-    const chosen = [...files]
+    const chosen = importable(files ?? [])
+    if (chosen.length === 0) return
+    const several = chosen.length > 1
     setUploading(true)
     setNote(undefined)
+    setSteps(several ? chosen.map(({ title }) => ({ title, state: 'waiting' })) : [])
     guard(async () => {
       try {
-        for (const file of chosen) {
-          const { duplicate } = await api.upload(space.id, file)
-          if (duplicate) setNote(`“${file.name}”的内容已经在这个空间里了。`)
+        for (const [index, { file, title }] of chosen.entries()) {
+          let step: UploadStep
+          try {
+            const { duplicate } = await api.upload(space.id, file, title)
+            if (duplicate && !several) setNote(`“${title}”的内容已经在这个空间里了。`)
+            step = { title, state: duplicate ? 'duplicate' : 'kept' }
+          } catch (error: unknown) {
+            // One file is refused on its own; the rest of a folder still goes in.
+            if (!several || !(error instanceof ApiError) || STOPS.has(error.code)) throw error
+            step = { title, state: 'refused', reason: error.message }
+          }
+          setSteps((current) => current.map((kept, at) => (at === index ? step : kept)))
         }
       } finally {
         setUploading(false)
@@ -226,19 +258,63 @@ export function MaterialsPage(props: {
       {space.archived ? (
         <p className="hint">这个空间已归档，不能再加材料。</p>
       ) : (
-        <label className="ui-button upload" aria-disabled={uploading}>
-          {uploading ? '正在读取…' : '上传材料'}
-          <input
-            type="file"
-            multiple
-            accept={ACCEPT}
-            disabled={uploading}
-            onChange={(event) => {
-              upload(event.target.files)
-              event.target.value = ''
-            }}
-          />
-        </label>
+        <p className="upload-row">
+          <label className="ui-button upload" aria-disabled={uploading}>
+            {uploading ? '正在读取…' : '上传材料'}
+            <input
+              type="file"
+              multiple
+              accept={ACCEPT}
+              disabled={uploading}
+              onChange={(event) => {
+                upload(event.target.files)
+                event.target.value = ''
+              }}
+            />
+          </label>
+          <label className="link folder-upload" aria-disabled={uploading}>
+            上传文件夹
+            <input
+              ref={(input) => input?.setAttribute('webkitdirectory', '')}
+              type="file"
+              multiple
+              disabled={uploading}
+              onChange={(event) => {
+                upload(event.target.files)
+                event.target.value = ''
+              }}
+            />
+          </label>
+        </p>
+      )}
+      {steps.length > 0 && (
+        <ol className="upload-steps" aria-label="上传进度">
+          {steps.map((step, index) => (
+            <li
+              // biome-ignore lint/suspicious/noArrayIndexKey: one upload's files, in a fixed order
+              key={index}
+              data-state={step.state}
+              data-current={
+                uploading && step.state === 'waiting' && steps[index - 1]?.state !== 'waiting'
+                  ? true
+                  : undefined
+              }
+              title={step.title}
+              aria-label={`${step.title}：${STEP_LABEL[step.state]}`}
+            />
+          ))}
+        </ol>
+      )}
+      {!uploading && steps.some((step) => step.state === 'refused') && (
+        <ul className="upload-refusals">
+          {steps
+            .filter((step) => step.state === 'refused')
+            .map((step) => (
+              <li key={step.title} className="hint">
+                <span className="upload-refused-title">{step.title}</span> {step.reason}
+              </li>
+            ))}
+        </ul>
       )}
       {note !== undefined && <p className="hint">{note}</p>}
       {materials.length > 0 && (
