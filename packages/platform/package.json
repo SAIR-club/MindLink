@@ -1,6 +1,7 @@
 {
   "name": "@mindlink/platform",
   "version": "0.0.0",
+  "license": "Apache-2.0",
   "private": true,
   "type": "module",
   "description": "MindLink's one way into Episteme: the ports every feature reads and writes through, and the launcher.",
