@@ -169,8 +169,14 @@ export function MaterialsPage(props: {
     })
   }
 
-  const upload = (files: FileList | null): void => {
-    const chosen = importable(files ?? [])
+  /**
+   * Files picked one by one all go to the service, which says why it refuses one; a folder keeps only its notes and
+   * documents, since it also holds pictures and a tool's own settings that the person never chose.
+   */
+  const upload = (files: FileList | null, fromFolder: boolean): void => {
+    const chosen = fromFolder
+      ? importable(files ?? [])
+      : [...(files ?? [])].map((file) => ({ file, title: file.name }))
     if (chosen.length === 0) return
     const several = chosen.length > 1
     setUploading(true)
@@ -267,7 +273,7 @@ export function MaterialsPage(props: {
               accept={ACCEPT}
               disabled={uploading}
               onChange={(event) => {
-                upload(event.target.files)
+                upload(event.target.files, false)
                 event.target.value = ''
               }}
             />
@@ -280,7 +286,7 @@ export function MaterialsPage(props: {
               multiple
               disabled={uploading}
               onChange={(event) => {
-                upload(event.target.files)
+                upload(event.target.files, true)
                 event.target.value = ''
               }}
             />

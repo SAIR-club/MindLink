@@ -36,7 +36,7 @@ describe.skipIf(browser === undefined)('picking several files at once', () => {
     await rm(directory, { recursive: true, force: true, maxRetries: 5 })
   })
 
-  it('uploads each file in turn, marks the duplicate quietly, and names the refused one', async () => {
+  it('uploads each file in turn, marks the duplicate quietly, and names the refused ones', async () => {
     const space = (
       await pageRest<{ space: Space }>(service, '/scene/workbench/spaces', { name: '复习' })
     ).body.space
@@ -59,10 +59,14 @@ describe.skipIf(browser === undefined)('picking several files at once', () => {
         { name: '图.png', mimeType: 'image/png', buffer: Buffer.from('png') },
       ])
     const steps = page.getByRole('list', { name: '上传进度' }).getByRole('listitem')
+    await page.locator('.upload-refusals').getByText('图.png').waitFor()
     await page.locator('.upload-refusals').getByText('扫描.pdf').waitFor()
-    expect(await steps.count()).toBe(4)
+    expect(await steps.count()).toBe(5)
     expect(await page.locator('.upload-steps li[data-state="duplicate"]').count()).toBe(1)
-    await page.locator('.material-list').getByRole('button', { name: '分词.md' }).click()
+    await page
+      .locator('.material-list')
+      .getByRole('button', { name: '分词.md', exact: true })
+      .click()
     await page.locator('.side').getByText('见 词表的大小。').waitFor()
     expect(errors).toEqual([])
     await page.context().close()
