@@ -53,3 +53,7 @@ Layers, from the bottom: L0 the platform, L1 base features (skills, learning pro
 layers, only through their public entry; a feature's MCP tools and REST routes are wired only in `apps/workbench/src/profile.ts`. Every
 new module is added to `architecture.json` in the pull request that creates it, and `tests/architecture.test.ts`
 fails until it is.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
