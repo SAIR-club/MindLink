@@ -127,7 +127,7 @@ blocks 是可选内容块，每个议题最多 2 个，只在内容适合时用�
 ${OUTLINE_RULES}`
 
 /** A passage needs two of the question's content words before it counts as being about that question. */
-function onTopic<T extends { readonly chunk: { readonly text: string } }>(
+export function onTopic<T extends { readonly chunk: { readonly text: string } }>(
   question: string,
   hits: readonly T[],
 ): readonly T[] {

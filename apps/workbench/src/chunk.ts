@@ -30,6 +30,8 @@ export interface Chunk {
 
 const CHUNK_SIZE = 800
 const OVERLAP = 100
+/** No cut at a heading that would leave a passage shorter than this. */
+const MIN_SECTION = 200
 /** Most natural place to cut first. A cut is taken only from the later half of a window. */
 const SEPARATORS: readonly RegExp[] = [/\n\s*\n/g, /\n/g, /[。！？；.!?;]\s*/g, /[，,、\s]+/g]
 
@@ -54,13 +56,39 @@ function onCharacter(text: string, offset: number): number {
 }
 
 const HEADING = /^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/gm
+const FENCE = /^ {0,3}(`{3,}|~{3,})/
+
+/** The Markdown headings of `text`, leaving out a `# comment` inside fenced code. */
+function headingsOf(text: string): readonly { readonly at: number; readonly title: string }[] {
+  const fenced: { start: number; end: number }[] = []
+  let open: { marker: string; start: number } | undefined
+  let at = 0
+  for (const line of text.split('\n')) {
+    const marker = FENCE.exec(line)?.[1]
+    if (open === undefined && marker !== undefined) open = { marker, start: at }
+    else if (
+      open !== undefined &&
+      marker !== undefined &&
+      marker[0] === open.marker[0] &&
+      marker.length >= open.marker.length &&
+      line.trim() === marker
+    ) {
+      fenced.push({ start: open.start, end: at + line.length })
+      open = undefined
+    }
+    at += line.length + 1
+  }
+  if (open !== undefined) fenced.push({ start: open.start, end: text.length })
+  return [...text.matchAll(HEADING)]
+    .filter(
+      (match) => !fenced.some((block) => match.index > block.start && match.index < block.end),
+    )
+    .map((match) => ({ at: match.index, title: match[1] ?? '' }))
+}
 
 /** The passages of `text`, in order and covering every non-blank character. */
 export function chunkText(text: string, pages?: readonly PageSpan[]): readonly Chunk[] {
-  const headings = [...text.matchAll(HEADING)].map((match) => ({
-    at: match.index,
-    title: match[1] ?? '',
-  }))
+  const headings = headingsOf(text)
   const lineStarts = [0]
   for (let index = text.indexOf('\n'); index !== -1; index = text.indexOf('\n', index + 1)) {
     lineStarts.push(index + 1)
@@ -70,7 +98,16 @@ export function chunkText(text: string, pages?: readonly PageSpan[]): readonly C
   let start = 0
   while (start < text.length) {
     const limit = start + CHUNK_SIZE
-    const end = limit >= text.length ? text.length : onCharacter(text, cutPoint(text, start, limit))
+    // When the text has to be cut, a heading is the best place: the next passage starts with it and needs no overlap.
+    const heading =
+      limit >= text.length
+        ? undefined
+        : headings.findLast(
+            (candidate) => candidate.at > start + MIN_SECTION && candidate.at <= limit,
+          )?.at
+    const end =
+      heading ??
+      (limit >= text.length ? text.length : onCharacter(text, cutPoint(text, start, limit)))
     const raw = text.slice(start, end)
     const leading = raw.length - raw.trimStart().length
     const passage = raw.trim()
@@ -91,7 +128,7 @@ export function chunkText(text: string, pages?: readonly PageSpan[]): readonly C
     }
     if (end >= text.length) break
     // Always forward, however short the cut was.
-    start = Math.max(start + 1, onCharacter(text, end - OVERLAP))
+    start = end === heading ? end : Math.max(start + 1, onCharacter(text, end - OVERLAP))
     // A line that begins at or before the new start was counted already; a step back must not skip one.
     while (line > 0 && (lineStarts[line] ?? 0) > start) line -= 1
   }
