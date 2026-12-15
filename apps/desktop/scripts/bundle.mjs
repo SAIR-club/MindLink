@@ -28,6 +28,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -146,6 +147,33 @@ for (const entry of ['src', 'tsconfig.json', 'tsconfig.tsbuildinfo']) {
   rmSync(join(app, entry), { recursive: true, force: true })
 }
 prune(app)
+
+/**
+ * pdfjs-dist is carried only for the data the PDF reader loads from disk: the character maps that Chinese,
+ * Japanese and Korean fonts need, and the standard fonts (`apps/workbench/src/parse.ts`). The PDF engine itself
+ * comes inside unpdf, so the package's own builds, viewer, types and decoders go. What the reader needs is checked
+ * here, the way it finds it, so a file missing after this fails the bundle rather than someone's upload.
+ */
+const PDFJS_KEPT = new Set(['package.json', 'LICENSE', 'cmaps', 'standard_fonts'])
+const pdfjs = dirname(createRequire(join(app, 'package.json')).resolve('pdfjs-dist/package.json'))
+if (relative(app, pdfjs).startsWith('..')) {
+  throw new Error(`pdfjs-dist resolves outside the bundle, at ${pdfjs}`)
+}
+for (const entry of readdirSync(pdfjs)) {
+  if (!PDFJS_KEPT.has(entry)) rmSync(join(pdfjs, entry), { recursive: true, force: true })
+}
+for (const needed of [
+  'cmaps/UniGB-UCS2-H.bcmap',
+  'cmaps/GBK-EUC-H.bcmap',
+  'cmaps/UniJIS-UCS2-H.bcmap',
+  'cmaps/UniKS-UCS2-H.bcmap',
+  'standard_fonts/FoxitSerif.pfb',
+  'standard_fonts/LiberationSans-Regular.ttf',
+]) {
+  if (!existsSync(join(pdfjs, needed))) {
+    throw new Error(`the PDF reader needs pdfjs-dist/${needed}, which the bundle no longer has`)
+  }
+}
 
 const sqlite = join(app, 'node_modules', 'better-sqlite3')
 const keep = `${process.platform}-${process.arch}.node`
