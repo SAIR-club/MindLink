@@ -14,6 +14,7 @@ import type {
   ObjectiveReading,
   Plan,
   PublicQuestion,
+  QuizStanding,
   SessionOutcome,
   Space,
   Topic,
@@ -37,6 +38,7 @@ export type {
   ObjectiveReading,
   Plan,
   PublicQuestion,
+  QuizStanding,
   SessionEvent,
   SessionOutcome,
   Space,
@@ -92,6 +94,28 @@ export interface Failure {
   readonly code: string
   readonly message: string
   readonly retryable: boolean
+}
+
+/** A round of questions on what the person confirmed. The answers stay on the service. */
+export interface QuizRound {
+  readonly round: string
+  readonly questions: readonly {
+    readonly attempt: string
+    readonly node: string
+    readonly label: string
+    readonly question: PublicQuestion
+  }[]
+  readonly skipped: readonly { readonly node: string; readonly label: string }[]
+  readonly notice?: string
+}
+
+export interface QuizResult {
+  readonly correct?: boolean
+  readonly estimate?: 'correct' | 'partial' | 'wrong'
+  readonly verdict?: string
+  readonly feedback?: Answer
+  readonly standing?: QuizStanding
+  readonly failure?: Failure
 }
 
 export interface Asked {
@@ -855,6 +879,14 @@ export const api = {
   plan: (id: string) => scene(`/plan?id=${encoded(id)}`) as Promise<PlanDetail>,
   disputeAttempt: (attempt: string, disputed: boolean) =>
     scene('/practice/dispute', { attempt, disputed }),
+  quizStanding: (space: string) =>
+    scene(`/quiz/standing?space=${encoded(space)}`) as Promise<{
+      standings: readonly QuizStanding[]
+    }>,
+  startQuiz: (space: string, choice: { only?: 'shaky'; kinds: readonly string[] }) =>
+    scene('/quiz/start', { space, ...choice }) as Promise<QuizRound>,
+  answerQuiz: (attempt: string, response: string) =>
+    scene('/quiz/answer', { attempt, response }) as Promise<QuizResult>,
   createPlan: (space: string, topic: string, minutes: number, workflow: string) =>
     scene('/plans', { space, topic, minutes, workflow }) as Promise<PlanProposal>,
   updatePlan: (

@@ -5473,3 +5473,46 @@ li[data-status="skipped"] > span:first-child {
 .inline-markdown .katex-display > .katex {
   display: inline;
 }
+
+/* Practice on what the person confirmed. A hollow red ring: the latest answer on it did not match the material. */
+.quiz {
+  margin: 12px 0 16px;
+}
+
+.quiz-dots {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.quiz-dots li {
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+}
+
+.quiz-dots li[data-at="done"] {
+  background: var(--accent);
+}
+
+.quiz-dots li[data-at="ahead"] {
+  border-color: var(--rule-strong);
+}
+
+.quiz-about {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.quiz-mark {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  border: 1.5px solid var(--red);
+  border-radius: 50%;
+  vertical-align: middle;
+}

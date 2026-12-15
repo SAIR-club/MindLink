@@ -83,7 +83,11 @@ const QUESTION_SYSTEM = `你根据摘录出练习题，考查对内容的理解�
 
 /** A blank in a sentence of the material. It needs no model, so it always works, and it is checked mechanically. */
 export function clozeFrom(focus: string, hits: readonly SearchHit[]): Question | undefined {
-  const citations = citationsOf(hits)
+  return clozeIn(focus, citationsOf(hits))
+}
+
+/** A blank cut from one of these quotes, the sentence nearest the focus. The same check as {@link clozeFrom}. */
+export function clozeIn(focus: string, citations: readonly Citation[]): Question | undefined {
   let best: { sentence: string; citation: Citation; score: number } | undefined
   for (const citation of citations) {
     for (const sentence of citation.quote.match(SENTENCE) ?? []) {
@@ -160,9 +164,23 @@ export async function makeQuestion(input: {
 }): Promise<Question | undefined> {
   const usable = relevant(input.hits)
   if (usable.length === 0) return undefined
+  return questionIn({ ...input, citations: citationsOf(usable) })
+}
+
+/**
+ * A question on a focus from quotes already chosen, such as the ones an understanding was learned from. Numbered
+ * from 1, as the model is shown them. Falls back to a blank as {@link makeQuestion} does.
+ */
+export async function questionIn(input: {
+  readonly focus: string
+  readonly kinds: readonly QuestionKind[]
+  readonly citations: readonly Citation[]
+  readonly model: ModelClient
+}): Promise<Question | undefined> {
+  const offered = input.citations
+  if (offered.length === 0) return undefined
   const wantsModel = input.kinds.some((kind) => kind !== 'cloze')
-  if (input.model.simulated || !wantsModel) return clozeFrom(input.focus, usable)
-  const offered = citationsOf(usable)
+  if (input.model.simulated || !wantsModel) return clozeIn(input.focus, offered)
   const excerpts = offered
     .map((citation) => `<excerpt n="${citation.n}">\n${citation.quote}\n</excerpt>`)
     .join('\n')
@@ -176,7 +194,7 @@ export async function makeQuestion(input: {
   const question = parsedQuestion(reply.text, offered)
   return question !== undefined && input.kinds.includes(question.kind)
     ? question
-    : clozeFrom(input.focus, usable)
+    : clozeIn(input.focus, offered)
 }
 
 const normalized = (value: string): string =>
