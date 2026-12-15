@@ -1,0 +1,281 @@
+import { tokenize } from './tokens.js'
+
+/**
+ * The same study term in English and in Chinese, so a question in one finds a passage in the other.
+ *
+ * A course written in Chinese still gets asked about `LayerNorm` or `perplexity`, and the passage may never say the
+ * English word. Each line is one term: its English spellings, then its Chinese ones, as introductory machine-learning
+ * and language-model courses write them. Only terms precise enough to name one idea are here; a general word
+ * (`model`, `数据`) would bring in passages about something else.
+ */
+const TERMS: readonly string[] = [
+  // Attention and the Transformer.
+  'attention|注意力',
+  'self-attention|self attention|自注意力',
+  'multi-head attention|multihead attention|多头注意力',
+  'attention head|注意力头',
+  'attention weight|attention weights|注意力权重',
+  'attention score|attention scores|注意力分数|注意力评分',
+  'scaled dot-product attention|scaled dot product attention|缩放点积注意力',
+  'dot product|dot-product|点积',
+  'additive attention|加性注意力',
+  'attention pooling|注意力汇聚|注意力池化',
+  'positional encoding|position encoding|位置编码',
+  'relative position|相对位置',
+  'absolute position|绝对位置',
+  'causal mask|look-ahead mask|因果掩码|因果掩蔽',
+  'mask|masking|masked|掩蔽|掩码',
+  'encoder|编码器',
+  'decoder|解码器',
+  'encoder-decoder|编码器-解码器|编码器－解码器',
+  'feed-forward network|feed forward network|feedforward|ffn|前馈网络',
+  'positionwise|position-wise|基于位置',
+  'residual connection|residual|skip connection|残差连接|残差',
+  'layer normalization|layer norm|layernorm|层规范化|层归一化',
+  'batch normalization|batch norm|batchnorm|批量规范化|批量归一化|批归一化',
+  'normalization|规范化|归一化',
+  'dropout|暂退法|丢弃法',
+  'transformer|变换器',
+  'cross-attention|cross attention|交叉注意力',
+  'context vector|上下文变量|上下文向量',
+  // Language models and text.
+  'language model|language modeling|语言模型',
+  'perplexity|困惑度',
+  'token|tokens|词元',
+  'tokenizer|tokenization|tokenize|分词器|词元化|分词',
+  'vocabulary|vocab|词表|词汇表',
+  'embedding|embeddings|嵌入|词嵌入',
+  'word embedding|词向量|词嵌入',
+  'one-hot|one hot|独热',
+  'n-gram|ngram|n元语法',
+  'unigram|一元语法',
+  'bigram|二元语法',
+  'trigram|三元语法',
+  'markov assumption|markov property|马尔可夫假设|马尔可夫性质',
+  'markov model|马尔可夫模型',
+  'laplace smoothing|additive smoothing|拉普拉斯平滑',
+  'smoothing|平滑',
+  "zipf's law|zipf law|zipf|齐普夫定律|齐普夫",
+  'stop word|stop words|停用词',
+  'corpus|语料库|语料',
+  'subsequence|子序列',
+  'random sampling|随机采样',
+  'sequential partitioning|顺序分区',
+  'minibatch|mini-batch|小批量',
+  'beam search|束搜索',
+  'greedy search|贪心搜索',
+  'sequence to sequence|seq2seq|序列到序列',
+  'autoregressive|自回归',
+  'teacher forcing|强制教学',
+  'pretraining|pre-training|预训练',
+  'fine-tuning|fine tuning|finetuning|微调',
+  'large language model|llm|大语言模型|大模型',
+  'prompt|提示词',
+  'next token prediction|下一个词元预测',
+  'byte pair encoding|bpe|字节对编码',
+  // Recurrent networks.
+  'recurrent neural network|rnn|rnns|循环神经网络',
+  'hidden state|hidden states|隐状态|隐藏状态',
+  'hidden layer|隐藏层',
+  'hidden unit|hidden units|隐藏单元',
+  'time step|timestep|时间步',
+  'backpropagation through time|bptt|通过时间反向传播',
+  'truncated|truncation|截断',
+  'randomized truncation|random truncation|随机截断',
+  'backpropagation|back propagation|反向传播',
+  'forward propagation|前向传播',
+  'computational graph|计算图',
+  'gradient clipping|梯度裁剪',
+  'vanishing gradient|vanishing gradients|gradient vanishing|梯度消失',
+  'exploding gradient|exploding gradients|gradient explosion|梯度爆炸',
+  'lstm|long short-term memory|长短期记忆',
+  'gru|gated recurrent unit|门控循环单元',
+  'gate|gating|门控',
+  'bidirectional|双向',
+  'sequence model|序列模型',
+  'autoregressive model|自回归模型',
+  'latent variable|潜变量|隐变量',
+  'eigenvalue|eigenvalues|特征值',
+  'matrix power|矩阵的幂',
+  // Optimization.
+  'gradient descent|梯度下降',
+  'stochastic gradient descent|sgd|随机梯度下降',
+  'minibatch stochastic gradient descent|小批量随机梯度下降',
+  'learning rate|学习率',
+  'learning rate schedule|learning rate scheduler|学习率调度',
+  'warmup|warm-up|预热',
+  'momentum|动量',
+  'bias correction|bias-corrected|偏差校正|偏差修正|偏置校正',
+  'first moment|一阶矩',
+  'second moment|二阶矩|二次矩',
+  'moving average|exponential moving average|exponentially weighted|指数加权|移动平均|滑动平均',
+  'weight decay|权重衰减',
+  'regularization|正则化',
+  'overfitting|过拟合',
+  'underfitting|欠拟合',
+  'loss function|损失函数',
+  'objective function|目标函数',
+  'cross-entropy|cross entropy|交叉熵',
+  'convergence|converge|收敛',
+  'saddle point|鞍点',
+  'local minimum|局部最小值',
+  'global minimum|全局最小值',
+  'hyperparameter|hyperparameters|超参数',
+  'epoch|epochs|迭代周期|轮次',
+  'batch size|批量大小',
+  'variance|方差',
+  'initialization|初始化',
+  'numerical stability|数值稳定性',
+  'condition number|条件数',
+  'preconditioning|预处理',
+  'step size|步长',
+  // Networks and training in general.
+  'neural network|神经网络',
+  'deep learning|深度学习',
+  'multilayer perceptron|mlp|多层感知机',
+  'activation function|激活函数',
+  'relu|修正线性单元',
+  'tanh|双曲正切',
+  'linear layer|fully connected layer|dense layer|全连接层|线性层',
+  'weight matrix|权重矩阵',
+  'learnable parameter|learnable parameters|可学习的参数|可学习参数',
+  'convolutional neural network|cnn|cnns|卷积神经网络',
+  'convolution|卷积',
+  'pooling|汇聚|池化',
+  'computational complexity|计算复杂度|计算复杂性',
+  'maximum path length|最大路径长度',
+  'dimension|dimensions|维度',
+  'square root|平方根',
+  'scaling|rescale|缩放',
+  'parallel computation|parallelism|并行计算|并行',
+  'generalization|泛化',
+  'supervised learning|监督学习',
+  'unsupervised learning|无监督学习',
+  'reinforcement learning|强化学习',
+  'classification|分类',
+  'regression|回归',
+  'probability distribution|概率分布',
+  'conditional probability|条件概率',
+  'maximum likelihood|最大似然',
+  'entropy|熵',
+  'harmonic mean|调和平均',
+  'weighted average|加权平均',
+  'kernel regression|核回归',
+]
+
+/** Only a few terms of one question are widened, so a long question cannot pull in passages about everything. */
+const MAX_TERMS = 3
+/** Only a few spellings of one term are added. */
+const MAX_COUNTERPARTS = 3
+
+const LATIN = /[a-z]/u
+
+interface Term {
+  readonly english: readonly string[]
+  readonly chinese: readonly string[]
+  /** One pattern per English spelling: whole words, with any space, hyphen or underscore between them. */
+  readonly patterns: readonly RegExp[]
+}
+
+function patternOf(form: string): RegExp {
+  const words = form.split(/[\s-]+/u).map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
+  return new RegExp(`(?<![a-z0-9])${words.join('[\\s_-]*')}(?![a-z0-9])`, 'u')
+}
+
+const ALL: readonly Term[] = TERMS.map((line) => {
+  const forms = line.split('|')
+  const english = forms.filter((form) => LATIN.test(form))
+  return {
+    english,
+    chinese: forms.filter((form) => !LATIN.test(form)),
+    patterns: english.map(patternOf),
+  }
+})
+
+const CHINESE_FORMS: readonly string[] = [...new Set(ALL.flatMap((term) => term.chinese))]
+
+function normalized(text: string): string {
+  return text.normalize('NFKC').toLowerCase()
+}
+
+/** Marks a glossary term in the index, so it is its own word there and no question's word can match it by accident. */
+export const TERM_PREFIX = 'term:'
+
+/**
+ * The glossary's Chinese terms a passage holds, one word per occurrence, each marked with `TERM_PREFIX`.
+ *
+ * Indexed so a term's Chinese spelling is one word to look up, not the several character pairs it tokenizes to, which
+ * would count as several matched words and outweigh the question's own.
+ */
+export function glossaryWords(text: string): string[] {
+  const words: string[] = []
+  const plain = normalized(text)
+  for (const form of CHINESE_FORMS) {
+    for (let at = plain.indexOf(form); at !== -1; at = plain.indexOf(form, at + form.length)) {
+      words.push(`${TERM_PREFIX}${form}`)
+    }
+  }
+  return words
+}
+
+/** An English term of a question, and how Chinese text writes it. */
+export interface Counterpart {
+  /** The spelling the question used. */
+  readonly found: string
+  readonly chinese: readonly string[]
+}
+
+/**
+ * The glossary terms a question names in English, longest spelling first, with their Chinese spellings.
+ *
+ * Only English is widened to Chinese. A Chinese question already meets Chinese prose, and the English a Chinese
+ * course holds is mostly names in its code, so widening the other way brought code ahead of the explanation. A term
+ * the question already writes in Chinese too (`偏差校正（bias correction）`) needs nothing added, and a term inside
+ * a longer one that matched (`attention` inside `self-attention`) is not counted again.
+ */
+export function counterparts(question: string): readonly Counterpart[] {
+  const whole = normalized(question)
+  let rest = whole
+  const found: { readonly at: number; readonly term: Term; readonly form: string }[] = []
+  const spellings = ALL.flatMap((term) =>
+    term.english.map((form, index) => ({ term, form, pattern: term.patterns[index] as RegExp })),
+  ).sort((left, right) => right.form.length - left.form.length)
+  for (const { term, form, pattern } of spellings) {
+    if (found.some((kept) => kept.term === term)) continue
+    const match = pattern.exec(rest)
+    if (match === null) continue
+    // Blanked rather than cut, so a shorter term cannot match across the gap.
+    rest = `${rest.slice(0, match.index)}${' '.repeat(match[0].length)}${rest.slice(match.index + match[0].length)}`
+    if (term.chinese.length === 0 || term.chinese.some((chinese) => whole.includes(chinese)))
+      continue
+    found.push({ at: match.index, term, form })
+  }
+  return found
+    .sort((left, right) => left.at - right.at)
+    .slice(0, MAX_TERMS)
+    .map(({ term, form }) => ({ found: form, chinese: term.chinese.slice(0, MAX_COUNTERPARTS) }))
+}
+
+/**
+ * How many of the question's distinct words a passage holds, and out of how many.
+ *
+ * An English term of the question that the passage lacks still counts once when the passage writes it in Chinese.
+ * Once, however many spellings the passage holds, so a term's other spellings cannot make a passage look more on
+ * topic than the question's own words would.
+ */
+export function sharedWords(
+  question: string,
+  text: string,
+): { readonly found: number; readonly of: number } {
+  const wanted = new Set(tokenize(question))
+  if (wanted.size === 0) return { found: 0, of: 0 }
+  const present = new Set(tokenize(text))
+  let found = 0
+  for (const word of wanted) if (present.has(word)) found += 1
+  const plain = normalized(text)
+  for (const { found: form, chinese } of counterparts(question)) {
+    if (tokenize(form).some((word) => present.has(word))) continue
+    if (chinese.some((spelling) => plain.includes(spelling))) found += 1
+  }
+  return { found: Math.min(found, wanted.size), of: wanted.size }
+}

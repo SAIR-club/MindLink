@@ -52,6 +52,7 @@ import type { ModelSettings } from './model-settings.js'
 import { MAX_MATERIAL_BYTES, MaterialRefusal, parseMaterial } from './parse.js'
 import { sharingRoutes } from './sharing.js'
 import { sseResponse } from './sse.js'
+import { sharedWords } from './terms.js'
 import { coverage, tokenize } from './tokens.js'
 import { quizRoutes } from './quiz.js'
 import { elsewhereFor, heldNodes, recalledFor, understandingRoutes } from './understanding.js'
@@ -126,19 +127,16 @@ blocks 是可选内容块，每个议题最多 2 个，只在内容适合时用�
 {"type":"columns","label":"并列","note":"","columns":[{"title":"方案一","items":["要点"]}]}
 ${OUTLINE_RULES}`
 
-/** A passage needs two of the question's content words before it counts as being about that question. */
+/**
+ * A passage needs two of the question's content words before it counts as being about that question. A term the
+ * passage writes in the other language (`困惑度` for `perplexity`) counts as one of them.
+ */
 export function onTopic<T extends { readonly chunk: { readonly text: string } }>(
   question: string,
   hits: readonly T[],
 ): readonly T[] {
-  const wanted = new Set(tokenize(question))
-  if (wanted.size === 0) return hits
-  return hits.filter((hit) => {
-    const present = new Set(tokenize(hit.chunk.text))
-    let matched = 0
-    for (const word of wanted) if (present.has(word)) matched += 1
-    return matched >= 2
-  })
+  if (tokenize(question).length === 0) return hits
+  return hits.filter((hit) => sharedWords(question, hit.chunk.text).found >= 2)
 }
 
 function bytesOf(body: Readonly<Record<string, unknown>>): Uint8Array {

@@ -1,9 +1,11 @@
 import { CognitiveSession } from '@episteme/application'
 import {
   chunkText,
+  counterparts,
   MaterialStore,
   onTopic,
   parseMaterial,
+  sharedWords,
   tokenize,
   workbenchScene,
 } from '@mindlink/workbench'
@@ -20,6 +22,11 @@ import { describe, expect, it } from 'vitest'
  * characters, so `缩放点积` matched nothing as a term; formulas and code spelled a word differently from the
  * question (`$\beta_1$` against `β1`, `nn.LayerNorm` against `LayerNorm`); and passages ran across headings, while a
  * `# comment` inside code was taken for a heading.
+ *
+ * A later change let English terms find passages that write them only in Chinese (`perplexity` for `困惑度`), through
+ * a glossary of course terms, and let a space of one or two big files give an answer more than three of its passages.
+ * On the same chapters, ten questions that name a term in English went from recall@6 0.40 to 0.80; the 34 Chinese
+ * questions stayed at 0.97. With the chapters joined into one file, the Chinese questions rose from 0.91 to 0.97.
  *
  * The notes in `chinese-study-notes` are short paraphrases written for this test, with the same mix of prose,
  * formulas and code.
@@ -65,6 +72,11 @@ const CASES: readonly (readonly [string, string, readonly string[]])[] = [
   ['Adam 和 RMSProp 有什么不同', 'optimization', ['和 RMSProp 的区别在于']],
   ['Yogi 改进了 Adam 的哪里', 'optimization', ['Yogi 改写了二阶矩的更新']],
   ['v_bias_corr 是怎么算的', 'optimization', ['v_bias_corr = v / (1 - beta1']],
+  // English terms whose answering passage writes them only in Chinese.
+  ['why does Transformer need positional encoding', 'attention', ['自注意力本身对词的顺序不敏感']],
+  ['how to schedule the learning rate with warmup', 'optimization', ['先预热再余弦衰减']],
+  ['what is truncated backpropagation through time', 'rnn-language-model', ['常见的处理是截断']],
+  ['hidden state 和 hidden layer 的区别', 'rnn-language-model', ['注意隐藏层和隐状态不是一回事']],
 ]
 
 describe('Chinese study text is tokenized for search', () => {
@@ -87,6 +99,34 @@ describe('Chinese study text is tokenized for search', () => {
   })
 })
 
+describe('English terms reach Chinese passages', () => {
+  it('names the Chinese spellings of an English term the question uses', () => {
+    expect(counterparts('perplexity 怎么理解')).toEqual([
+      { found: 'perplexity', chinese: ['困惑度'] },
+    ])
+    // `attention` inside `self-attention` is the one term `自注意力`, not also `注意力`.
+    expect(counterparts('self-attention 的复杂度').map((term) => term.chinese)).toEqual([
+      ['自注意力'],
+    ])
+    // A question that already writes the term in Chinese needs nothing added.
+    expect(counterparts('Adam 为什么要做偏差校正（bias correction）')).toEqual([])
+  })
+
+  it('counts a term once, however many of its spellings a passage holds', () => {
+    // Both Chinese spellings of both terms are one shared word each, never four.
+    expect(
+      sharedWords(
+        'layer normalization vs batch normalization',
+        '层规范化，层归一化；批量规范化，批量归一化',
+      ).found,
+    ).toBe(2)
+    // Its Chinese spelling alone is one shared word, and a passage needs two to be on topic.
+    expect(
+      onTopic('what does perplexity measure', [{ chunk: { text: '困惑度，困惑度' } }]),
+    ).toEqual([])
+  })
+})
+
 describe('Chinese notes are cut into passages', () => {
   it('does not take a comment in code for a heading', () => {
     const text = '# 掩蔽\n\n说明。\n\n```python\n# 有效长度以外的位置\nmask = x\n```\n\n后文。'
@@ -101,6 +141,20 @@ describe('Chinese notes are cut into passages', () => {
     expect(
       passages.filter((chunk) => chunk.section === '甲').every((c) => !c.text.includes('乙')),
     ).toBe(true)
+  })
+})
+
+describe('A space of one big file', () => {
+  it('gives an answer more than three of its passages', async () => {
+    const session = await CognitiveSession.open({ scene: workbenchScene })
+    const store = await MaterialStore.open(session.sceneLog('materials'))
+    const sections = Array.from(
+      { length: 8 },
+      (_, index) => `## 第${index + 1}节\n\n${'注意力把查询和键的相似度变成权重。'.repeat(40)}`,
+    )
+    const parsed = await parseMaterial('course.md', Buffer.from(sections.join('\n\n')))
+    await store.add({ owner: 'learner', space: 'one', title: 'course', parsed, at: 0 })
+    expect(store.search('learner', 'one', '注意力的权重怎么来').length).toBe(6)
   })
 })
 
@@ -130,10 +184,10 @@ describe('Chinese study questions find their passage', () => {
         reciprocal += 1 / rank
       }
     }
-    // Before this change: recall 0.75 and MRR 0.75 here; now 0.92 and 0.90. Two misses stay: the notes never say
-    // `Zipf`, and the perplexity passage shares one word with its question where the answer route asks for two.
-    expect(missed).toEqual(['Zipf 定律是什么', 'perplexity 怎么理解'])
-    expect(found / CASES.length).toBeGreaterThanOrEqual(0.9)
-    expect(reciprocal / CASES.length).toBeGreaterThanOrEqual(0.85)
+    // Before the glossary: recall 0.79 and MRR 0.77 here, the four English questions all missed; now 0.96 and 0.96.
+    // One miss stays: the perplexity passage shares one term with its question where the answer route asks for two.
+    expect(missed).toEqual(['perplexity 怎么理解'])
+    expect(found / CASES.length).toBeGreaterThanOrEqual(0.95)
+    expect(reciprocal / CASES.length).toBeGreaterThanOrEqual(0.95)
   })
 })

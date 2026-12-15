@@ -3,7 +3,8 @@ import MiniSearch from 'minisearch'
 import type { SceneLog } from '@episteme/application'
 import { chunkText, type Chunk, type PageSpan } from './chunk.js'
 import type { MaterialKind, ParsedMaterial } from './parse.js'
-import { coverage, tokenize } from './tokens.js'
+import { counterparts, glossaryWords, sharedWords, TERM_PREFIX } from './terms.js'
+import { tokenize } from './tokens.js'
 
 /**
  * The material of each person's spaces, kept in the graph's own file.
@@ -41,7 +42,10 @@ export interface SearchHit {
 }
 
 const SCHEMA_VERSION = 1
+/** Passages one material gives an answer when the space has several; a space of one or two files gives more. */
 const MAX_HITS_PER_MATERIAL = 3
+/** The Chinese spelling of an English term of the question weighs half as much as the question's own words. */
+const COUNTERPART_WEIGHT = 0.5
 
 function digestOf(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
@@ -50,6 +54,7 @@ function digestOf(text: string): string {
 interface IndexedChunk {
   readonly id: string
   readonly text: string
+  readonly terms: string
   readonly title: string
   readonly material: string
   readonly chunk: number
@@ -174,13 +179,38 @@ export class MaterialStore {
   /** The passages of a space that best match `query`, best first, each with how much of the query it holds. */
   search(owner: string, space: string, query: string, limit = 6): readonly SearchHit[] {
     const index = this.#indexOf(owner, space)
+    const fuzzy = (term: string): number | false => (/^[a-z]{5,}$/.test(term) ? 0.2 : false)
+    const others = counterparts(query).flatMap((counterpart) =>
+      counterpart.chinese.map((spelling) => `${TERM_PREFIX}${spelling}`),
+    )
+    const results = index.search(
+      others.length === 0
+        ? query
+        : {
+            combineWith: 'OR',
+            queries: [
+              query,
+              {
+                queries: others,
+                // Each is one word of `terms` already, as `glossaryWords` wrote it.
+                tokenize: (word: string) => [word],
+                fields: ['terms'],
+                boost: { terms: COUNTERPART_WEIGHT },
+              },
+            ],
+          },
+      { combineWith: 'OR', fuzzy, boost: { title: 0.5 } },
+    )
+    // Each other material that matched keeps a place, so one or two big files can fill the rest; with many, three
+    // apiece keeps the answer from leaning on one file.
+    const matched = new Set(results.map((result) => result['material'] as string)).size
+    const perMaterialLimit = Math.max(MAX_HITS_PER_MATERIAL, limit - (matched - 1))
     const perMaterial = new Map<string, number>()
     const hits: SearchHit[] = []
-    const fuzzy = (term: string): number | false => (/^[a-z]{5,}$/.test(term) ? 0.2 : false)
-    for (const result of index.search(query, { combineWith: 'OR', fuzzy, boost: { title: 0.5 } })) {
+    for (const result of results) {
       const materialId = result['material'] as string
       const used = perMaterial.get(materialId) ?? 0
-      if (used >= MAX_HITS_PER_MATERIAL) continue
+      if (used >= perMaterialLimit) continue
       const material = this.#materials.get(materialId)
       const chunk =
         material === undefined
@@ -188,12 +218,8 @@ export class MaterialStore {
           : chunkText(material.text, material.pages)[result['chunk'] as number]
       if (material === undefined || chunk === undefined) continue
       perMaterial.set(materialId, used + 1)
-      hits.push({
-        material,
-        chunk,
-        score: result.score,
-        coverage: coverage(query, `${material.title}\n${chunk.text}`),
-      })
+      const { found, of } = sharedWords(query, `${material.title}\n${chunk.text}`)
+      hits.push({ material, chunk, score: result.score, coverage: of === 0 ? 0 : found / of })
       if (hits.length >= limit) break
     }
     return hits
@@ -214,9 +240,11 @@ export class MaterialStore {
     const existing = this.#indexes.get(key)
     if (existing !== undefined) return existing
     const index = new MiniSearch<IndexedChunk>({
-      fields: ['text', 'title'],
+      fields: ['text', 'title', 'terms'],
       storeFields: ['material', 'chunk'],
-      tokenize,
+      // `terms` holds the glossary terms a passage writes in Chinese, kept apart so they do not make `text` longer.
+      tokenize: (text, field) => (field === 'terms' ? glossaryWords(text) : tokenize(text)),
+      searchOptions: { tokenize, fields: ['text', 'title'] },
       // `tokenize` has already lowercased and normalized.
       processTerm: (term) => term,
     })
@@ -225,6 +253,7 @@ export class MaterialStore {
         chunkText(material.text, material.pages).map((chunk) => ({
           id: `${material.id}:${chunk.index}`,
           text: chunk.text,
+          terms: chunk.text,
           title: material.title,
           material: material.id,
           chunk: chunk.index,
