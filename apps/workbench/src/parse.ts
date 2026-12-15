@@ -113,7 +113,72 @@ export async function parseMaterial(fileName: string, bytes: Uint8Array): Promis
     throw new MaterialRefusal('too_large', '文件超过 20 MB。请拆分后再上传。')
   }
   if (kind === 'pdf') return readPdf(bytes)
-  const text = decode(bytes)
+  const decoded = decode(bytes)
+  const text = kind === 'markdown' ? cleanObsidianMarkdown(decoded) : decoded
   if (text.trim() === '') throw new MaterialRefusal('empty', '这个文件没有内容。')
   return { kind, text }
+}
+
+/** Files an embed shows as a picture, a player or a viewer: in text they are nothing to read. */
+const EMBEDDED_FILE =
+  /\.(?:png|jpe?g|gif|svg|webp|bmp|avif|tiff?|pdf|mp3|wav|m4a|ogg|flac|webm|mp4|mov|mkv|canvas|excalidraw)$/iu
+const FENCE = /^ {0,3}(`{3,}|~{3,})/u
+/** A code span, an Obsidian comment, or a wikilink or embed, in that order, so code is matched and kept first. */
+const INLINE = /(`+)[^`]*?\1|%%[\s\S]*?%%|(!?)\[\[([^[\]\n]+?)\]\]/gu
+
+/** What Obsidian shows for `[[target]]`, `[[target|alias]]`, `[[note#heading]]` and `[[note#^block]]`. */
+function shownLink(inner: string): string {
+  const bar = inner.indexOf('|')
+  if (bar >= 0) return inner.slice(bar + 1).trim()
+  const [note = '', ...rest] = inner.replace(/#\^[^#]*$/u, '').split('#')
+  return [note, ...rest]
+    .map((part) => part.trim())
+    .filter((part) => part !== '')
+    .join(' > ')
+}
+
+function cleanProse(prose: string): string {
+  return prose
+    .replace(INLINE, (whole, code: string | undefined, bang: string, inner: string | undefined) => {
+      if (code !== undefined) return whole
+      if (inner === undefined) return ''
+      const target = inner.split('|')[0]?.split('#')[0]?.trim() ?? ''
+      if (bang === '!' && EMBEDDED_FILE.test(target)) return ''
+      return shownLink(inner)
+    })
+    .replace(/^[ \t]+$/gmu, '')
+    .replace(/\n{3,}/gu, '\n\n')
+}
+
+/**
+ * The text of an Obsidian note as the note reads: no YAML front matter, a wikilink as the words it shows, an embedded
+ * picture or PDF as nothing, comments (`%%…%%`) gone. Fenced code and code spans stay exactly as written; tags stay.
+ *
+ * Material keeps this text, so every chunk and every quoted citation points at what the person reads in it.
+ */
+export function cleanObsidianMarkdown(markdown: string): string {
+  let body = markdown
+  const frontMatter = /^---[ \t]*\n(?:[\s\S]*?\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/u.exec(body)
+  if (frontMatter !== null) body = body.slice(frontMatter[0].length).replace(/^\n+/u, '')
+  const segments: { code: boolean; lines: string[] }[] = []
+  let fence: string | undefined
+  for (const line of body.split('\n')) {
+    const marker = FENCE.exec(line)?.[1]
+    const code = fence !== undefined || marker !== undefined
+    const last = segments.at(-1)
+    if (last?.code === code && !(fence === undefined && marker !== undefined)) last.lines.push(line)
+    else segments.push({ code, lines: [line] })
+    if (fence === undefined) fence = marker
+    else if (
+      marker !== undefined &&
+      marker[0] === fence[0] &&
+      marker.length >= fence.length &&
+      line.trim() === marker
+    ) {
+      fence = undefined
+    }
+  }
+  return segments
+    .map(({ code, lines }) => (code ? lines.join('\n') : cleanProse(lines.join('\n'))))
+    .join('\n')
 }
