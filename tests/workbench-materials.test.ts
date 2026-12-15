@@ -48,11 +48,19 @@ function pdfOf(pages: readonly string[]): Uint8Array {
 /**
  * A PDF whose Chinese is set in a CID font, the way Chinese PDFs are. `identity` writes it as modern tools do:
  * `Identity-H` with a ToUnicode map, which an extractor can read. `predefined` writes it as older tools do: a
- * non-embedded Adobe font under the `UniGB-UCS2-H` CMap, readable only with that CMap's data.
+ * non-embedded Adobe font under a predefined CMap, `UniGB-UCS2-H` unless `encoding` names another, readable only
+ * with that CMap's data. A page is its text, written as UCS-2, or `{ hex }`, its codes as they are in the font's
+ * encoding.
  */
-function chinesePdfOf(pages: readonly string[], style: 'identity' | 'predefined'): Uint8Array {
-  const hex = (text: string): string =>
-    [...text].map((char) => char.charCodeAt(0).toString(16).padStart(4, '0')).join('')
+function chinesePdfOf(
+  pages: readonly (string | { readonly hex: string })[],
+  style: 'identity' | 'predefined',
+  encoding = 'UniGB-UCS2-H',
+): Uint8Array {
+  const hex = (text: string | { readonly hex: string }): string =>
+    typeof text === 'string'
+      ? [...text].map((char) => char.charCodeAt(0).toString(16).padStart(4, '0')).join('')
+      : text.hex
   const objects: string[] = []
   const add = (body: string): number => objects.push(body)
   const catalog = add('')
@@ -70,7 +78,7 @@ function chinesePdfOf(pages: readonly string[], style: 'identity' | 'predefined'
     toUnicode = ` /ToUnicode ${add(`<< /Length ${map.length} >>\nstream\n${map}\nendstream`)} 0 R`
   }
   const font = add(
-    `<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /${style === 'identity' ? 'Identity-H' : 'UniGB-UCS2-H'} /DescendantFonts [${cidFont} 0 R]${toUnicode} >>`,
+    `<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /${style === 'identity' ? 'Identity-H' : encoding} /DescendantFonts [${cidFont} 0 R]${toUnicode} >>`,
   )
   const kids = pages.map((text) => {
     const stream = `BT /F1 18 Tf 50 750 Td <${hex(text)}> Tj ET`
@@ -215,10 +223,47 @@ describe('parsing', () => {
     )
   })
 
-  it('does not call a Chinese PDF in an older encoding a scan', async () => {
+  it('reads a Chinese PDF in an older encoding with its character map, page by page', async () => {
+    const parsed = await parseMaterial(
+      '旧.pdf',
+      chinesePdfOf(
+        [
+          '自注意力本身不区分词的顺序，因此需要位置编码。',
+          '旋转位置编码把相对位置写进注意力分数。',
+        ],
+        'predefined',
+      ),
+    )
+    expect(parsed.pages?.map((page) => page.page)).toEqual([1, 2])
+    const [first, second] = parsed.pages!
+    expect(parsed.text.slice(first!.start, first!.end)).toBe(
+      '自注意力本身不区分词的顺序，因此需要位置编码。',
+    )
+    expect(parsed.text.slice(second!.start, second!.end)).toBe(
+      '旋转位置编码把相对位置写进注意力分数。',
+    )
+  })
+
+  it('reads a Chinese PDF whose codes are GBK', async () => {
+    // 多头注意力把表示投到几个子空间里分别计算。, as GBK bytes.
+    const gbk =
+      'B6E0CDB7D7A2D2E2C1A6B0D1B1EDCABECDB6B5BDBCB8B8F6D7D3BFD5BCE4C0EFB7D6B1F0BCC6CBE3A1A3'
+    const parsed = await parseMaterial(
+      '旧.pdf',
+      chinesePdfOf([{ hex: gbk }], 'predefined', 'GBK-EUC-H'),
+    )
+    expect(parsed.text).toBe('多头注意力把表示投到几个子空间里分别计算。')
+    expect(parsed.pages?.map((page) => page.page)).toEqual([1])
+  })
+
+  it('does not call a Chinese PDF a scan when its character map is not one it has', async () => {
     const refused = await parseMaterial(
       '旧.pdf',
-      chinesePdfOf(['自注意力本身不区分词的顺序，因此需要位置编码。'], 'predefined'),
+      chinesePdfOf(
+        ['自注意力本身不区分词的顺序，因此需要位置编码。'],
+        'predefined',
+        'UniGB-Missing-H',
+      ),
     ).then(
       () => undefined,
       (error: unknown) => error as MaterialRefusal,
