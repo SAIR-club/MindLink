@@ -10,6 +10,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "start": "node scripts/start.mjs",
     "build": "tsc -b && pnpm --filter @mindlink/workbench-web build",
     "clean": "tsc -b --clean",
     "typecheck": "tsc -b --force",
