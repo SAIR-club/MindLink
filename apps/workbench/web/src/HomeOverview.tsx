@@ -8,7 +8,7 @@ import {
   type Understanding,
 } from './api.js'
 import type { Place } from './routes.js'
-import { messageOf } from './Turns.js'
+import { messageOf } from './turnLinks.js'
 
 interface SpaceSnapshot {
   readonly space: Space

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, type HeldNode, type PendingCandidate } from './api.js'
 import { mergeUnderstandingLabels } from './mergeLabels.js'
 import { InlineMarkdown, plainText } from './Markdown.js'
-import { messageOf } from './Turns.js'
+import { messageOf } from './turnLinks.js'
 import { wordsOf } from './Understanding.js'
 
 /** A candidate to decide, with the links that wait on it. */

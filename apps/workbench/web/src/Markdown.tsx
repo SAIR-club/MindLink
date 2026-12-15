@@ -1,7 +1,7 @@
 import ReactMarkdown from 'react-markdown'
-import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
+import { useMath } from './math.js'
 import { texDelimiters } from './texDelimiters.js'
 
 export { plainText } from './plainText.js'
@@ -40,15 +40,18 @@ const UNWRAPPED = [
  * from the syntax tree and drops raw HTML.
  */
 export function InlineMarkdown({ text }: { text: string }) {
+  const markdown = texDelimiters(text)
+  const math = useMath(markdown)
   return (
     <span className="inline-markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeKatex]}
+        rehypePlugins={math.rehypePlugins}
+        components={math.pending}
         disallowedElements={UNWRAPPED}
         unwrapDisallowed
       >
-        {texDelimiters(text)}
+        {markdown}
       </ReactMarkdown>
     </span>
   )

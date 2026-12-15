@@ -14,7 +14,7 @@ import {
   interpretDistillResult,
   type TranscriptImportResult,
 } from './transcriptImport.js'
-import { messageOf } from './Turns.js'
+import { messageOf } from './turnLinks.js'
 import { importable } from './folderImport.js'
 
 /** What the space learns from: every file, with what it holds, and the ways to add, replace and remove one. */
