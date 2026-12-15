@@ -12,11 +12,14 @@ export function QuizPanel(props: {
   /** Without a model only blanks can be asked, and they are checked against the quote. */
   simulated: boolean
   shaky: number
+  /** An answer, or the person setting one aside, changed where an item stands. */
   onAnswered: () => void
 }) {
   const [round, setRound] = useState<QuizRound>()
   const [index, setIndex] = useState(0)
   const [result, setResult] = useState<QuizResult>()
+  // The person's say that the question itself was wrong: the answer then counts nowhere, and stays on record.
+  const [disputed, setDisputed] = useState(false)
   const [working, setWorking] = useState(false)
   const [note, setNote] = useState<string>()
 
@@ -32,6 +35,7 @@ export function QuizPanel(props: {
         setRound(started)
         setIndex(0)
         setResult(undefined)
+        setDisputed(false)
         setNote(
           started.notice ??
             (started.questions.length === 0 ? '这些理解在材料里找不到可以出题的出处。' : undefined),
@@ -44,6 +48,7 @@ export function QuizPanel(props: {
   const current = round?.questions[index]
   const next = (): void => {
     setResult(undefined)
+    setDisputed(false)
     setIndex((at) => at + 1)
   }
 
@@ -110,6 +115,30 @@ export function QuizPanel(props: {
               text={result.feedback.segments.map((segment) => segment.text).join('')}
             />
           )}
+          {judged(result) && (
+            <p className="hint dispute">
+              {disputed && '你标记这道题有问题，不计入。'}
+              <button
+                type="button"
+                className="link"
+                disabled={working}
+                onClick={() => {
+                  setWorking(true)
+                  setNote(undefined)
+                  api
+                    .disputeQuiz(current.attempt, !disputed)
+                    .then(() => {
+                      setDisputed(!disputed)
+                      props.onAnswered()
+                    })
+                    .catch((error: unknown) => setNote(messageOf(error)))
+                    .finally(() => setWorking(false))
+                }}
+              >
+                {disputed ? '撤回标记' : '这道题有问题'}
+              </button>
+            </p>
+          )}
           <p className="decisions">
             <button type="button" onClick={next}>
               {index + 1 < round.questions.length ? '下一题' : '结束'}
@@ -121,6 +150,9 @@ export function QuizPanel(props: {
     </section>
   )
 }
+
+const judged = (result: QuizResult): boolean =>
+  result.correct !== undefined || result.estimate !== undefined
 
 const outcomeOf = (result: QuizResult): string =>
   result.correct === true || result.estimate === 'correct'

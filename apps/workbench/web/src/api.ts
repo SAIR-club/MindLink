@@ -887,6 +887,8 @@ export const api = {
     scene('/quiz/start', { space, ...choice }) as Promise<QuizRound>,
   answerQuiz: (attempt: string, response: string) =>
     scene('/quiz/answer', { attempt, response }) as Promise<QuizResult>,
+  disputeQuiz: (attempt: string, disputed: boolean) =>
+    scene('/quiz/dispute', { attempt, disputed }) as Promise<{ standing: QuizStanding }>,
   createPlan: (space: string, topic: string, minutes: number, workflow: string) =>
     scene('/plans', { space, topic, minutes, workflow }) as Promise<PlanProposal>,
   updatePlan: (
