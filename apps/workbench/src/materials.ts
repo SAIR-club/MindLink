@@ -233,6 +233,12 @@ export class MaterialStore {
   readonly #keeping = new Map<string, ReturnType<typeof setTimeout>>()
   /** How many passages each material has, counted once: a list of hundreds would cut every file again each time. */
   readonly #chunkCounts = new WeakMap<Material, number>()
+  /**
+   * The passages and heading paths of the materials searches have found, cut once rather than again for every
+   * question: a large library's search spent a fifth of its time on them.
+   */
+  readonly #chunks = new WeakMap<Material, readonly Chunk[]>()
+  readonly #paths = new WeakMap<Material, (at: number) => readonly string[]>()
   #tail: Promise<unknown> = Promise.resolve()
 
   private constructor(log: SceneLog, options: StoreOptions) {
@@ -450,17 +456,10 @@ export class MaterialStore {
     // `v_bias_corr`, `bias=False`). A passage that holds some of the question's words only in its code keeps less of
     // its score, down to `CODE_PENALTY` when its prose holds none of them.
     const prose = !/[`_=]|[a-z]\.[a-z]|\w\(/iu.test(query)
-    const chunksOf = new Map<string, readonly Chunk[]>()
-    const pathsOf = new Map<string, (at: number) => readonly string[]>()
     const passageOf = (result: (typeof results)[number]) => {
       const material = this.#materials.get(result['material'] as string)
       if (material === undefined) return undefined
-      let chunks = chunksOf.get(material.id)
-      if (chunks === undefined) {
-        chunks = chunkText(material.text, material.pages)
-        chunksOf.set(material.id, chunks)
-      }
-      const chunk = chunks[result['chunk'] as number]
+      const chunk = this.#chunksOf(material)[result['chunk'] as number]
       return chunk === undefined ? undefined : { material, chunk }
     }
     // A passage in a chapter's exercises, summary or references keeps less of its score, unless the question asks for
@@ -469,10 +468,10 @@ export class MaterialStore {
     const weightOf = (kind: SectionKind | undefined): number =>
       kind === undefined || asksFor(query, kind) ? 1 : SECTION_WEIGHT[kind]
     const sectionWeight = ({ material, chunk }: { material: Material; chunk: Chunk }): number => {
-      let paths = pathsOf.get(material.id)
+      let paths = this.#paths.get(material)
       if (paths === undefined) {
         paths = headingPaths(material.text)
-        pathsOf.set(material.id, paths)
+        this.#paths.set(material, paths)
       }
       const kindAt = (at: number) =>
         paths(at)
@@ -571,6 +570,16 @@ export class MaterialStore {
       this.#chunkCounts.set(material, count)
     }
     return count
+  }
+
+  #chunksOf(material: Material): readonly Chunk[] {
+    let chunks = this.#chunks.get(material)
+    if (chunks === undefined) {
+      chunks = chunkText(material.text, material.pages)
+      this.#chunks.set(material, chunks)
+      this.#chunkCounts.set(material, chunks.length)
+    }
+    return chunks
   }
 
   #documentsOf(material: Material): IndexedChunk[] {
