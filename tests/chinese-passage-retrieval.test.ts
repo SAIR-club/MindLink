@@ -44,6 +44,15 @@ import { describe, expect, it } from 'vitest'
  * question kept its answer. Passages that write the question's words only in code (`v_bias_corr`) now rank below
  * prose that writes them, which brought `Adam bias correction` its answer (27 of 27 single-term questions).
  *
+ * English questions were then measured on 30 (the ten above and twenty more about the same chapters) and 41 questions
+ * the chapters cannot answer, ten of them in English. Answered with the right passage went from 22 to 26 of 30 and
+ * recall@6 from 0.83 to 0.97, the ten from 7 to 8 and 0.80 to 0.90; `how does BERT masked language modeling work`,
+ * once answered through `language` in a label beside `语言模型`, no longer is. The fixes: an English term of several
+ * words is one term, and every one of its words is found when a passage writes the term in Chinese; plurals; terms
+ * the textbook pairs with English (`语言建模`, `分离梯度`, `常规截断`); `$\beta_1$` read also as `beta1`; the
+ * Chinese spelling weighing 1.5 times the question's own words rather than half, and generic words half. Chinese and
+ * single-term questions kept their numbers.
+ *
  * The notes in `chinese-study-notes` are short paraphrases written for this test, with the same mix of prose,
  * formulas and code.
  */
@@ -129,13 +138,14 @@ describe('English terms reach Chinese passages', () => {
   })
 
   it('counts a term once, however many of its spellings a passage holds', () => {
-    // Both Chinese spellings of both terms are one shared word each, never four.
+    // Both Chinese spellings of both terms find the three words the terms are written with, each once: `layer`,
+    // `normalization` and `batch`, never more for the second spelling or the word the two terms share.
     expect(
       sharedWords(
         'layer normalization vs batch normalization',
         '层规范化，层归一化；批量规范化，批量归一化',
-      ).found,
-    ).toBe(2)
+      ),
+    ).toEqual({ found: 3, of: 4 })
     // Its Chinese spelling alone is one shared word, and a passage needs two to be on topic.
     expect(
       onTopic('what does perplexity measure', [{ chunk: { text: '困惑度，困惑度' } }]),
@@ -349,5 +359,69 @@ describe('a question in prose', () => {
     await store.add({ owner: 'me', space: 's', title: 'adam', parsed, at: 0 })
     const hits = store.search('me', 's', 'Adam bias correction')
     expect(hits[0]?.chunk.section).toBe('小结')
+  })
+})
+
+describe('English questions over Chinese passages', () => {
+  it('reads a subscripted Greek letter as code and English write it', () => {
+    expect(tokenize('$\\beta_1 = 0.9$')).toEqual(expect.arrayContaining(['beta', 'beta1']))
+    expect(tokenize('β_{2} 取 0.999')).toEqual(expect.arrayContaining(['beta', 'beta2']))
+    // Only a Greek letter: `x_1` is not a word.
+    expect(tokenize('$x_1$')).not.toContain('x1')
+  })
+
+  it('knows the plural of a term and the textbook spellings of its terms', () => {
+    expect(counterparts('why use multiple attention heads')).toEqual([
+      { found: 'attention heads', chinese: ['注意力头'] },
+    ])
+    expect(
+      counterparts('why is Laplace smoothing a poor fit for language modeling').map(
+        (term) => term.chinese,
+      ),
+    ).toEqual([['拉普拉斯平滑'], ['语言模型', '语言建模']])
+    expect(
+      counterparts('why detach gradients in an RNN').map((term) => term.chinese),
+    ).toContainEqual(['分离梯度'])
+  })
+
+  it('finds every word of an English term a passage writes in Chinese', () => {
+    expect(sharedWords('randomized truncation 有什么问题', '随机截断在理论上具有吸引力')).toEqual({
+      found: 2,
+      of: 3,
+    })
+  })
+
+  it('counts an English term of several words as one term, not also its words', () => {
+    // `language` in a label is part of `language modeling`, already met by `语言模型`: one term, so off topic.
+    const label = {
+      chunk: { text: '# 语言模型\n:label:`sec_language_model`\n\n语言模型估计序列的联合概率。' },
+    }
+    expect(sharedTerms('how does BERT masked language modeling work', label.chunk.text)).toBe(1)
+    expect(onTopic('how does BERT masked language modeling work', [label])).toEqual([])
+    // Two terms, each written in Chinese, still carry a question.
+    const answer = {
+      chunk: { text: '循环神经网络中矩阵的高次幂会以梯度消失或梯度爆炸的形式表现。' },
+    }
+    expect(onTopic('why do RNNs suffer from vanishing gradients', [answer])).toEqual([answer])
+  })
+
+  it('ranks the Chinese prose on a term above code that writes a generic word of the question', async () => {
+    const session = await CognitiveSession.open({ scene: workbenchScene })
+    const store = await MaterialStore.open(session.sceneLog('materials'))
+    const add = async (title: string, text: string) => {
+      const parsed = await parseMaterial(`${title}.md`, Buffer.from(text))
+      await store.add({ owner: 'me', space: 's', title, parsed, at: 0 })
+    }
+    await add(
+      'code',
+      '## 实现\n\n```python\nvalues = model(X)\nprint(values.shape)\n```\n\n训练时记录损失的变化。',
+    )
+    await add(
+      'notes',
+      '## 随机截断\n\n随机截断用一个随机变量替换梯度，它在预期中是正确的，但会截断序列。',
+    )
+    await add('other', '## 小批量\n\n训练时每一步都按小批量更新参数，再记录损失的变化。')
+    const hits = store.search('me', 's', 'what values does randomized truncation use')
+    expect(hits[0]?.material.title).toBe('notes')
   })
 })
