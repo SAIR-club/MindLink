@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import MiniSearch from 'minisearch'
-import type { SceneLog } from '@episteme/application'
+import type { SceneLog, SceneWrites } from '@episteme/application'
 import { chunkText, headingPaths, proseOf, type Chunk, type PageSpan } from './chunk.js'
 import type { MaterialKind, NoteLink, ParsedMaterial } from './parse.js'
 import { asksFor, sectionKind, type SectionKind } from './sections.js'
@@ -192,6 +192,20 @@ export class MaterialStore {
     return [...this.#materials.values()].find(
       (material) => material.owner === owner && material.title.toLowerCase() === wanted,
     )
+  }
+
+  /**
+   * Whose material a space holds, or `undefined` when it holds none or, which never happens, more than one person's.
+   * A space's id is random and kept in its person's own records, so a caller that can read the space is its person;
+   * an MCP tool, which has no actor of its own to pass, names the owner this way.
+   */
+  ownerOf(space: string): string | undefined {
+    const owners = new Set(
+      [...this.#materials.values()]
+        .filter((material) => material.space === space)
+        .map((material) => material.owner),
+    )
+    return owners.size === 1 ? [...owners][0] : undefined
   }
 
   /** Keeps a material, or finds the one in this space with the same words and keeps nothing new. */
@@ -610,5 +624,23 @@ export class MaterialStore {
     await this.#log.replace([...next.values()].map((material) => this.#line(material)))
     this.#materials.clear()
     for (const [id, material] of next) this.#materials.set(id, material)
+  }
+}
+
+/**
+ * The one material store of a service, shared by its routes and its MCP tools. Only a route can open it, because only
+ * a route has the scene's logs; a tool reads it once a route has, which the page and the service's start both do.
+ */
+export class MaterialAccess {
+  #opened: Promise<MaterialStore> | undefined
+
+  of(writes: SceneWrites): Promise<MaterialStore> {
+    this.#opened ??= MaterialStore.open(writes.log('materials'))
+    return this.#opened
+  }
+
+  /** The store once a route opened it, else `undefined`. */
+  opened(): Promise<MaterialStore> | undefined {
+    return this.#opened
   }
 }

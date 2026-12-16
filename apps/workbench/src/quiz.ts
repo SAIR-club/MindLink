@@ -86,6 +86,59 @@ export function outcomeOf(attempt: QuizAttempt): Estimate | undefined {
   return attempt.estimate
 }
 
+/** The answers given on an understanding, oldest first. */
+function answeredOn(node: string, attempts: readonly QuizAttempt[]): readonly QuizAttempt[] {
+  return attempts
+    .filter((attempt) => attempt.node === node && attempt.answeredAt !== undefined)
+    .sort((left, right) => (left.answeredAt ?? 0) - (right.answeredAt ?? 0))
+}
+
+/** The answers on an understanding that count: judged, and not from a question the person disputed. Oldest first. */
+function judgedOn(
+  node: string,
+  attempts: readonly QuizAttempt[],
+  disputed: ReadonlySet<string>,
+): readonly QuizAttempt[] {
+  return answeredOn(node, attempts)
+    .filter((attempt) => !disputed.has(attempt.id))
+    .filter((attempt) => outcomeOf(attempt) !== undefined)
+}
+
+/** The answer `standingOf` goes by: the latest one that counts, or `undefined` when none does. */
+export function latestJudged(
+  node: string,
+  attempts: readonly QuizAttempt[],
+  disputed: ReadonlySet<string> = new Set(),
+): QuizAttempt | undefined {
+  return judgedOn(node, attempts, disputed).at(-1)
+}
+
+/** The person's own answers in a space. */
+export function attemptsIn(view: SceneView, space: string): readonly QuizAttempt[] {
+  return view.records
+    .list(QUIZ_PREFIX)
+    .map((record) => record.value as QuizAttempt)
+    .filter((attempt) => attempt.space === space)
+}
+
+/** The answers the person said came from a wrong question. */
+export function disputedIn(view: SceneView): ReadonlySet<string> {
+  return disputedAttempts(view.records.list(DISPUTE_PREFIX))
+}
+
+/** How each of these understandings stands in practice, as the quiz marks beside them show it. */
+export function standingsIn(
+  view: SceneView,
+  space: string,
+  nodes: readonly { readonly nodeId: string }[],
+): ReadonlyMap<string, QuizStanding> {
+  const attempts = attemptsIn(view, space)
+  const disputed = disputedIn(view)
+  return new Map(
+    nodes.map((node) => [node.nodeId, standingOf(node.nodeId, attempts, disputed)] as const),
+  )
+}
+
 /**
  * The shaky rule: the latest judged answer decides. One right answer after wrong ones reads as steady again, because
  * that is what the latest evidence says; the history stays on record for whoever reads it. Answers the person said
@@ -96,14 +149,9 @@ export function standingOf(
   attempts: readonly QuizAttempt[],
   disputed: ReadonlySet<string> = new Set(),
 ): QuizStanding {
-  const answered = attempts
-    .filter((attempt) => attempt.node === node && attempt.answeredAt !== undefined)
-    .sort((left, right) => (left.answeredAt ?? 0) - (right.answeredAt ?? 0))
-  const practicedAt = answered.at(-1)?.answeredAt
+  const practicedAt = answeredOn(node, attempts).at(-1)?.answeredAt
   const practiced = practicedAt === undefined ? {} : { practicedAt }
-  const judged = answered
-    .filter((attempt) => !disputed.has(attempt.id))
-    .filter((attempt) => outcomeOf(attempt) !== undefined)
+  const judged = judgedOn(node, attempts, disputed)
   const latest = judged.at(-1)
   if (latest === undefined) return { node, status: 'untested', answered: 0, ...practiced }
   return {
@@ -187,20 +235,6 @@ export interface QuizOptions {
 
 export function quizRoutes(options: QuizOptions): readonly SceneRoute[] {
   const { model, now, materialsOf } = options
-
-  const attemptsIn = (view: SceneView, space: string): readonly QuizAttempt[] =>
-    view.records
-      .list(QUIZ_PREFIX)
-      .map((record) => record.value as QuizAttempt)
-      .filter((attempt) => attempt.space === space)
-
-  const standingsIn = (view: SceneView, space: string, nodes: readonly HeldNode[]) => {
-    const attempts = attemptsIn(view, space)
-    const disputed = disputedAttempts(view.records.list(DISPUTE_PREFIX))
-    return new Map(
-      nodes.map((node) => [node.nodeId, standingOf(node.nodeId, attempts, disputed)] as const),
-    )
-  }
 
   /** The quotes an understanding rests on, or, when it rests on none, the passages of the material nearest its words. */
   const groundOf = async (
@@ -384,7 +418,7 @@ export function quizRoutes(options: QuizOptions): readonly SceneRoute[] {
         ...(estimate === undefined ? {} : { estimate }),
       }
       await view.records.put(`${QUIZ_PREFIX}${attempt.id}`, answered)
-      const disputed = disputedAttempts(view.records.list(DISPUTE_PREFIX))
+      const disputed = disputedIn(view)
       const outcome = outcomeOf(answered)
       return {
         attempt: answered.id,
@@ -411,7 +445,7 @@ export function quizRoutes(options: QuizOptions): readonly SceneRoute[] {
         at: now(),
       }
       await view.records.put(`${DISPUTE_PREFIX}${attempt.id}`, dispute)
-      const disputed = disputedAttempts(view.records.list(DISPUTE_PREFIX))
+      const disputed = disputedIn(view)
       return { standing: standingOf(attempt.node, attemptsIn(view, attempt.space), disputed) }
     }),
   ]
