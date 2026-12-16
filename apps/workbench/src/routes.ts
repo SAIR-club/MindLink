@@ -50,6 +50,7 @@ import {
   type ModelImage,
   type ModelMessage,
 } from './model.js'
+import { noModelPassages } from './no-model.js'
 import { mergedBranchIds, organizerRoutes, ownTurns } from './organizer.js'
 import {
   OUTLINE_RULES,
@@ -654,7 +655,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       if (!(error instanceof ModelFailure)) throw error
       if (error instanceof NoModelFailure) {
         // The passages were found without a model: the person can still read the source, never as an answer.
-        const passages = foundPassages(hits)
+        const passages = noModelPassages(question, hits)
         return {
           thread: threadId,
           turn: turn.id,
