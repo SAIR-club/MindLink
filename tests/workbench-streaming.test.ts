@@ -11,7 +11,8 @@ import {
   type Answer,
   type Space,
 } from '@mindlink/workbench'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../apps/workbench/web/src/api.js'
 import { rest as restOf } from './rest.js'
 import { SimulatedModel } from './simulated-model.js'
 
@@ -182,6 +183,83 @@ describe('a slow answer on the page', () => {
     expect((await turnsOf(sessions[0]?.id ?? '')).map((turn) => turn.speaker)).toEqual(['learner'])
   })
 
+  it('hands back the answer the server kept after the connection dropped, without asking the model again', async () => {
+    const model = new SimulatedModel()
+    const space = await startWith(model)
+    // The first try finished and was saved, but the page never heard: its retry gets that answer.
+    const first = (await call<Asked>(`${scene}/ask`, { space: space.id, question: QUESTION })).body
+    const calls = model.calls
+    const again = (
+      await call<Asked>(`${scene}/ask`, {
+        space: space.id,
+        question: QUESTION,
+        thread: first.thread,
+        retry: true,
+      })
+    ).body
+    expect(model.calls).toBe(calls)
+    expect(again).toEqual(first)
+    expect((await turnsOf(first.thread)).map((turn) => turn.speaker)).toEqual(['learner', 'agent'])
+  })
+
+  it('has a retry wait for the first try still being written, and answers once', async () => {
+    const model = new SimulatedModel({ chunkMs: 20 })
+    const space = await startWith(model)
+    let asked: { thread: string; turn: string } | undefined
+    let retried: Promise<Asked> | undefined
+    let done: Asked | undefined
+    await stream({ space: space.id, question: QUESTION }, (event, data) => {
+      if (event === 'asked') {
+        asked = data as unknown as { thread: string; turn: string }
+        retried = call<Asked>(`${scene}/ask`, {
+          space: space.id,
+          question: QUESTION,
+          thread: asked.thread,
+          retry: true,
+        }).then((response) => response.body)
+      }
+      if (event === 'done') done = data as unknown as Asked
+    })
+    const again = await retried
+    // One call answers the new conversation's question; the retry adds none.
+    expect(model.calls).toBe(1)
+    expect(done?.answer?.status).toBe('answered')
+    expect(again).toMatchObject(done ?? {})
+    expect(again?.turn).toBe(asked?.turn)
+    expect((await turnsOf(asked?.thread ?? '')).map((turn) => turn.speaker)).toEqual([
+      'learner',
+      'agent',
+    ])
+  })
+
+  it('says where the question was kept before the model starts, so a dropped page can land on a new conversation', async () => {
+    const model = new SimulatedModel({ chunkMs: 40 })
+    const space = await startWith(model)
+    const events: string[] = []
+    let asked: { thread: string; turn: string } | undefined
+    const leave = new AbortController()
+    await stream(
+      { space: space.id, question: QUESTION },
+      (event, data) => {
+        events.push(event)
+        if (event === 'asked') asked = data as unknown as { thread: string; turn: string }
+        if (event === 'text') leave.abort()
+      },
+      leave.signal,
+    ).catch(() => undefined)
+    expect(events.slice(0, 2)).toEqual(['open', 'asked'])
+    const sessions = (
+      await call<{ sessions: { id: string }[] }>(`${scene}/sessions?space=${space.id}`)
+    ).body.sessions
+    expect(sessions.map((session) => session.id)).toEqual([asked?.thread])
+    const kept = (
+      await call<{ turns: { id: string; speaker: string }[] }>(
+        `${scene}/session?thread=${asked?.thread ?? ''}`,
+      )
+    ).body.turns
+    expect(kept.map((turn) => turn.id)).toEqual([asked?.turn])
+  })
+
   it('checks citations on the whole reply, as before, when one names a passage never offered', async () => {
     const model = new SimulatedModel({ chunkMs: 1, rewrite: (reply) => `${reply}[9]` })
     const space = await startWith(model)
@@ -203,10 +281,19 @@ describe('a slow OpenAI-compatible service', () => {
   let url: string
   let closedEarly: boolean
   let firstChunkMs: number
+  let parts: readonly string[]
+  let gapMs: number
+  /** After this many parts the service goes quiet for `stallMs`. */
+  let stallAfter: number
+  let stallMs: number
 
   beforeEach(async () => {
     closedEarly = false
     firstChunkMs = 0
+    parts = ['位置', '编码', '告诉', '模型', '顺序。']
+    gapMs = 30
+    stallAfter = -1
+    stallMs = 0
     provider = createServer((request, response) => {
       request.resume()
       request.on('end', () => {
@@ -220,7 +307,6 @@ describe('a slow OpenAI-compatible service', () => {
           })}\n\n`
         response.writeHead(200, { 'content-type': 'text/event-stream' })
         response.write(chunk({ role: 'assistant' }))
-        const parts = ['位置', '编码', '告诉', '模型', '顺序。']
         let sent = 0
         const next = (): void => {
           if (response.destroyed) return
@@ -231,7 +317,7 @@ describe('a slow OpenAI-compatible service', () => {
           }
           response.write(chunk({ content: parts[sent] }))
           sent += 1
-          setTimeout(next, 30)
+          setTimeout(next, sent === stallAfter ? stallMs : gapMs)
         }
         setTimeout(next, firstChunkMs)
       })
@@ -277,5 +363,89 @@ describe('a slow OpenAI-compatible service', () => {
       code: 'timeout',
       message: '模型超时没有回应。可以重试，或换一个更快的模型。',
     })
+  })
+
+  it('keeps a long answer that keeps arriving, well past the time allowed for silence', async () => {
+    parts = Array.from({ length: 12 }, (_, at) => `第${at}段`)
+    const started = Date.now()
+    const reply = await remoteModel({ baseUrl: url, model: 'slow', timeoutMs: 100 }).complete(ask, {
+      onText: () => undefined,
+    })
+    expect(Date.now() - started).toBeGreaterThan(300)
+    expect(reply.text).toBe(parts.join(''))
+  })
+
+  it('times out when the service goes quiet between chunks, and cancels the request', async () => {
+    stallAfter = 2
+    stallMs = 2000
+    const call = remoteModel({
+      baseUrl: url,
+      model: 'slow',
+      timeoutMs: 1000,
+      idleTimeoutMs: 100,
+    }).complete(ask, { onText: () => undefined })
+    await expect(call).rejects.toMatchObject({
+      code: 'timeout',
+      message: '模型超时没有回应。可以重试，或换一个更快的模型。',
+    })
+    await until(() => closedEarly)
+    expect(closedEarly).toBe(true)
+  })
+
+  it('still bounds a whole call nobody watches arrive', async () => {
+    parts = Array.from({ length: 12 }, (_, at) => `第${at}段`)
+    const model = remoteModel({ baseUrl: url, model: 'slow', timeoutMs: 100, totalTimeoutMs: 150 })
+    await expect(model.complete(ask)).rejects.toMatchObject({ code: 'timeout' })
+  })
+})
+
+describe('the page when the stream drops', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  /** A stream that sends these events, then breaks off. */
+  const dropsAfter = (events: readonly (readonly [string, unknown])[]) =>
+    vi.fn(() => {
+      const encoder = new TextEncoder()
+      let at = 0
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          const next = events[at]
+          at += 1
+          if (next === undefined) controller.error(new Error('network'))
+          else
+            controller.enqueue(
+              encoder.encode(`event: ${next[0]}\ndata: ${JSON.stringify(next[1])}\n\n`),
+            )
+        },
+      })
+      return Promise.resolve(
+        new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+      )
+    })
+
+  it('lands on the conversation that kept the question, even a brand-new one, ready to retry', async () => {
+    vi.stubGlobal(
+      'fetch',
+      dropsAfter([
+        ['open', { id: 'run' }],
+        ['asked', { thread: 'thr_new', turn: 'turn_1' }],
+        ['text', { text: '位置' }],
+      ]),
+    )
+    const asked = await api.ask('space', QUESTION, undefined, false, () => undefined)
+    expect(asked).toEqual({
+      thread: 'thr_new',
+      turn: 'turn_1',
+      failure: { code: 'dropped', message: '连接中断了，这次回答没有收到。', retryable: true },
+    })
+  })
+
+  it('still says plainly that it dropped when the question was never kept', async () => {
+    vi.stubGlobal('fetch', dropsAfter([['open', { id: 'run' }]]))
+    await expect(
+      api.ask('space', QUESTION, undefined, false, () => undefined),
+    ).rejects.toMatchObject({ code: 'dropped' })
   })
 })

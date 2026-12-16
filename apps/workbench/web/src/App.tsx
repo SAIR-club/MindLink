@@ -812,7 +812,10 @@ function Desk({
             replace: true,
           })
         }
-        if (asked.failure !== undefined) {
+        // A dropped stream whose answer the server finished and kept anyway: nothing failed.
+        const answered =
+          asked.failure?.code === 'dropped' && shown.turns.at(-1)?.speaker === 'agent'
+        if (asked.failure !== undefined && !answered) {
           setFailed({
             question,
             failure: asked.failure,
