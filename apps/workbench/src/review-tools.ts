@@ -272,7 +272,30 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
             refuse('invalid_request', 'Give either "page" or "start" and "end", not both.')
           }
           const page = args['page']
+          if (typeof page !== 'number' || !Number.isInteger(page) || page < 1) {
+            refuse('invalid_request', '"page" must be a page number, 1 or more')
+          }
           const span = material.pages?.find((candidate) => candidate.page === page)
+          const last = Math.max(0, ...(material.pages ?? []).map((candidate) => candidate.page))
+          // A page with no text, such as a figure or a blank page: kept with nothing in it, or not kept at all when
+          // pages after it were. It is there, and empty, rather than a stretch that ends before it starts.
+          if (
+            (span === undefined && page < last) ||
+            (span !== undefined && span.end <= span.start)
+          ) {
+            return {
+              text: `${material.title}, page ${page} has no text.`,
+              structured: {
+                materialId: material.id,
+                title: material.title,
+                materialVersion: material.version,
+                length,
+                page,
+                text: '',
+                empty_page: true,
+              },
+            }
+          }
           if (span === undefined) refuse('unknown_page', 'This material has no such page.')
           from = span.start
           to = span.end

@@ -6,6 +6,7 @@ import { addPerson, addToken, startService, type EpistemeService } from '@episte
 import { MAX_READ, workbenchProfile, type HeldNode, type Space } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mcpWire, type ToolResult } from './mcp-wire.js'
+import { pdfOf } from './pdf.js'
 import { rest } from './rest.js'
 
 /**
@@ -298,6 +299,35 @@ describe('review tools over MCP', () => {
       const refused = await linsAgent.call('read_material', { space: space.id, material, ...args })
       expect(refused.isError, JSON.stringify(args)).toBe(true)
     }
+  })
+
+  it('reads a page of a PDF with no text as an empty page, not a stretch that ends before it starts', async () => {
+    const { space } = (await call<{ space: Space }>(lin.token, `${SCENE}/spaces`, { name: '讲义' }))
+      .body
+    const pdf = pdfOf([
+      'Attention mixes the tokens of a sequence by weights.',
+      '',
+      'Positional encoding adds the order back to the tokens.',
+    ])
+    const added = await call<{ id: string }>(lin.token, `${SCENE}/materials`, {
+      space: space.id,
+      fileName: 'slides.pdf',
+      contentBase64: Buffer.from(pdf).toString('base64'),
+    })
+    expect(added.status, JSON.stringify(added.body)).toBe(200)
+    const linsAgent = agent(lin.agent)
+    const read = (page: number) =>
+      linsAgent.call('read_material', { space: space.id, material: added.body.id, page })
+    const third = await read(3)
+    expect(third.isError, textOf(third)).not.toBe(true)
+    expect((third.structuredContent as { text: string }).text).toContain('Positional encoding')
+    const empty = await read(2)
+    expect(empty.isError, textOf(empty)).not.toBe(true)
+    expect(empty.structuredContent).toMatchObject({ page: 2, text: '', empty_page: true })
+    expect(textOf(empty)).toContain('no text')
+    const beyond = await read(9)
+    expect(beyond.isError).toBe(true)
+    expect(codeOf(beyond)).toContain('unknown_page')
   })
 
   it('reads what went wrong in a quiz, and cannot answer or confirm for the person', async () => {
