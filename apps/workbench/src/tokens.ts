@@ -84,7 +84,7 @@ const GENERIC_WORDS: ReadonlySet<string> = new Set(
     'text book paper article note notes topic topics talk talks say says said tell main important help ' +
     '模型 方法 数据 问题 结果 例子 东西 内容 意思 作用 区别 原理 概念 定义 介绍 总结 讲讲 讲解 解释 部分 章节 本章 ' +
     '这章 这节 文章 材料 笔记 学习 理解 知道 应该 需要 时候 情况 不同 一样 主要 重要 用途 用处 功能 目的 关系 影响 ' +
-    '优点 缺点 步骤 过程 计算 使用 实现 代码 例如 比如 可能 为何 哪里 哪儿 多少 几个 怎么样 有用 看看 一下 下面 ' +
+    '优点 缺点 步骤 过程 计算 使用 实现 代码 例如 比如 可能 为何 哪里 哪儿 多少 几个 多个 怎么样 有用 看看 一下 下面 ' +
     '上面 文中 书中 这里 讲了 说了 意义 用法 作者 知识 主题 话题'
   ).split(' '),
 )
@@ -109,6 +109,40 @@ export function contentWords(text: string): { readonly word: string; readonly st
     word,
     strong: /^(?=.*[a-z])[a-z0-9_.+-]{3,}$/u.test(word) || /^[㐀-鿿]{2,}$/u.test(word),
   }))
+}
+
+/**
+ * The terms of a question, for counting how many of them a passage shares: each word the segmenter finds whole, and
+ * each run of single characters it left (`卷积核` cut as `卷/积/核`) joined back into the one term it spells. Stop
+ * words, generic words, words built on a particle (`中的`), and a character or letter left alone (`用`, `q`) are left
+ * out, since none names an idea by itself. Unlike `tokenize`, there are no character pairs: `卷积核` is one term, not
+ * `卷积` and `积核`, and `强化学习` is not also `化学`.
+ */
+export function questionTerms(text: string): string[] {
+  const normalized = plainMath(text.normalize('NFKC').toLowerCase())
+  const terms = new Set<string>()
+  let run = ''
+  const keep = (word: string) => {
+    if (!STOP_WORDS.has(word) && !GENERIC_WORDS.has(word)) terms.add(word)
+  }
+  for (const { segment, isWordLike } of SEGMENTER.segment(normalized)) {
+    if (
+      isWordLike === true &&
+      /^[㐀-鿿]$/u.test(segment) &&
+      !STOP_WORDS.has(segment) &&
+      !PARTICLES.test(segment)
+    ) {
+      run += segment
+      continue
+    }
+    if (run.length >= 2) keep(run)
+    run = ''
+    if (isWordLike !== true) continue
+    if (/^[㐀-鿿]+$/u.test(segment) ? !/[的了]/u.test(segment) : /[a-z]{2}/u.test(segment))
+      keep(segment)
+  }
+  if (run.length >= 2) keep(run)
+  return [...terms]
 }
 
 /** How many of `query`'s distinct words appear in `text`, from 0 to 1; 0 for a query with no words. */

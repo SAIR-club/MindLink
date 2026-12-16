@@ -1,4 +1,4 @@
-import { contentWords, tokenize } from './tokens.js'
+import { contentWords, questionTerms, tokenize } from './tokens.js'
 
 /**
  * The same study term in English and in Chinese, so a question in one finds a passage in the other.
@@ -280,12 +280,46 @@ export function sharedWords(
   return { found: Math.min(found, wanted.size), of: wanted.size }
 }
 
+/** Whether a passage writes a term of a question: as one of its words in English or code, whole in Chinese. */
+function writesTerm(term: string, plain: string, present: ReadonlySet<string>): boolean {
+  return LATIN.test(term) ? present.has(term) : plain.includes(term)
+}
+
+/**
+ * How many of the question's terms (see `questionTerms`) a passage writes: a term in English or code as a word of the
+ * passage, a Chinese one written whole. Character pairs do not count here, so `积` and `大小` (from `点积` and
+ * `批量大小`) are not two words of `卷积核大小怎么选`, and a passage on `卷积` does not hold `卷积核`. A glossary term
+ * the passage writes only in another spelling (`perplexity` as `困惑度`, `马尔可夫假设` as `马尔可夫性质`) counts once.
+ */
+export function sharedTerms(question: string, text: string): number {
+  const plain = normalized(text)
+  const writes = (spelling: string): boolean =>
+    LATIN.test(spelling) ? patternOf(spelling).test(plain) : plain.includes(spelling)
+  const present = new Set(tokenize(text))
+  let found = 0
+  for (const term of questionTerms(question)) {
+    if (writesTerm(term, plain, present)) found += 1
+    else {
+      // Characters joined back into one term may be two terms the glossary knows (`缩放点积` as `缩放` and `点积`).
+      const parts = glossaryIn(term)
+      if (parts.length < 2 || parts.reduce((sum, part) => sum + part.text.length, 0) < term.length)
+        continue
+      found += parts.filter((part) => part.spellings.some(writes)).length
+    }
+  }
+  for (const term of glossaryIn(question)) {
+    if (!writes(normalized(term.text)) && term.spellings.some(writes)) found += 1
+  }
+  return found
+}
+
 /**
  * Whether a passage holds everything a short question asks about and one of those words is strong: precise enough
  * that, alone, it says what the question is about. A glossary term is strong in either language (`perplexity` meets
  * `困惑度`); any other word is strong when it could name an idea (see `contentWords`) and `rare` says the space seldom
  * writes it. Generic words (`model`, `是什么`) are never strong and are not asked for, so `什么是 perplexity` is
- * carried by `困惑度` alone, while `梯度裁剪是什么` is not carried by a passage that only writes `梯度`.
+ * carried by `困惑度` alone, while `梯度裁剪是什么` is not carried by a passage that only writes `梯度`. A character
+ * left alone by the segmenter (`算` in `v_bias_corr 是怎么算的`) is not asked for either (see `questionTerms`).
  */
 export function sharesStrongWord(
   question: string,
@@ -306,9 +340,9 @@ export function sharesStrongWord(
   for (const term of terms) {
     rest = `${rest.slice(0, term.at)}${' '.repeat(term.text.length)}${rest.slice(term.at + term.text.length)}`
   }
-  const words = contentWords(rest)
   const present = new Set(tokenize(text))
-  if (!words.every(({ word }) => present.has(word))) return false
+  if (!questionTerms(rest).every((term) => writesTerm(term, plain, present))) return false
+  const words = contentWords(rest)
   // Written once, a word is only mentioned (`…语言、视觉、语音和强化学习领域`); a passage about it writes it again.
   return (
     terms.some((term) => timesOf(term.spellings) >= 2) ||

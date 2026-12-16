@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import MiniSearch from 'minisearch'
 import type { SceneLog } from '@episteme/application'
-import { chunkText, type Chunk, type PageSpan } from './chunk.js'
+import { chunkText, proseOf, type Chunk, type PageSpan } from './chunk.js'
 import type { MaterialKind, ParsedMaterial } from './parse.js'
 import { counterparts, glossaryWords, sharedWords, TERM_PREFIX } from './terms.js'
 import { tokenize } from './tokens.js'
@@ -48,6 +48,10 @@ const MAX_HITS_PER_MATERIAL = 3
 const RARE_SHARE = 0.15
 /** The Chinese spelling of an English term of the question weighs half as much as the question's own words. */
 const COUNTERPART_WEIGHT = 0.5
+/** The share of its score a passage keeps for a question in prose when it holds the question's words only in code. */
+const CODE_PENALTY = 0.5
+/** How many times the asked-for number of passages are weighed for code before the rest. */
+const RERANKED = 8
 /**
  * Passages the store indexes ahead of any search, across all spaces it holds an index for. A passage costs about
  * 7 KB of memory once indexed, so this is some 200 MB; a space that would go past it is left for its first search.
@@ -295,25 +299,53 @@ export class MaterialStore {
           },
       { combineWith: 'OR', fuzzy, boost: { title: 0.5 } },
     )
+    // A question in prose is seldom answered by code, though code may write its words many times over (`bias` in
+    // `v_bias_corr`, `bias=False`). A passage that holds some of the question's words only in its code keeps less of
+    // its score, down to `CODE_PENALTY` when its prose holds none of them.
+    const prose = !/[`_=]|[a-z]\.[a-z]|\w\(/iu.test(query)
+    const chunksOf = new Map<string, readonly Chunk[]>()
+    const passageOf = (result: (typeof results)[number]) => {
+      const material = this.#materials.get(result['material'] as string)
+      if (material === undefined) return undefined
+      let chunks = chunksOf.get(material.id)
+      if (chunks === undefined) {
+        chunks = chunkText(material.text, material.pages)
+        chunksOf.set(material.id, chunks)
+      }
+      const chunk = chunks[result['chunk'] as number]
+      return chunk === undefined ? undefined : { material, chunk }
+    }
+    // Only the best few are weighed again; the rest keep their order after them.
+    const weighed = prose ? limit * RERANKED : 0
+    const scoreOf = new Map<(typeof results)[number], number>()
+    for (const result of results.slice(0, weighed)) {
+      const passage = passageOf(result)
+      const all = passage === undefined ? 0 : sharedWords(query, passage.chunk.text).found
+      if (passage === undefined || all === 0) continue
+      const inProse = sharedWords(query, proseOf(passage.material.text, passage.chunk)).found
+      scoreOf.set(result, result.score * (CODE_PENALTY + (1 - CODE_PENALTY) * (inProse / all)))
+    }
+    const scored = (result: (typeof results)[number]): number => scoreOf.get(result) ?? result.score
+    const ranked = [
+      ...results.slice(0, weighed).sort((left, right) => scored(right) - scored(left)),
+      ...results.slice(weighed),
+    ]
     // Each other material that matched keeps a place, so one or two big files can fill the rest; with many, three
     // apiece keeps the answer from leaning on one file.
     const matched = new Set(results.map((result) => result['material'] as string)).size
     const perMaterialLimit = Math.max(MAX_HITS_PER_MATERIAL, limit - (matched - 1))
     const perMaterial = new Map<string, number>()
     const hits: SearchHit[] = []
-    for (const result of results) {
+    for (const result of ranked) {
       const materialId = result['material'] as string
       const used = perMaterial.get(materialId) ?? 0
       if (used >= perMaterialLimit) continue
-      const material = this.#materials.get(materialId)
-      const chunk =
-        material === undefined
-          ? undefined
-          : chunkText(material.text, material.pages)[result['chunk'] as number]
-      if (material === undefined || chunk === undefined) continue
+      const passage = passageOf(result)
+      if (passage === undefined) continue
+      const { material, chunk } = passage
       perMaterial.set(materialId, used + 1)
       const { found, of } = sharedWords(query, `${material.title}\n${chunk.text}`)
-      hits.push({ material, chunk, score: result.score, coverage: of === 0 ? 0 : found / of })
+      hits.push({ material, chunk, score: scored(result), coverage: of === 0 ? 0 : found / of })
       if (hits.length >= limit) break
     }
     return hits

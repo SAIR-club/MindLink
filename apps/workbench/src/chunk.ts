@@ -58,8 +58,8 @@ function onCharacter(text: string, offset: number): number {
 const HEADING = /^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/gm
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 
-/** The Markdown headings of `text`, leaving out a `# comment` inside fenced code. */
-function headingsOf(text: string): readonly { readonly at: number; readonly title: string }[] {
+/** Where `text` holds fenced code, from its opening fence to its closing one (or the end of an unclosed block). */
+function fencedOf(text: string): readonly { readonly start: number; readonly end: number }[] {
   const fenced: { start: number; end: number }[] = []
   let open: { marker: string; start: number } | undefined
   let at = 0
@@ -79,6 +79,24 @@ function headingsOf(text: string): readonly { readonly at: number; readonly titl
     at += line.length + 1
   }
   if (open !== undefined) fenced.push({ start: open.start, end: text.length })
+  return fenced
+}
+
+/** The part of a passage of `text` outside fenced code. */
+export function proseOf(text: string, chunk: Pick<Chunk, 'start' | 'end'>): string {
+  let prose = ''
+  let at = chunk.start
+  for (const block of fencedOf(text)) {
+    if (block.end <= at || block.start >= chunk.end) continue
+    prose += text.slice(at, Math.max(at, block.start))
+    at = Math.max(at, block.end)
+  }
+  return prose + text.slice(at, Math.max(at, chunk.end))
+}
+
+/** The Markdown headings of `text`, leaving out a `# comment` inside fenced code. */
+function headingsOf(text: string): readonly { readonly at: number; readonly title: string }[] {
+  const fenced = fencedOf(text)
   return [...text.matchAll(HEADING)]
     .filter(
       (match) => !fenced.some((block) => match.index > block.start && match.index < block.end),

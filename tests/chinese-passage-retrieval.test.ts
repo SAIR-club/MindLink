@@ -5,6 +5,8 @@ import {
   MaterialStore,
   onTopic,
   parseMaterial,
+  questionTerms,
+  sharedTerms,
   sharedWords,
   tokenize,
   workbenchScene,
@@ -34,6 +36,13 @@ import { describe, expect, it } from 'vitest'
  * the question and writes the strong one more than once. On the same chapters, 27 questions that name one term went
  * from 16 to 26 answered with the right passage, and 32 questions the chapters cannot answer (generic ones such as
  * `讲了什么`, and ones about other topics) stayed at 6 answered, all by the two-word rule.
+ *
+ * Six of those 32 were answered through character pairs: `大小` and the `积` of `点积` counted as two words of
+ * `卷积核大小怎么选`, `强化`, `化学` and `习中` as three of `强化学习`. Two shared words now means two whole words of
+ * the question, never pairs or single characters. On the same chapters the six went to one, `卷积核大小怎么选`,
+ * answered by the two passages that do write `卷积核大小` and so is no longer counted as unanswerable; every positive
+ * question kept its answer. Passages that write the question's words only in code (`v_bias_corr`) now rank below
+ * prose that writes them, which brought `Adam bias correction` its answer (27 of 27 single-term questions).
  *
  * The notes in `chinese-study-notes` are short paraphrases written for this test, with the same mix of prose,
  * formulas and code.
@@ -274,5 +283,71 @@ describe('one strong word carries a question to its passage', () => {
     ]) {
       expect(answered(store, question), question).toEqual([])
     }
+  })
+})
+
+describe('two shared words are two whole words of the question', () => {
+  const passage = (text: string) => [{ chunk: { text } }]
+
+  it('joins the characters the segmenter left into the term they spell, and drops what names nothing', () => {
+    expect(questionTerms('卷积核大小怎么选')).toEqual(['卷积核', '大小'])
+    expect(questionTerms('强化学习中的Q值是什么')).toEqual(['强化'])
+    expect(questionTerms('这个方法怎么用')).toEqual([])
+  })
+
+  it('does not count character pairs or single characters as shared words', () => {
+    // `卷积` alone is not `卷积核`, and `积` (from `点积`) with `大小` (from `批量大小`) are not two of its words.
+    expect(onTopic('卷积核大小怎么选', passage('卷积神经网络用卷积层提取局部特征。'))).toEqual([])
+    expect(onTopic('卷积核大小怎么选', passage('点积注意力按批量大小并行计算。'))).toEqual([])
+    // `向量` and the `机` of `随机` once met as two words of `支持向量机`.
+    expect(onTopic('支持向量机是什么', passage('随机初始化向量，再迭代更新。'))).toEqual([])
+    // `强化`, `化学` and `习中` are all one word of the question; `学习` names nothing.
+    expect(
+      sharedTerms('强化学习中的Q值是什么', '这种架构已推广到强化学习领域，查询、键和值……'),
+    ).toBe(1)
+  })
+
+  it('still lets two real words of the question carry it', () => {
+    expect(onTopic('卷积核大小怎么选', passage('考虑一个卷积核大小为 k 的卷积层。'))).toHaveLength(
+      1,
+    )
+    // Characters the segmenter left are one term, unless the glossary reads them as two (`缩放`, `点积`).
+    expect(
+      onTopic('缩放点积为什么要除以维度', passage('缩放是为了不让点积随维度变大而饱和。')),
+    ).toHaveLength(1)
+    // A glossary term written in another spelling counts once: `马尔可夫假设` as `马尔可夫性质`.
+    expect(
+      onTopic(
+        'n-gram 和马尔可夫假设有什么关系',
+        passage('满足一阶马尔可夫性质的序列，用 n元语法 建模。'),
+      ),
+    ).toHaveLength(1)
+  })
+
+  it('does not ask the passage of a strong word for a character left alone', () => {
+    const code =
+      'v_bias_corr = v / (1 - beta1 ** t)\np -= lr * v_bias_corr / (sqrt(s_bias_corr) + eps)'
+    expect(onTopic('v_bias_corr 是怎么算的', passage(code), () => true)).toHaveLength(1)
+  })
+})
+
+describe('a question in prose', () => {
+  it('ranks prose that writes its term above code that writes its words', async () => {
+    const session = await CognitiveSession.open({ scene: workbenchScene })
+    const store = await MaterialStore.open(session.sceneLog('materials'))
+    const filler = '训练时每一步都按小批量更新参数，再记录损失的变化。'.repeat(10)
+    const code = Array.from(
+      { length: 6 },
+      (_, index) =>
+        `v_bias_corr = v / (1 - beta1 ** t)  # bias ${index}\nbias = bias + v_bias_corr`,
+    ).join('\n')
+    const text = [
+      `## 实现\n\n\`\`\`python\n${code}\n\`\`\`\n\n${filler}`,
+      `## 小结\n\nAdam 用偏差校正来调整开始时偏小的估计，偏差校正让早期的步长不至于太小。${filler}`,
+    ].join('\n\n')
+    const parsed = await parseMaterial('adam.md', Buffer.from(text))
+    await store.add({ owner: 'me', space: 's', title: 'adam', parsed, at: 0 })
+    const hits = store.search('me', 's', 'Adam bias correction')
+    expect(hits[0]?.chunk.section).toBe('小结')
   })
 })

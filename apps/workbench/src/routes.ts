@@ -52,7 +52,7 @@ import type { ModelSettings } from './model-settings.js'
 import { MAX_MATERIAL_BYTES, MaterialRefusal, parseMaterial } from './parse.js'
 import { sharingRoutes } from './sharing.js'
 import { sseResponse } from './sse.js'
-import { sharedWords, sharesStrongWord } from './terms.js'
+import { sharedTerms, sharesStrongWord } from './terms.js'
 import { coverage, tokenize } from './tokens.js'
 import { quizRoutes } from './quiz.js'
 import { elsewhereFor, heldNodes, recalledFor, understandingRoutes } from './understanding.js'
@@ -128,7 +128,8 @@ blocks 是可选内容块，每个议题最多 2 个，只在内容适合时用�
 ${OUTLINE_RULES}`
 
 /**
- * A passage counts as being about the question when it shares two of the question's content words, or one strong
+ * A passage counts as being about the question when it shares two of the question's terms (`sharedTerms`: whole
+ * words, never character pairs, so `大小` and the `积` of `点积` are not two words of `卷积核大小`), or one strong
  * word: a glossary term in either language, or a word that could name an idea and that `rare` (the space's own
  * document frequencies, `MaterialStore.rarity`) says few passages write. A term the passage writes in the other
  * language (`困惑度` for `perplexity`) counts as one shared word. Without `rare`, only glossary terms are strong.
@@ -141,7 +142,7 @@ export function onTopic<T extends { readonly chunk: { readonly text: string } }>
   if (tokenize(question).length === 0) return hits
   return hits.filter(
     (hit) =>
-      sharedWords(question, hit.chunk.text).found >= 2 ||
+      sharedTerms(question, hit.chunk.text) >= 2 ||
       sharesStrongWord(question, hit.chunk.text, rare),
   )
 }
