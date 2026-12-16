@@ -1,0 +1,141 @@
+name: Desktop installers
+
+# Building the installers takes a while, so it runs only when asked for (Actions → Desktop installers → Run workflow)
+# and for version tags, never on every pull request. A tag also gets a draft release with the installers attached.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    # Windows is the installer people use. macOS and Linux are extras: when one fails it neither cancels Windows nor
+    # holds back the draft release, which then goes out without it.
+    continue-on-error: ${{ matrix.os != 'windows-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # tauri.conf.json bundles NSIS, so Windows takes the configured targets.
+          - os: windows-latest
+            label: windows-x64
+            bundles: ''
+            installers: learner/apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          - os: macos-latest
+            label: macos-arm64
+            bundles: --bundles dmg
+            installers: learner/apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          - os: ubuntu-22.04
+            label: linux-x64
+            bundles: --bundles deb,appimage
+            installers: |
+              learner/apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+              learner/apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+
+    steps:
+      # Windows runners turn LF into CRLF on checkout; keep both repositories byte for byte, as setup-episteme does.
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+
+      - name: Checkout MindLink
+        uses: actions/checkout@v7
+        with:
+          path: learner
+
+      # The Episteme commit this build is pinned to (ADR 0013, step M1); bundle.mjs refuses any other.
+      - name: Read the pinned Episteme commit
+        id: episteme
+        shell: bash
+        run: echo "ref=$(cat learner/episteme.ref)" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Episteme at the pinned commit
+        uses: actions/checkout@v7
+        with:
+          repository: SAIR-club/Episteme
+          ref: ${{ steps.episteme.outputs.ref }}
+          path: Episteme
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11.5.0
+          standalone: true
+
+      # The installer carries the Node that runs this build.
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: 'pnpm'
+          cache-dependency-path: learner/pnpm-lock.yaml
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: learner/apps/desktop/src-tauri -> target
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Build Episteme substrate
+        working-directory: Episteme
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Install learner dependencies
+        working-directory: learner
+        run: pnpm install --frozen-lockfile
+
+      - name: Bundle the service, the kernel and Node
+        working-directory: learner
+        run: pnpm --filter @mindlink/desktop run bundle
+
+      - name: Build the installer
+        working-directory: learner
+        run: pnpm --filter @mindlink/desktop exec tauri build ${{ matrix.bundles }}
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: Episteme-${{ matrix.label }}
+          path: ${{ matrix.installers }}
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the installers
+        uses: actions/download-artifact@v8
+        with:
+          path: installers
+          merge-multiple: true
+
+      # A draft: nothing is published until a maintainer reviews it and presses Publish.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" installers/*
+          --repo "$GITHUB_REPOSITORY" --draft --generate-notes --title "Episteme $GITHUB_REF_NAME"

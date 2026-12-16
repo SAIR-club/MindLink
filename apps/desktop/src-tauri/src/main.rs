@@ -181,9 +181,14 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
             "folder" => {
                 if let Ok(data) = app.path().app_data_dir() {
                     let _ = fs::create_dir_all(&data);
-                    let _ = Command::new(if cfg!(windows) { "explorer" } else { "open" })
-                        .arg(&data)
-                        .spawn();
+                    let opener = if cfg!(windows) {
+                        "explorer"
+                    } else if cfg!(target_os = "macos") {
+                        "open"
+                    } else {
+                        "xdg-open"
+                    };
+                    let _ = Command::new(opener).arg(&data).spawn();
                 }
             }
             "autostart" => {
