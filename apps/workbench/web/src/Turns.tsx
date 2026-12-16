@@ -406,12 +406,18 @@ const SHOWN_QUOTE = 240
 /** A passage to read again: the material, the place in it, the start of the passage, and a way to open it. */
 export function ReadAgain(props: {
   source: Citation
+  /** The sentence that matters, as offsets into the quote; the link still opens the whole passage. */
+  focus?: { readonly start: number; readonly end: number; readonly text: string }
   onCite?: (citation: Citation) => void
   /** Words before the material's name. */
   lead?: string
 }) {
-  const { source, onCite, lead = '回去看：' } = props
-  const quote = source.quote.trim()
+  const { source, focus, onCite, lead = '回去看：' } = props
+  // Starting at the sentence that matters, not at the passage's heading.
+  const quote =
+    focus === undefined
+      ? source.quote.trim()
+      : `${source.quote.slice(0, focus.start).trim() === '' ? '' : '…'}${focus.text}${source.quote.slice(focus.end).trim() === '' ? '' : '…'}`
   return (
     <div className="quiz-source">
       <p className="hint">

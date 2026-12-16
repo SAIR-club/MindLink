@@ -4,6 +4,7 @@ import type { SceneRoute } from '@episteme/service'
 import { checkReply, citationsOf, relevant, type Answer, type Citation } from './answer.js'
 import type { QuestionKind } from './blocks.js'
 import { buildAnkiExport } from './export-anki.js'
+import type { Excerpt } from './excerpt.js'
 import type { MaterialStore } from './materials.js'
 import { ModelFailure, type ModelClient } from './model.js'
 import {
@@ -16,6 +17,7 @@ import {
   mechanicalFeedback,
   publicQuestion,
   questionIn,
+  readAgain,
   type Dispute,
   type Estimate,
   type PublicQuestion,
@@ -23,6 +25,12 @@ import {
 } from './practice.js'
 import { refuse, required, spaceOf, text } from './requests.js'
 import { heldNodes, quotesOf, stillHeld, type HeldNode } from './understanding.js'
+
+/** The sentence to read again in a wrong answer's passage, when one can be found. */
+const focusOf = (question: Question): { focus?: Excerpt } => {
+  const focus = readAgain(question)
+  return focus === undefined ? {} : { focus }
+}
 
 /**
  * Going back over what the person confirmed: a question on each understanding, cut from or written on the material it
@@ -386,7 +394,10 @@ export function quizRoutes(options: QuizOptions): readonly SceneRoute[] {
         feedback,
         // Gone wrong or only partly right: the passage the question came from, with its material and page, so the
         // person knows what to read again. A right answer needs no pointer back.
-        ...(outcome === 'wrong' || outcome === 'partial' ? { source: question.citation } : {}),
+        // `focus` is the sentence that matters in it, by offsets into the quote, with its markup off.
+        ...(outcome === 'wrong' || outcome === 'partial'
+          ? { source: question.citation, ...focusOf(question) }
+          : {}),
         standing: standingOf(attempt.node, attemptsIn(view, attempt.space), disputed),
       }
     }),

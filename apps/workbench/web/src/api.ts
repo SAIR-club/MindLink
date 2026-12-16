@@ -126,6 +126,8 @@ export interface QuizResult {
   readonly standing?: QuizStanding
   /** Wrong or partly right: the passage the question came from, to read again. */
   readonly source?: Citation
+  /** The sentence in `source` that matters, with a short lead-in: offsets into its quote and its words. */
+  readonly focus?: { readonly start: number; readonly end: number; readonly text: string }
   readonly failure?: Failure
 }
 

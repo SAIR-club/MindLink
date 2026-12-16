@@ -150,6 +150,7 @@ export function QuizPanel(props: {
           {result.source !== undefined && (
             <ReadAgain
               source={result.source}
+              {...(result.focus === undefined ? {} : { focus: result.focus })}
               {...(props.onCite === undefined ? {} : { onCite: props.onCite })}
             />
           )}

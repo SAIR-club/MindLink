@@ -312,6 +312,7 @@ describe('a quiz through the API', () => {
       verdict: string
       standing: QuizStanding
       source?: Citation
+      focus?: { start: number; end: number; text: string }
     }>(`${scene}/quiz/answer`, { attempt: onAttention.attempt, response: '完全不对的词' })
     expect(wrong.body.correct).toBe(false)
     expect(wrong.body.standing.status).toBe('shaky')
@@ -323,6 +324,15 @@ describe('a quiz through the API', () => {
     expect(wrong.body.source?.quote).toContain(keyOf(onAttention.question.prompt))
     expect(NOTES.slice(wrong.body.source?.start, wrong.body.source?.end)).toBe(
       wrong.body.source?.quote,
+    )
+    // What to read first is the blank's own sentence, not the passage's heading; the source keeps the whole passage.
+    const focus = wrong.body.focus
+    expect(focus?.text).not.toMatch(/^#/u)
+    expect(focus?.text.replace(/\s/gu, '')).toContain(
+      keyOf(onAttention.question.prompt).replace(/\s/gu, ''),
+    )
+    expect(wrong.body.source?.quote.slice(focus?.start, focus?.end)).toContain(
+      focus?.text.slice(0, 4),
     )
     const right = await call<{ correct?: boolean; standing: QuizStanding; source?: Citation }>(
       `${scene}/quiz/answer`,
