@@ -797,7 +797,7 @@ export function StatusView(props: { space: string | undefined; version: number }
               : `${status.checked.correct} / ${status.checked.total}`}
           </dd>
           <dd className="hint">
-            选择题和填空，由程序对照答案判定。答案由模型从材料里出，可能有错。
+            学习计划和“考考我”里的选择题和填空，由程序对照答案判定。答案由模型从材料里出，可能有错。
             {(status.disputed ?? 0) > 0 && `你标记有问题的 ${status.disputed} 道题不计入。`}
           </dd>
         </div>
@@ -810,7 +810,7 @@ export function StatusView(props: { space: string | undefined; version: number }
                   estimated.unjudged > 0 ? `，未判断 ${estimated.unjudged}` : ''
                 }`}
           </dd>
-          <dd className="hint">简答题由模型评价，可能看错。</dd>
+          <dd className="hint">学习计划和“考考我”里的简答题由模型评价，可能看错。</dd>
         </div>
         <div>
           <dt>你确认的理解</dt>

@@ -33,6 +33,7 @@ import { ANSWER_PREFIX, openSpaceOf, refuse, required, scopeOf, spaceOf, text } 
 import { heldNodes, REQUESTED_BY, stillHeld } from './understanding.js'
 import { isDoubted, proposeDoubt } from './doubt.js'
 import { fromPractice } from './evidence.js'
+import { QUIZ_PREFIX, type QuizAttempt } from './quiz.js'
 import { coverage } from './tokens.js'
 
 /**
@@ -768,9 +769,19 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
         (attempt) => ids.has(attempt.plan) && attempt.answeredAt !== undefined,
       )
       const attempts = countedOf(view, answered)
-      const checked = attempts.filter((attempt) => attempt.correct !== undefined)
+      // A quiz round is practice too: its answers count here beside a plan's, or a round would leave these at 0.
+      const disputes = disputedAttempts(view.records.list(DISPUTE_PREFIX))
+      const quizAnswered = view.records
+        .list(QUIZ_PREFIX)
+        .map((record) => record.value as QuizAttempt)
+        .filter((attempt) => attempt.space === space.id && attempt.answeredAt !== undefined)
+      const practised = [
+        ...attempts,
+        ...quizAnswered.filter((attempt) => !disputes.has(attempt.id)),
+      ]
+      const checked = practised.filter((attempt) => attempt.correct !== undefined)
       const count = (estimate: Attempt['estimate']): number =>
-        attempts.filter((attempt) => attempt.estimate === estimate).length
+        practised.filter((attempt) => attempt.estimate === estimate).length
       return {
         plans: plans.map((plan) => ({
           id: plan.id,
@@ -787,12 +798,12 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
           correct: count('correct'),
           partial: count('partial'),
           wrong: count('wrong'),
-          unjudged: attempts.filter(
+          unjudged: practised.filter(
             (attempt) => attempt.correct === undefined && attempt.estimate === undefined,
           ).length,
         },
         // Said by the person to be wrong questions, and left out of every count above.
-        disputed: answered.length - attempts.length,
+        disputed: answered.length + quizAnswered.length - practised.length,
         confirmed: stillHeld(heldNodes(view, space.id)).length,
         review: reviewSuggestions(attempts, now()),
       }
