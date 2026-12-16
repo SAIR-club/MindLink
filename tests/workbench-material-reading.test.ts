@@ -20,6 +20,7 @@ import {
   type ReadingNode,
   type Span,
 } from '../apps/workbench/web/src/materialReading.js'
+import { materialsChanged, materialsRevision } from '../apps/workbench/web/src/materialsChange.js'
 
 /** The page's own React and Markdown renderer, found from its folder, so the marks are tested as the page renders. */
 const web = createRequire(new URL('../apps/workbench/web/package.json', import.meta.url))
@@ -625,37 +626,53 @@ describe('the materials a note links to', () => {
 
   it('reads a space once a session, so a second linked note opens with its links at once', async () => {
     const api = fakeApi()
-    const held = linkMaterials(api.materials)
-    expect(held.peek('ml', 0)).toBeUndefined()
-    const first = await held.read('ml', 0)
+    const held = linkMaterials(api.materials, materialsRevision)
+    expect(held.peek('ml')).toBeUndefined()
+    const first = await held.read('ml')
     expect(first.map((one) => one.id)).toEqual(['a'])
-    expect(held.peek('ml', 0)).toBe(first)
-    expect(await held.read('ml', 0)).toBe(first)
+    expect(held.peek('ml')).toBe(first)
+    expect(await held.read('ml')).toBe(first)
     // Two notes opened together still read once.
-    await Promise.all([held.read('art', 0), held.read('art', 0)])
+    await Promise.all([held.read('art'), held.read('art')])
     expect(api.reads).toEqual(['ml', 'art'])
   })
 
   it('reads again after an upload, a replacement or a removal changed the materials', async () => {
     const api = fakeApi()
-    const held = linkMaterials(api.materials)
-    await held.read('ml', 0)
+    const held = linkMaterials(api.materials, materialsRevision)
+    await held.read('ml')
     api.lists.get('ml')?.push({ id: 'b', title: '词表.md' })
     // The upload counts as a change: the old list is no longer offered.
-    expect(held.peek('ml', 1)).toBeUndefined()
-    expect((await held.read('ml', 1)).map((one) => one.id)).toEqual(['a', 'b'])
-    expect(await held.read('ml', 1)).toBe(held.peek('ml', 1))
+    materialsChanged()
+    expect(held.peek('ml')).toBeUndefined()
+    expect((await held.read('ml')).map((one) => one.id)).toEqual(['a', 'b'])
+    expect(await held.read('ml')).toBe(held.peek('ml'))
     expect(api.reads).toEqual(['ml', 'ml'])
+  })
+
+  it('keeps counting changes when the page mounts again, so a list read before a change is never reused', async () => {
+    const api = fakeApi()
+    const held = linkMaterials(api.materials, materialsRevision)
+    // The page as first mounted reads the list, then the person uploads with no note open.
+    const mounted = materialsRevision()
+    await held.read('ml')
+    api.lists.get('ml')?.push({ id: 'b', title: '词表.md' })
+    const afterUpload = materialsChanged()
+    expect(afterUpload).toBeGreaterThan(mounted)
+    // Mounted again without a reload, the page starts from the count so far, not from the start.
+    expect(materialsRevision()).toBe(afterUpload)
+    expect(held.peek('ml')).toBeUndefined()
+    expect((await held.read('ml')).map((one) => one.id)).toEqual(['a', 'b'])
   })
 
   it('keeps no failed read, so the next note tries again', async () => {
     const api = fakeApi()
-    const held = linkMaterials(api.materials)
+    const held = linkMaterials(api.materials, materialsRevision)
     api.fail(true)
-    await expect(held.read('ml', 0)).rejects.toThrow('offline')
-    expect(held.peek('ml', 0)).toBeUndefined()
+    await expect(held.read('ml')).rejects.toThrow('offline')
+    expect(held.peek('ml')).toBeUndefined()
     api.fail(false)
-    expect((await held.read('ml', 0)).map((one) => one.id)).toEqual(['a'])
+    expect((await held.read('ml')).map((one) => one.id)).toEqual(['a'])
     expect(api.reads).toEqual(['ml', 'ml'])
   })
 })
