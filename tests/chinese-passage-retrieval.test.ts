@@ -151,6 +151,24 @@ describe('English terms reach Chinese passages', () => {
     expect(counterparts('Adam 为什么要做偏差校正（bias correction）')).toEqual([])
   })
 
+  it('names the term a question writes as a verb, as a student asks it', () => {
+    // Before: `Why does BPTT truncate gradients?` found no passage of the BPTT chapter, which writes `截断`.
+    const chinese = (question: string) => counterparts(question).flatMap((found) => found.chinese)
+    expect(chinese('Why does BPTT truncate gradients?')).toEqual(['通过时间反向传播', '截断'])
+    expect(chinese('How are attention heads concatenated?')).toContain('连结')
+    expect(chinese('Why do gradients explode in RNNs?')).toContain('梯度爆炸')
+    expect(chinese('Why do gradients vanish?')).toContain('梯度消失')
+    expect(
+      onTopic('Why does BPTT truncate gradients?', [
+        {
+          chunk: {
+            text: '如果做了练习题，就会发现梯度截断对于确保模型收敛至关重要。BPTT 也是如此。',
+          },
+        },
+      ]),
+    ).toHaveLength(1)
+  })
+
   it('counts a term once, however many of its spellings a passage holds', () => {
     // Both Chinese spellings of both terms find the three words the terms are written with, each once: `layer`,
     // `normalization` and `batch`, never more for the second spelling or the word the two terms share.
