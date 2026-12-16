@@ -398,5 +398,63 @@ describe('review tools over MCP', () => {
         )
       ).body.standings.map((each) => each.status),
     ).toEqual(['shaky'])
+
+    // A new question on the same item, still open: the passage would give its blank away to whoever relays it.
+    const again = await call<{
+      questions: { attempt: string; node: string; question: { kind: string; prompt: string } }[]
+    }>(lin.token, `${SCENE}/quiz/start`, { space: space.id, only: 'shaky' })
+    const open = again.body.questions.find((each) => each.node === held.nodeId)
+    if (open === undefined) throw new Error(JSON.stringify(again.body))
+    expect(open.question.kind).toBe('cloze')
+    const whole = shaky[0]?.source.quote ?? ''
+    // What the blank covers: the words the prompt's sentence leaves out of the passage.
+    const [before = '', after = ''] = open.question.prompt.replace(/^填空：/, '').split('____')
+    const key = whole.slice(
+      whole.indexOf(before) + before.length,
+      after === '' ? undefined : whole.indexOf(after, whole.indexOf(before) + before.length),
+    )
+    expect(key.length).toBeGreaterThan(0)
+    const masked = await linsAgent.call('review_standing', { space: space.id })
+    const [item] = masked.structuredContent?.['shaky'] as {
+      source: { quote: string }
+      source_masked?: string
+    }[]
+    expect(item?.source_masked).toBe('quiz_open')
+    expect(item?.source.quote).toContain('____')
+    expect(item?.source.quote).not.toContain(key)
+    expect(JSON.stringify(masked.structuredContent)).not.toContain(key)
+
+    // Answered, the passage is whole again.
+    await call(lin.token, `${SCENE}/quiz/answer`, { attempt: open.attempt, response: '又不对' })
+    const after_ = await linsAgent.call('review_standing', { space: space.id })
+    const [whole_] = after_.structuredContent?.['shaky'] as { source: { quote: string } }[]
+    expect(whole_?.source.quote).toBe(whole)
+
+    // A question of another kind has its answer anywhere in the passage: the passage is left out while it is open.
+    // The simulated model writes no such question, so the person's own record of one is kept as a round keeps it.
+    const short = {
+      id: 'qz_short',
+      space: space.id,
+      node: held.nodeId,
+      label: words,
+      round: 'qr_short',
+      question: {
+        kind: 'short',
+        prompt: '权重从哪里来？',
+        citation: { ...shaky[0]?.source, n: 1 },
+      },
+      askedAt: Date.now(),
+    }
+    const kept = await fetch(`${service.apiUrl}/scene-records/learn/quiz/${short.id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${lin.token}` },
+      body: JSON.stringify({ value: short }),
+    })
+    expect(kept.status).toBe(200)
+    const hidden = await linsAgent.call('review_standing', { space: space.id })
+    const [withheld] = hidden.structuredContent?.['shaky'] as Record<string, unknown>[]
+    expect(withheld).toMatchObject({ nodeId: held.nodeId, source_hidden: 'quiz_open' })
+    expect(withheld).not.toHaveProperty('source')
+    expect(JSON.stringify(hidden.structuredContent)).not.toContain(whole)
   })
 })

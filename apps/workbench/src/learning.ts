@@ -43,7 +43,7 @@ import { coverage } from './tokens.js'
 
 export const PLAN_PREFIX = 'plan/'
 const PLAN_VERSION_PREFIX = 'plan-version/'
-const ATTEMPT_PREFIX = 'attempt/'
+export const ATTEMPT_PREFIX = 'attempt/'
 const WORKBENCH_AUTHOR = 'workbench'
 const DIRECT_INSTRUCTION = '学习者想直接听讲解。不要提问，把这个重点直接讲清楚。'
 const CLOSING_INSTRUCTION = '这是这一步的最后一轮：总结要点，给出依据，不要再提问。'

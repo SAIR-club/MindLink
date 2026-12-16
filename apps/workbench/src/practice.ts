@@ -146,7 +146,7 @@ const occurrences = (text: string, word: string): number => {
 const isLatin = (word: string): boolean => !CJK.test(word)
 
 /** Where a blank is cut: every place the sentence writes it, Latin ones whole and in any case. */
-function blanked(sentence: string, blank: string): string {
+export function blanked(sentence: string, blank: string): string {
   if (!isLatin(blank)) return sentence.replaceAll(blank, '____')
   const escaped = blank.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return sentence.replace(new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'giu'), '____')
