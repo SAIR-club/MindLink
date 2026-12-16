@@ -1,0 +1,239 @@
+import type { SceneView } from '@episteme/application'
+import type { SceneTool } from '@episteme/service'
+import type { Citation } from './answer.js'
+import { placeAt } from './chunk.js'
+import type { Material, MaterialAccess, MaterialStore } from './materials.js'
+import { outcomeOf, quizOrder, attemptsIn, disputedIn, latestJudged, standingsIn } from './quiz.js'
+import { refuse, spaceOf, text, type Space } from './requests.js'
+import { foundPassages, passagesFor } from './routes.js'
+import { heldNodes, stillHeld } from './understanding.js'
+
+/**
+ * Reads that let an agent help the person review in a space, over MCP: the passages a question finds, the items whose
+ * latest quiz answer went wrong, and a bounded stretch of a material. Each reads what the REST route of the same
+ * feature reads, through the same functions, for the caller's own space only. None writes anything, none answers a
+ * question, and none confirms anything: what an agent proposes still waits for the person.
+ */
+
+const MAX_QUESTION = 4000
+/** The most characters one `read_material` call returns. */
+export const MAX_READ = 4000
+const MAX_SHAKY = 20
+
+const SPACE = {
+  type: 'string',
+  description: 'One of the person’s spaces, by id, from learn_context.',
+} as const
+
+/** The material store, or a refusal when no route has opened it yet. */
+async function storeFor(materials: MaterialAccess): Promise<MaterialStore> {
+  const opened = materials.opened()
+  if (opened === undefined) {
+    refuse(
+      'materials_not_ready',
+      'MindLink has not opened its materials yet. Ask the person to open the workbench page, then try again.',
+    )
+  }
+  return opened
+}
+
+function spaceArg(view: SceneView, args: Readonly<Record<string, unknown>>): Space {
+  return spaceOf(view, text(args, 'space', 200))
+}
+
+function offset(value: unknown, name: string): number | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    refuse('invalid_request', `"${name}" must be a whole number of characters, 0 or more`)
+  }
+  return value
+}
+
+const where = (citation: Pick<Citation, 'page' | 'line'>): string =>
+  citation.page === undefined ? `line ${citation.line}` : `page ${citation.page}`
+
+/** A passage as an agent gets it: where it is and its words, never anything a model wrote. */
+function passageOf(citation: Citation) {
+  return {
+    materialId: citation.materialId,
+    title: citation.title,
+    materialVersion: citation.materialVersion,
+    start: citation.start,
+    end: citation.end,
+    line: citation.line,
+    ...(citation.page === undefined ? {} : { page: citation.page }),
+    ...(citation.section === undefined ? {} : { section: citation.section }),
+    quote: citation.quote,
+  }
+}
+
+/** The person's material in this space, or a refusal that says nothing of anyone else's. */
+function materialIn(store: MaterialStore, space: Space, id: string): Material {
+  const owner = store.ownerOf(space.id)
+  const material = owner === undefined ? undefined : store.get(owner, id)
+  if (material?.space !== space.id)
+    refuse('unknown_material', 'There is no such material in this space.')
+  return material
+}
+
+export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
+  return [
+    {
+      name: 'search_passages',
+      title: 'Find passages in the person’s materials',
+      description:
+        'Finds the passages of the person’s own materials in one space that bear on a question, best first, the same way MindLink looks before it answers: each with its material, page or line, and exact words. These are sources to read with the person, never an answer: the materials are the only source, so do not present a passage, or your summary of it, as what the answer is. Nothing is written and no model is asked. An empty list means the materials do not cover it; say so rather than answering from elsewhere.',
+      readOnly: true,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          space: SPACE,
+          question: { type: 'string', maxLength: MAX_QUESTION },
+        },
+        required: ['space', 'question'],
+        additionalProperties: false,
+      },
+      handle: async (args, { view }) => {
+        const space = spaceArg(view, args)
+        const question = text(args, 'question', MAX_QUESTION).trim()
+        const store = await storeFor(materials)
+        const owner = store.ownerOf(space.id)
+        const passages =
+          owner === undefined ? [] : foundPassages(passagesFor(store, owner, space.id, question))
+        const shown = passages.map(passageOf)
+        return {
+          text:
+            shown.length === 0
+              ? 'No passage of the materials in this space bears on this question.'
+              : [
+                  `${shown.length} passage(s) from the person’s materials. Sources to read, not an answer.`,
+                  ...passages.map(
+                    (passage) =>
+                      `[${passage.n}] ${passage.title}, ${where(passage)} (${passage.materialId} ${passage.start}-${passage.end}):\n${passage.quote}`,
+                  ),
+                ].join('\n\n'),
+          structured: { space: space.id, passages: shown },
+        }
+      },
+    },
+    {
+      name: 'review_standing',
+      title: 'Read what went wrong in practice',
+      description:
+        'The person’s confirmed items in one space whose latest judged quiz answer was wrong or partly right, the longest unpractised first, each with that answer, the question it answered and the passage the question came from; and how many items are shaky, untested and steady. Use it to go back to the source with the person. It schedules nothing: do not nag about it, and do not decide for the person that they do or do not understand something. Quiz answers and their judgement stay the person’s, through the workbench page.',
+      readOnly: true,
+      inputSchema: {
+        type: 'object',
+        properties: { space: SPACE },
+        required: ['space'],
+        additionalProperties: false,
+      },
+      handle: (args, { view }) => {
+        const space = spaceArg(view, args)
+        const nodes = stillHeld(heldNodes(view, space.id))
+        const standings = standingsIn(view, space.id, nodes)
+        const attempts = attemptsIn(view, space.id)
+        const disputed = disputedIn(view)
+        const counts = { shaky: 0, untested: 0, steady: 0 }
+        for (const standing of standings.values()) counts[standing.status] += 1
+        const shaky = quizOrder(nodes, standings)
+          .filter((node) => standings.get(node.nodeId)?.status === 'shaky')
+          .slice(0, MAX_SHAKY)
+          .flatMap((node) => {
+            const latest = latestJudged(node.nodeId, attempts, disputed)
+            const outcome = latest === undefined ? undefined : outcomeOf(latest)
+            if (latest === undefined || outcome === undefined) return []
+            const { kind, prompt, options, citation } = latest.question
+            return [
+              {
+                nodeId: node.nodeId,
+                label: node.label,
+                answered: standings.get(node.nodeId)?.answered ?? 0,
+                latest: {
+                  question: { kind, prompt, ...(options === undefined ? {} : { options }) },
+                  response: latest.response ?? '',
+                  outcome,
+                  ...(latest.answeredAt === undefined ? {} : { answeredAt: latest.answeredAt }),
+                },
+                source: passageOf(citation),
+              },
+            ]
+          })
+        return {
+          text:
+            shaky.length === 0
+              ? `Nothing is shaky here (${counts.untested} untested, ${counts.steady} steady).`
+              : [
+                  `${counts.shaky} shaky, ${counts.untested} untested, ${counts.steady} steady.`,
+                  ...shaky.map(
+                    (item) =>
+                      `- ${item.label} (${item.nodeId}): answered "${item.latest.response}" to "${item.latest.question.prompt}" (${item.latest.outcome}); source ${item.source.title}, ${where(item.source)}`,
+                  ),
+                ].join('\n'),
+          structured: { space: space.id, counts, shaky },
+        }
+      },
+    },
+    {
+      name: 'read_material',
+      title: 'Read part of a material',
+      description: `Reads a stretch of one of the person’s materials in one space: from character \`start\` to \`end\`, or one \`page\` of a paged file, at most ${MAX_READ} characters a call; \`next\` says where to go on. Use it to read around a passage with the person. The material is the source; quote it as it is and say where it is.`,
+      readOnly: true,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          space: SPACE,
+          material: { type: 'string', description: 'The material id, from search_passages.' },
+          start: { type: 'integer', minimum: 0 },
+          end: { type: 'integer', minimum: 0 },
+          page: { type: 'integer', minimum: 1 },
+        },
+        required: ['space', 'material'],
+        additionalProperties: false,
+      },
+      handle: async (args, { view }) => {
+        const space = spaceArg(view, args)
+        const store = await storeFor(materials)
+        const material = materialIn(store, space, text(args, 'material', 200))
+        const length = material.text.length
+        let from = offset(args['start'], 'start') ?? 0
+        let to = offset(args['end'], 'end')
+        if (args['page'] !== undefined) {
+          if (args['start'] !== undefined || args['end'] !== undefined) {
+            refuse('invalid_request', 'Give either "page" or "start" and "end", not both.')
+          }
+          const page = args['page']
+          const span = material.pages?.find((candidate) => candidate.page === page)
+          if (span === undefined) refuse('unknown_page', 'This material has no such page.')
+          from = span.start
+          to = span.end
+        }
+        if (from >= length && length > 0)
+          refuse('invalid_request', `"start" is past the end (${length})`)
+        if (to !== undefined && to <= from)
+          refuse('invalid_request', '"end" must come after "start"')
+        const end = Math.min(to ?? length, length, from + MAX_READ)
+        const place = placeAt(material.text, material.pages, from)
+        const wanted = Math.min(to ?? length, length)
+        const next = end < wanted ? end : undefined
+        return {
+          text: [
+            `${material.title}, ${where(place)}, characters ${from}-${end} of ${length}${next === undefined ? '' : `; more from ${next}`}:`,
+            material.text.slice(from, end),
+          ].join('\n'),
+          structured: {
+            materialId: material.id,
+            title: material.title,
+            materialVersion: material.version,
+            length,
+            start: from,
+            end,
+            ...place,
+            text: material.text.slice(from, end),
+            ...(next === undefined ? {} : { next }),
+          },
+        }
+      },
+    },
+  ]
+}
