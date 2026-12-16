@@ -124,7 +124,21 @@ export interface RemoteModelOptions {
   readonly model: string
   /** Local servers such as Ollama need none. */
   readonly apiKey?: string
+  /**
+   * The longest the model may stay silent: before the first token of each request (60 s by default, room for a slow
+   * reasoning model), and, capped at 30 s, between two chunks once it streams. A long answer that keeps arriving is
+   * never cut off by this.
+   */
   readonly timeoutMs?: number
+  /** The longest silence between two chunks once the model streams. Defaults to the smaller of 30 s and `timeoutMs`. */
+  readonly idleTimeoutMs?: number
+  /**
+   * A bound on the whole call when nobody watches it arrive (no `onText`: the MCP `/ask`, judging, plans and other
+   * model steps), so a model that trickles forever cannot hold a step open. Defaults to five times `timeoutMs`, at
+   * least 5 minutes. A streamed answer has no whole-call bound: the person sees it arrive and can stop it, and the
+   * output token limit ends it.
+   */
+  readonly totalTimeoutMs?: number
   readonly maxOutputTokens?: number
   /** Sent as `reasoning_effort`. A local thinking model can spend its whole allowance thinking; `none` stops it. */
   readonly reasoningEffort?: string
@@ -138,6 +152,13 @@ const NO_USAGE: Usage = {
   totalTokens: 0,
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 }
+
+/** Silence allowed before a request's first token: a slow reasoning model can think a while before it writes. */
+const FIRST_TOKEN_MS = 60_000
+/** Silence allowed between two chunks once the model streams. */
+const BETWEEN_CHUNKS_MS = 30_000
+/** The least whole-call bound for a call nobody watches arrive. */
+const UNWATCHED_TOTAL_MS = 300_000
 
 /** How many turns of a long conversation the agent keeps in context. Older turns stay in the graph, not the prompt. */
 const MAX_CONTEXT_MESSAGES = 40
@@ -278,7 +299,9 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
     ...(options.reasoningEffort === 'none' ? { thinkingLevelMap: { off: 'none' } } : {}),
     compat: COMPAT,
   }
-  const timeout = options.timeoutMs ?? 60_000
+  const firstTokenMs = options.timeoutMs ?? FIRST_TOKEN_MS
+  const idleMs = options.idleTimeoutMs ?? Math.min(BETWEEN_CHUNKS_MS, firstTokenMs)
+  const totalMs = options.totalTimeoutMs ?? Math.max(UNWATCHED_TOTAL_MS, 5 * firstTokenMs)
 
   interface AgentReply {
     readonly text: string
@@ -325,7 +348,23 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
       abort: () => agent.abort(),
     })
     let raw = ''
+    // A silence timeout, not a whole-answer one: each request to the model gets `firstTokenMs` to start, then
+    // `idleMs` between chunks (thinking counts). A tool that runs pauses it; the next request starts it again.
+    let silence: ReturnType<typeof setTimeout> | undefined
+    let total: ReturnType<typeof setTimeout> | undefined
+    let aborted = false
+    const timeUp = (): void => {
+      aborted = true
+      agent.abort()
+    }
+    const quiet = (ms: number | undefined): void => {
+      if (silence !== undefined) clearTimeout(silence)
+      silence = ms === undefined ? undefined : setTimeout(timeUp, ms)
+    }
     const unsubscribe = agent.subscribe((event) => {
+      if (event.type === 'turn_start') quiet(firstTokenMs)
+      if (event.type === 'message_update') quiet(idleMs)
+      if (event.type === 'tool_execution_start') quiet(undefined)
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
         raw += event.assistantMessageEvent.delta
         onText(raw.replace(THINKING, '').trim())
@@ -335,18 +374,14 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
         completion.onToolUpdate?.(event.toolName, detail)
       }
     })
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let aborted = false
     const signal = completion.signal
     const stop = (): void => agent.abort()
     const stopped = (): boolean => signal?.aborted === true
     signal?.addEventListener('abort', stop, { once: true })
     try {
       if (stopped()) throw stoppedFailure()
-      timer = setTimeout(() => {
-        aborted = true
-        agent.abort()
-      }, timeout)
+      quiet(firstTokenMs)
+      if (completion.onText === undefined) total = setTimeout(timeUp, totalMs)
       const images = completion.images ?? []
       const user: Message = {
         role: 'user',
@@ -408,7 +443,8 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
       if (error instanceof ModelFailure) throw error
       throw piFailureOf(error, aborted)
     } finally {
-      if (timer !== undefined) clearTimeout(timer)
+      quiet(undefined)
+      if (total !== undefined) clearTimeout(total)
       signal?.removeEventListener('abort', stop)
       unsubscribe()
     }
@@ -496,7 +532,7 @@ export function modelFromEnvironment(
       model,
       ...(apiKey === undefined || apiKey === '' ? {} : { apiKey }),
       ...(reasoningEffort === undefined || reasoningEffort === '' ? {} : { reasoningEffort }),
-      timeoutMs: positive('EPISTEME_MODEL_TIMEOUT_MS', 60_000),
+      timeoutMs: positive('EPISTEME_MODEL_TIMEOUT_MS', FIRST_TOKEN_MS),
       maxOutputTokens: positive('EPISTEME_MODEL_MAX_OUTPUT_TOKENS', DEFAULT_OUTPUT_TOKENS),
     }),
     {

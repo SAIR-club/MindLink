@@ -36,6 +36,7 @@ export interface ModelSettingsView {
 }
 
 const LIMITS = { maxCalls: 100, maxTokens: 200_000 }
+/** Silence allowed before the first token; see `RemoteModelOptions.timeoutMs`. */
 const TIMEOUT_MS = 60_000
 /** A check of the connection: one short question, one short answer. */
 const PROBE = [{ role: 'user' as const, content: '只回答一个字：好' }]
@@ -57,7 +58,7 @@ export type ModelCheck =
   | { readonly ok: true; readonly model: string; readonly milliseconds: number }
   | { readonly ok: false; readonly problem: ModelCheckProblem; readonly message: string }
 
-/** A check waits less than an answer does: a wrong address should not keep the page waiting a minute. */
+/** A check waits less than an answer does, in all: a wrong address should not keep the page waiting a minute. */
 const CHECK_TIMEOUT_MS = 20_000
 
 /**
@@ -135,7 +136,11 @@ export function diagnose(
   }
 }
 
-function clientFor(saved: SavedModel, timeoutMs = TIMEOUT_MS): ModelClient {
+function clientFor(
+  saved: SavedModel,
+  timeoutMs = TIMEOUT_MS,
+  totalTimeoutMs?: number,
+): ModelClient {
   return budgeted(
     remoteModel({
       baseUrl: saved.baseUrl,
@@ -143,6 +148,7 @@ function clientFor(saved: SavedModel, timeoutMs = TIMEOUT_MS): ModelClient {
       ...(saved.apiKey === undefined ? {} : { apiKey: saved.apiKey }),
       ...(saved.reasoningEffort === undefined ? {} : { reasoningEffort: saved.reasoningEffort }),
       timeoutMs,
+      ...(totalTimeoutMs === undefined ? {} : { totalTimeoutMs }),
       maxOutputTokens: DEFAULT_OUTPUT_TOKENS,
     }),
     LIMITS,
@@ -312,7 +318,7 @@ export class ModelSettings implements ModelClient {
       client = this.fromEnvironment
     } else if (next !== undefined) {
       const settings = this.#settingsFrom(next)
-      client = clientFor(settings, CHECK_TIMEOUT_MS)
+      client = clientFor(settings, CHECK_TIMEOUT_MS, CHECK_TIMEOUT_MS)
       apiKey = settings.apiKey
     } else {
       return { ok: false, problem: 'unavailable', message: '先填服务地址和模型名。' }
