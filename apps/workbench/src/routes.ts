@@ -35,6 +35,8 @@ import { MaterialStore, type SearchHit } from './materials.js'
 import {
   ModelFailure,
   NoModelFailure,
+  setModelHow,
+  WITHOUT_MODEL,
   type AgentControl,
   type ModelClient,
   type ModelImage,
@@ -291,10 +293,8 @@ function noModelMessage(withPassages: boolean, settable: boolean): string {
   return [
     '还没有设置模型，所以这次没有回答。',
     withPassages ? '下面是材料里和这个问题相关的原文段落，不是回答。' : '',
-    '不用模型也能用：导入和阅读材料、做填空题、导出 Markdown 笔记和 Anki 卡片。',
-    settable
-      ? '要回答问题，到“模型”页填一个服务地址和模型名。'
-      : '这个服务的模型要由运行它的人来设置。',
+    WITHOUT_MODEL,
+    setModelHow(settable),
   ].join('')
 }
 

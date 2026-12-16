@@ -2,7 +2,13 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
-import { ModelSettings, workbenchProfile, type Citation, type Space } from '@mindlink/workbench'
+import {
+  ModelSettings,
+  NoModelFailure,
+  workbenchProfile,
+  type Citation,
+  type Space,
+} from '@mindlink/workbench'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { pageBody } from './rest.js'
 
@@ -80,4 +86,48 @@ it('returns no passages when the material says nothing on the question', async (
   expect(asked.failure!.message).not.toContain('原文段落')
   expect(asked.failure!.message).toContain('填空题')
   expect(asked.passages).toBeUndefined()
+})
+
+it('says the same plain words wherever else a step needs a model', async () => {
+  const plain = (message: string | undefined) => {
+    expect(message).toContain('还没有设置模型，所以这一步没有做。')
+    for (const works of ['导入和阅读材料', '填空题', 'Markdown 笔记', 'Anki 卡片', '“模型”页']) {
+      expect(message).toContain(works)
+    }
+  }
+  const asked = await call<Asked & { thread: string; turn: string }>(`${scene}/ask`, {
+    space: space.id,
+    question: '偏差校正调整缓慢的启动速度',
+  })
+  // Picking understandings out of a conversation.
+  const picked = await call<{ failure?: { message: string } }>(`${scene}/candidates/thread`, {
+    space: space.id,
+    thread: asked.thread,
+  })
+  plain(picked.failure?.message)
+  // A plan's step that explains from the material.
+  const { plan, notice } = await call<{ plan: { id: string }; notice?: string }>(`${scene}/plans`, {
+    space: space.id,
+    topic: '优化',
+    minutes: 15,
+    workflow: 'speedrun',
+  })
+  expect(notice).toBe('还没有设置模型，所以计划先按材料目录生成。你可以修改。')
+  const begun = await call<{ failure?: { message: string } }>(`${scene}/plans/act`, {
+    plan: plan.id,
+    action: 'begin',
+  })
+  plain(begun.failure?.message)
+})
+
+it('on a shared service, says who sets the model instead of pointing to the page', async () => {
+  const shared = await ModelSettings.open(join(directory, 'shared-model.json'), undefined, true)
+  const failure: unknown = await shared
+    .complete([{ role: 'user', content: '你好' }])
+    .catch((error: unknown) => error)
+  expect(failure).toBeInstanceOf(NoModelFailure)
+  const { message } = failure as NoModelFailure
+  expect(message).toContain('不用模型也能用')
+  expect(message).toContain('这个服务的模型要由运行它的人来设置。')
+  expect(message).not.toContain('“模型”页')
 })

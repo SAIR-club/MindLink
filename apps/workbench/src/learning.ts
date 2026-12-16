@@ -4,7 +4,7 @@ import type { SceneRoute, SceneRouteContext } from '@episteme/service'
 import { answerFrom, answerText, relevant, type Answer } from './answer.js'
 import { layersOf, libraryProblems, type Block, type Library, type Workflow } from './blocks.js'
 import type { MaterialStore, SearchHit } from './materials.js'
-import { ModelFailure, type ModelClient } from './model.js'
+import { ModelFailure, NoModelFailure, type ModelClient } from './model.js'
 import { sseResponse } from './sse.js'
 import {
   currentStep,
@@ -176,7 +176,10 @@ export function learningRoutes(options: LearningOptions): readonly SceneRoute[] 
       return {
         focuses: outline(),
         origin: 'outline',
-        notice: `${error.message}计划先按材料目录生成。你可以修改。`,
+        notice:
+          error instanceof NoModelFailure
+            ? '还没有设置模型，所以计划先按材料目录生成。你可以修改。'
+            : `${error.message}计划先按材料目录生成。你可以修改。`,
       }
     }
   }

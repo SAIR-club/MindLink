@@ -185,7 +185,7 @@ export async function serviceModel(options: {
   readonly fromEnvironment?: ModelClient
   readonly shared: boolean
 }): Promise<{ readonly model: ModelClient; readonly modelSettings?: ModelSettings }> {
-  const model = await ModelSettings.open(options.file, options.fromEnvironment)
+  const model = await ModelSettings.open(options.file, options.fromEnvironment, options.shared)
   return options.shared ? { model } : { model, modelSettings: model }
 }
 
@@ -199,6 +199,8 @@ export class ModelSettings implements ModelClient {
     readonly file: string,
     readonly fromEnvironment: ModelClient | undefined,
     saved: SavedModel | undefined,
+    /** On a shared service nobody sets the model from the page, so a missing one is not theirs to set. */
+    readonly shared: boolean,
   ) {
     this.#saved = saved
     this.#client = fromEnvironment ?? (saved === undefined ? undefined : clientFor(saved))
@@ -208,14 +210,18 @@ export class ModelSettings implements ModelClient {
    * `fromEnvironment` is the model EPISTEME_MODEL_* configures, if any. A settings file that cannot be read is
    * ignored, so a damaged file never stops the service; saving again replaces it.
    */
-  static async open(file: string, fromEnvironment?: ModelClient): Promise<ModelSettings> {
+  static async open(
+    file: string,
+    fromEnvironment?: ModelClient,
+    shared = false,
+  ): Promise<ModelSettings> {
     let saved: SavedModel | undefined
     try {
       saved = savedFrom(JSON.parse(await readFile(file, 'utf8')))
     } catch {
       saved = undefined
     }
-    return new ModelSettings(file, fromEnvironment, saved)
+    return new ModelSettings(file, fromEnvironment, saved, shared)
   }
 
   get name(): string {
@@ -228,7 +234,7 @@ export class ModelSettings implements ModelClient {
 
   complete(...args: Parameters<ModelClient['complete']>): ReturnType<ModelClient['complete']> {
     if (this.#client === undefined) {
-      return Promise.reject(new NoModelFailure())
+      return Promise.reject(new NoModelFailure(!this.shared))
     }
     return this.#client.complete(...args)
   }

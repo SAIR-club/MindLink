@@ -84,10 +84,26 @@ export class ModelFailure extends Error {
   }
 }
 
-/** No model is set on this computer. Trying again works once one is, so it stays retryable. */
+/** What works with no model set, said the same way wherever a step needed one. */
+export const WITHOUT_MODEL =
+  '不用模型也能用：导入和阅读材料、做填空题、导出 Markdown 笔记和 Anki 卡片。'
+
+/** How to set a model: on the page, or, on a shared service, by whoever runs it. */
+export const setModelHow = (settable: boolean): string =>
+  settable
+    ? '要用这一步，到“模型”页填一个服务地址和模型名。'
+    : '这个服务的模型要由运行它的人来设置。'
+
+/**
+ * No model is set. Every step that needs one says so in these plain words, with what still works without one.
+ * Trying again works once one is set, so it stays retryable.
+ */
 export class NoModelFailure extends ModelFailure {
-  constructor() {
-    super('unavailable', '还没有设置模型。到“模型”页填一个服务地址和模型名。')
+  constructor(readonly settable = true) {
+    super(
+      'unavailable',
+      `还没有设置模型，所以这一步没有做。${WITHOUT_MODEL}${setModelHow(settable)}`,
+    )
   }
 }
 
