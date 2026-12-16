@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { extractText, getDocumentProxy } from 'unpdf'
 import type { PageSpan } from './chunk.js'
+import { cleanPdfPages } from './pdf-clean.js'
 
 /** A material the workbench will not take, with why, as a value the person can act on. */
 export class MaterialRefusal extends Error {
@@ -95,8 +96,8 @@ async function readPdf(bytes: Uint8Array): Promise<ParsedMaterial> {
   }
   const pages: PageSpan[] = []
   let text = ''
-  for (const [index, pageText] of pageTexts.entries()) {
-    const canonical = canonicalText(pageText).trim()
+  // Page furniture is gone before the scan test, so a scan that carries only a repeated header is still one.
+  for (const [index, canonical] of cleanPdfPages(pageTexts.map(canonicalText)).entries()) {
     if (canonical === '') continue
     const start = text.length
     text += canonical

@@ -15,7 +15,14 @@ import { describe, expect, it } from 'vitest'
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
 
-/** A minimal, valid PDF with one line of text on each page, so a test needs no binary fixture. */
+/** A page's lines, from a page written with `\n` between them, set one below the other. */
+const linesOf = (page: string, show: (line: string) => string): string =>
+  page
+    .split('\n')
+    .map((line, index) => `${index === 0 ? '' : 'T* '}${show(line)} Tj`)
+    .join(' ')
+
+/** A minimal, valid PDF with text on each page, lines split at `\n`, so a test needs no binary fixture. */
 function pdfOf(pages: readonly string[]): Uint8Array {
   const objects: string[] = []
   const pageIds = pages.map((_, index) => 3 + index * 2)
@@ -24,7 +31,7 @@ function pdfOf(pages: readonly string[]): Uint8Array {
   const font = 3 + pages.length * 2
   pages.forEach((text, index) => {
     const page = 3 + index * 2
-    const stream = `BT /F1 12 Tf 50 700 Td (${text}) Tj ET`
+    const stream = `BT /F1 12 Tf 14 TL 50 700 Td ${linesOf(text, (line) => `(${line})`)} ET`
     objects[page] =
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${page + 1} 0 R /Resources << /Font << /F1 ${font} 0 R >> >> >>`
     objects[page + 1] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
@@ -49,8 +56,8 @@ function pdfOf(pages: readonly string[]): Uint8Array {
  * A PDF whose Chinese is set in a CID font, the way Chinese PDFs are. `identity` writes it as modern tools do:
  * `Identity-H` with a ToUnicode map, which an extractor can read. `predefined` writes it as older tools do: a
  * non-embedded Adobe font under a predefined CMap, `UniGB-UCS2-H` unless `encoding` names another, readable only
- * with that CMap's data. A page is its text, written as UCS-2, or `{ hex }`, its codes as they are in the font's
- * encoding.
+ * with that CMap's data. A page is its text, written as UCS-2 with lines split at `\n`, or `{ hex }`, its codes as
+ * they are in the font's encoding.
  */
 function chinesePdfOf(
   pages: readonly (string | { readonly hex: string })[],
@@ -81,7 +88,10 @@ function chinesePdfOf(
     `<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /${style === 'identity' ? 'Identity-H' : encoding} /DescendantFonts [${cidFont} 0 R]${toUnicode} >>`,
   )
   const kids = pages.map((text) => {
-    const stream = `BT /F1 18 Tf 50 750 Td <${hex(text)}> Tj ET`
+    const stream =
+      typeof text === 'string'
+        ? `BT /F1 18 Tf 22 TL 50 750 Td ${linesOf(text, (line) => `<${hex(line)}>`)} ET`
+        : `BT /F1 18 Tf 50 750 Td <${text.hex}> Tj ET`
     const content = add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`)
     return add(
       `<< /Type /Page /Parent ${pageTree} 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`,
@@ -271,6 +281,126 @@ describe('parsing', () => {
     expect(refused?.code).toBe('pdf_cjk_encoding')
     expect(refused?.message).toContain('不是扫描件')
     expect(refused?.message).toContain('.txt')
+  })
+
+  it('drops the header, footer and page numbers that repeat on slides, and keeps each page where it was', async () => {
+    const topics = ['查询', '键', '值', '多头', '掩码']
+    const body = (topic: string) =>
+      `${topic}：${`${topic}向量在注意力机制里的作用是帮助模型理解整个句子，`.repeat(12)}${topic}讲完了。`
+    const wrapped = (text: string) => text.match(/.{1,24}/gu)!
+    const slides = topics.map((topic, index) =>
+      [
+        '机器学习导论',
+        '第三讲 注意力机制',
+        ...wrapped(body(topic)),
+        '某某大学 版权所有 2026',
+        `第 ${index + 1} 页 / 共 5 页`,
+      ].join('\n'),
+    )
+    const parsed = await parseMaterial('讲义.pdf', chinesePdfOf(slides, 'identity'))
+    expect(parsed.text).toBe(topics.map(body).join('\n\n'))
+    expect(parsed.pages?.map((span) => span.page)).toEqual([1, 2, 3, 4, 5])
+    for (const span of parsed.pages!) {
+      expect(parsed.text.slice(span.start, span.end)).toBe(body(topics[span.page - 1]!))
+    }
+    const chunks = chunkText(parsed.text, parsed.pages)
+    expect(new Set(chunks.map((chunk) => chunk.page)).size).toBeGreaterThan(2)
+    for (const chunk of chunks) {
+      expect(chunk.page).toBe(parsed.pages!.findLast((span) => span.start <= chunk.start)?.page)
+      expect(chunk.text).toContain(`${topics[chunk.page! - 1]}向量`)
+    }
+  })
+
+  it('keeps a sentence that repeats in the body of each page, and strips nothing from two pages', async () => {
+    const topics = ['queries', 'keys', 'values', 'heads']
+    const slide = (page: number, pages: number) =>
+      [
+        'Deep Learning for NLP',
+        `Lecture 3 slide ${page}`,
+        `Topic: ${topics[page - 1]}`,
+        'Remember: attention has no sense of order.',
+        `About ${topics[page - 1]}.`,
+        'More detail here.',
+        `Last word on ${topics[page - 1]}.`,
+        'Copyright 2026 Example University',
+        `${page} / ${pages}`,
+      ].join('\n')
+    const four = await parseMaterial('deck.pdf', pdfOf([1, 2, 3, 4].map((page) => slide(page, 4))))
+    for (const span of four.pages!) {
+      expect(four.text.slice(span.start, span.end)).toBe(
+        [
+          `Topic: ${topics[span.page - 1]}`,
+          'Remember: attention has no sense of order.',
+          `About ${topics[span.page - 1]}.`,
+          'More detail here.',
+          `Last word on ${topics[span.page - 1]}.`,
+        ].join('\n'),
+      )
+    }
+    const two = await parseMaterial('deck.pdf', pdfOf([1, 2].map((page) => slide(page, 2))))
+    expect(two.text.split('Deep Learning for NLP')).toHaveLength(3)
+    expect(two.text.split('Copyright 2026 Example University')).toHaveLength(3)
+    expect(two.text).not.toMatch(/^\d \/ 2$/mu)
+  })
+
+  it('rejoins lines broken inside a paragraph, but not list items, headings or formulas', async () => {
+    const english = await parseMaterial(
+      'notes.pdf',
+      pdfOf([
+        [
+          'Self-attention lets every token look at every other token in the',
+          'sequence and weigh them by relevance.',
+          'The attention score between a query and a key is computed as',
+          'score = q * k / sqrt d',
+          'Key ideas',
+          '- Queries and keys are compared with a dot product',
+          '- the values are mixed by those weights',
+          '1. Scale the scores by the square root of the dimension',
+          '2. apply softmax over each row of the score matrix',
+          'Chapter 2 Positional encoding for the transformer',
+          'adds order to the tokens.',
+        ].join('\n'),
+      ]),
+    )
+    expect(english.text).toBe(
+      [
+        'Self-attention lets every token look at every other token in the sequence and weigh them by relevance.',
+        'The attention score between a query and a key is computed as',
+        'score = q * k / sqrt d',
+        'Key ideas',
+        '- Queries and keys are compared with a dot product',
+        '- the values are mixed by those weights',
+        '1. Scale the scores by the square root of the dimension',
+        '2. apply softmax over each row of the score matrix',
+        'Chapter 2 Positional encoding for the transformer',
+        'adds order to the tokens.',
+      ].join('\n'),
+    )
+    const chinese = await parseMaterial(
+      '位置编码.pdf',
+      chinesePdfOf(
+        [
+          [
+            '位置编码把每个词在句子中的位置信息加到它的向量表示里，让模型',
+            '知道词的先后顺序。',
+            '（1）正弦位置编码用不同频率的正弦和余弦函数生成位置向量',
+            '（2）可学习的位置编码把位置向量当成参数来训练',
+            '第二节 相对位置编码的基本思想和它在长文本上的好处',
+            '相对位置编码只关心两个词之间的距离。',
+          ].join('\n'),
+        ],
+        'identity',
+      ),
+    )
+    expect(chinese.text).toBe(
+      [
+        '位置编码把每个词在句子中的位置信息加到它的向量表示里，让模型知道词的先后顺序。',
+        '（1）正弦位置编码用不同频率的正弦和余弦函数生成位置向量',
+        '（2）可学习的位置编码把位置向量当成参数来训练',
+        '第二节 相对位置编码的基本思想和它在长文本上的好处',
+        '相对位置编码只关心两个词之间的距离。',
+      ].join('\n'),
+    )
   })
 
   it('refuses what it cannot read, each with its own reason', async () => {
