@@ -23,7 +23,7 @@ import { BUILT_IN_LIBRARY, libraryProblems, type Library, type Workflow } from '
 import { closeMcpClients } from './mcp-client.js'
 import { modelFromEnvironment } from './model.js'
 import { serviceModel } from './model-settings.js'
-import { workbenchProfile } from './profile.js'
+import { WORKBENCH_SCENE, workbenchProfile } from './profile.js'
 
 /** Starts the workbench: the service, its routes, and the page, on one graph file. */
 
@@ -229,6 +229,15 @@ try {
       `  ${describeEmbeddings(service.embeddings)}\n` +
       `  分享：${values.sharing === true ? '已开启，发布前都会让你确认' : '关闭'}\n\n  按 Ctrl+C 停止。\n\n`,
   )
+  // Once the page can open, index the person's spaces in the background, so the first question after a restart need
+  // not wait for it. A shared service has no one person to ask for; each person's own page asks when they arrive.
+  if (service.humanToken !== undefined) {
+    void fetch(`${service.apiUrl}/scene/${WORKBENCH_SCENE}/materials/warm`, {
+      headers: { authorization: `Bearer ${service.humanToken}` },
+    })
+      .then((reply) => reply.body?.cancel())
+      .catch(() => undefined)
+  }
   let stopping = false
   const stop = (): void => {
     if (stopping) return

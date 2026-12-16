@@ -46,6 +46,13 @@ const SCHEMA_VERSION = 1
 const MAX_HITS_PER_MATERIAL = 3
 /** The Chinese spelling of an English term of the question weighs half as much as the question's own words. */
 const COUNTERPART_WEIGHT = 0.5
+/**
+ * Passages the store indexes ahead of any search, across all spaces it holds an index for. A passage costs about
+ * 7 KB of memory once indexed, so this is some 200 MB; a space that would go past it is left for its first search.
+ */
+const WARM_PASSAGES = 30_000
+/** How long one turn of background indexing holds the event loop before letting requests in. */
+const WARM_SLICE_MS = 4
 
 function digestOf(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
@@ -60,25 +67,55 @@ interface IndexedChunk {
   readonly chunk: number
 }
 
+/** An index being filled a few passages at a time, from the materials its space held when it began. */
+interface Build {
+  readonly index: MiniSearch<IndexedChunk>
+  /** In the order they were kept; one kept while the build runs joins the end, as a fresh build would add it. */
+  readonly materials: Material[]
+  next: number
+  documents: readonly IndexedChunk[]
+  added: number
+}
+
+export interface WarmOptions {
+  /** See `WARM_PASSAGES`. */
+  readonly passages?: number
+  /** See `WARM_SLICE_MS`. */
+  readonly sliceMs?: number
+}
+
+const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+
 export class MaterialStore {
   readonly #log: SceneLog
   readonly #materials = new Map<string, Material>()
   /**
-   * Built on the first search of a space or the first material added to it, then kept current as material arrives,
-   * so a folder of hundreds of files is not indexed again for every file. Replacing or removing a material drops it.
-   * Only ever in memory: the log is the one copy on disk, so a removed material leaves no words behind in the file.
+   * Built in the background once a person is around (`warm`), or else on the first search of a space or the first
+   * material added to it, then kept current as material arrives, so a folder of hundreds of files is not indexed again
+   * for every file. Replacing or removing a material drops it. Only ever in memory: the log is the one copy on disk, so
+   * a removed material leaves no words behind in the file, and an export carries no index.
    */
   readonly #indexes = new Map<string, MiniSearch<IndexedChunk>>()
+  /** Indexes `warm` is filling. A search of the space finishes the same build rather than starting another. */
+  readonly #building = new Map<string, Build>()
+  readonly #warmQueue: { readonly owner: string; readonly space: string }[] = []
+  #warming: Promise<void> | undefined
+  readonly #warmOptions: Required<WarmOptions>
+  #builds = 0
   /** How many passages each material has, counted once: a list of hundreds would cut every file again each time. */
   readonly #chunkCounts = new WeakMap<Material, number>()
   #tail: Promise<unknown> = Promise.resolve()
 
-  private constructor(log: SceneLog) {
+  private constructor(log: SceneLog, warm: WarmOptions) {
     this.#log = log
+    this.#warmOptions = {
+      passages: warm.passages ?? WARM_PASSAGES,
+      sliceMs: warm.sliceMs ?? WARM_SLICE_MS,
+    }
   }
 
-  static async open(log: SceneLog): Promise<MaterialStore> {
-    const store = new MaterialStore(log)
+  static async open(log: SceneLog, warm: WarmOptions = {}): Promise<MaterialStore> {
+    const store = new MaterialStore(log, warm)
     for (const [index, body] of (await log.read()).entries()) {
       const record = JSON.parse(body) as { schemaVersion?: unknown; material?: Material }
       if (record.schemaVersion !== SCHEMA_VERSION || record.material === undefined) {
@@ -163,7 +200,7 @@ export class MaterialStore {
         version: kept.version + 1,
       }
       await this.#rewrite(new Map(this.#materials).set(id, material))
-      this.#indexes.delete(this.#spaceKey(material))
+      this.#drop(this.#spaceKey(material))
       return material
     })
   }
@@ -176,9 +213,59 @@ export class MaterialStore {
       const next = new Map(this.#materials)
       next.delete(id)
       await this.#rewrite(next)
-      this.#indexes.delete(this.#spaceKey(kept))
+      this.#drop(this.#spaceKey(kept))
       return true
     })
+  }
+
+  /** Indexes begun so far, warmed or not: one per space until material is replaced or removed. For diagnostics. */
+  get builds(): number {
+    return this.#builds
+  }
+
+  /** Whether background indexing is still running. */
+  get warming(): boolean {
+    return this.#warming !== undefined
+  }
+
+  /**
+   * Indexes this person's spaces in the background, so their first question after a restart finds its index ready:
+   * the space with the newest material first (nothing else records which space was used last), one space at a time,
+   * a few milliseconds at a time so requests keep being answered. Only `spaces` (the ones they can still ask in) are considered, only
+   * their own material goes in, and a space that would take the store past its passage budget is left for its first
+   * search. Resolves when nothing is left to index; calling it again while it runs only adds to the queue.
+   */
+  warm(owner: string, spaces: readonly string[]): Promise<void> {
+    const open = new Set(spaces)
+    const newest = new Map<string, number>()
+    for (const material of this.#materials.values()) {
+      if (material.owner !== owner || !open.has(material.space)) continue
+      newest.set(material.space, Math.max(newest.get(material.space) ?? 0, material.addedAt))
+    }
+    const order = [...newest.entries()]
+      .sort((left, right) => right[1] - left[1])
+      .map(([space]) => space)
+    for (const space of order) {
+      const key = this.#spaceKey({ owner, space })
+      if (
+        this.#indexes.has(key) ||
+        this.#warmQueue.some((entry) => this.#spaceKey(entry) === key)
+      ) {
+        continue
+      }
+      this.#warmQueue.push({ owner, space })
+    }
+    if (this.#warmQueue.length === 0) return this.#warming ?? Promise.resolve()
+    return this.#startWarming()
+  }
+
+  #startWarming(): Promise<void> {
+    this.#warming ??= this.#drainWarmQueue().finally(() => {
+      this.#warming = undefined
+      // Queued in the moment the last one ended.
+      if (this.#warmQueue.length > 0) void this.#startWarming()
+    })
+    return this.#warming
   }
 
   /** The passages of a space that best match `query`, best first, each with how much of the query it holds. */
@@ -268,13 +355,18 @@ export class MaterialStore {
    */
   #indexAdded(material: Material): void {
     const key = this.#spaceKey(material)
+    const building = this.#building.get(key)
+    if (building !== undefined) {
+      building.materials.push(material)
+      return
+    }
     try {
       const index = this.#indexes.get(key)
       if (index === undefined) this.#indexOf(material.owner, material.space)
       else index.addAll(this.#documentsOf(material))
     } catch {
       // The material is kept already. Half an index answers wrongly, so none: the next search builds it again.
-      this.#indexes.delete(key)
+      this.#drop(key)
     }
   }
 
@@ -282,7 +374,97 @@ export class MaterialStore {
     const key = this.#spaceKey({ owner, space })
     const existing = this.#indexes.get(key)
     if (existing !== undefined) return existing
-    const index = new MiniSearch<IndexedChunk>({
+    const build = this.#building.get(key) ?? this.#begin(owner, space)
+    this.#fill(key, build, Number.POSITIVE_INFINITY)
+    return build.index
+  }
+
+  #begin(owner: string, space: string): Build {
+    const build: Build = {
+      index: this.#emptyIndex(),
+      materials: [...this.#of(owner, space)],
+      next: 0,
+      documents: [],
+      added: 0,
+    }
+    this.#builds += 1
+    this.#building.set(this.#spaceKey({ owner, space }), build)
+    return build
+  }
+
+  /**
+   * Adds passages until the build is complete or `deadline` passes; true when complete, and then the index is the
+   * space's. Passages go in in the order a build in one go adds them, so the index is the same either way.
+   */
+  #fill(key: string, build: Build, deadline: number): boolean {
+    try {
+      for (;;) {
+        if (build.added < build.documents.length) {
+          build.index.add(build.documents[build.added] as IndexedChunk)
+          build.added += 1
+        } else if (build.next < build.materials.length) {
+          build.documents = this.#documentsOf(build.materials[build.next] as Material)
+          build.next += 1
+          build.added = 0
+        } else {
+          this.#building.delete(key)
+          this.#indexes.set(key, build.index)
+          return true
+        }
+        if (performance.now() >= deadline) return false
+      }
+    } catch (error) {
+      // Half an index answers wrongly, so none: the next search builds it again.
+      this.#building.delete(key)
+      throw error
+    }
+  }
+
+  /** Forgets a space's index and any build of it, after its material was replaced or removed. */
+  #drop(key: string): void {
+    this.#indexes.delete(key)
+    this.#building.delete(key)
+  }
+
+  #held(): number {
+    let passages = 0
+    for (const index of this.#indexes.values()) passages += index.documentCount
+    for (const build of this.#building.values()) passages += build.index.documentCount
+    return passages
+  }
+
+  async #drainWarmQueue(): Promise<void> {
+    for (
+      let entry = this.#warmQueue.shift();
+      entry !== undefined;
+      entry = this.#warmQueue.shift()
+    ) {
+      await nextTurn()
+      const key = this.#spaceKey(entry)
+      if (this.#indexes.has(key)) continue
+      let build = this.#building.get(key)
+      if (build === undefined) {
+        const passages = this.#of(entry.owner, entry.space).reduce(
+          (sum, material) => sum + this.#chunkCount(material),
+          0,
+        )
+        if (this.#held() + passages > this.#warmOptions.passages) continue
+        build = this.#begin(entry.owner, entry.space)
+      }
+      // A search may finish the build, or a replacement drop it, while this waits its turn.
+      while (this.#building.get(key) === build) {
+        try {
+          if (this.#fill(key, build, performance.now() + this.#warmOptions.sliceMs)) break
+        } catch {
+          break
+        }
+        await nextTurn()
+      }
+    }
+  }
+
+  #emptyIndex(): MiniSearch<IndexedChunk> {
+    return new MiniSearch<IndexedChunk>({
       fields: ['text', 'title', 'terms'],
       storeFields: ['material', 'chunk'],
       // `terms` holds the glossary terms a passage writes in Chinese, kept apart so they do not make `text` longer.
@@ -291,9 +473,6 @@ export class MaterialStore {
       // `tokenize` has already lowercased and normalized.
       processTerm: (term) => term,
     })
-    for (const material of this.#of(owner, space)) index.addAll(this.#documentsOf(material))
-    this.#indexes.set(key, index)
-    return index
   }
 
   #line(material: Material): string {
