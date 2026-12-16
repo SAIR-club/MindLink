@@ -5,6 +5,7 @@ import type {
   AgentUse,
   Answer,
   Challenge,
+  Citation,
   ConversationSummary,
   HeldNode,
   LaunchPlan,
@@ -115,6 +116,8 @@ export interface QuizResult {
   readonly verdict?: string
   readonly feedback?: Answer
   readonly standing?: QuizStanding
+  /** Wrong or partly right: the passage the question came from, to read again. */
+  readonly source?: Citation
   readonly failure?: Failure
 }
 

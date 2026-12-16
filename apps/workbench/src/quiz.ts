@@ -339,12 +339,16 @@ export function quizRoutes(options: QuizOptions): readonly SceneRoute[] {
       }
       await view.records.put(`${QUIZ_PREFIX}${attempt.id}`, answered)
       const disputed = disputedAttempts(view.records.list(DISPUTE_PREFIX))
+      const outcome = outcomeOf(answered)
       return {
         attempt: answered.id,
         ...(correct === undefined ? {} : { correct }),
         ...(estimate === undefined ? {} : { estimate }),
         verdict,
         feedback,
+        // Gone wrong or only partly right: the passage the question came from, with its material and page, so the
+        // person knows what to read again. A right answer needs no pointer back.
+        ...(outcome === 'wrong' || outcome === 'partial' ? { source: question.citation } : {}),
         standing: standingOf(attempt.node, attemptsIn(view, attempt.space), disputed),
       }
     }),

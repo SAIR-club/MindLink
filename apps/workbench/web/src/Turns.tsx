@@ -397,7 +397,7 @@ function rangeLabel(numbers: readonly number[]): string {
 }
 
 /** “第 520 页” for a PDF, “第 318 行” for a text file. Never a mixed “页/行”. */
-function locationOf(citation: Citation): string {
+export function locationOf(citation: Citation): string {
   return citation.page === undefined ? `第 ${citation.line} 行` : `第 ${citation.page} 页`
 }
 

@@ -1533,6 +1533,7 @@ function Desk({
                     }
                     onChanged={decided}
                     onJump={jumpTo}
+                    onCite={cite}
                   />
                 </div>
               )

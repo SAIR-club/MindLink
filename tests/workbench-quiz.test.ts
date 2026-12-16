@@ -301,18 +301,30 @@ describe('a quiz through the API', () => {
     // Cut from the material the answer cited, not from the person's own words.
     expect(NOTES).toContain(keyOf(onAttention.question.prompt))
 
-    const wrong = await call<{ correct?: boolean; verdict: string; standing: QuizStanding }>(
-      `${scene}/quiz/answer`,
-      { attempt: onAttention.attempt, response: '完全不对的词' },
-    )
+    const wrong = await call<{
+      correct?: boolean
+      verdict: string
+      standing: QuizStanding
+      source?: Citation
+    }>(`${scene}/quiz/answer`, { attempt: onAttention.attempt, response: '完全不对的词' })
     expect(wrong.body.correct).toBe(false)
     expect(wrong.body.standing.status).toBe('shaky')
-    const right = await call<{ correct?: boolean; standing: QuizStanding }>(
+    // A wrong answer points back to what to read again: the passage the blank was cut from, in its material.
+    const materialId = (
+      await call<{ materials: readonly { id: string }[] }>(`${scene}/materials?space=${space.id}`)
+    ).body.materials[0]?.id
+    expect(wrong.body.source).toMatchObject({ materialId, title: '大模型入门.md' })
+    expect(wrong.body.source?.quote).toContain(keyOf(onAttention.question.prompt))
+    expect(NOTES.slice(wrong.body.source?.start, wrong.body.source?.end)).toBe(
+      wrong.body.source?.quote,
+    )
+    const right = await call<{ correct?: boolean; standing: QuizStanding; source?: Citation }>(
       `${scene}/quiz/answer`,
       { attempt: onTraining.attempt, response: keyOf(onTraining.question.prompt) },
     )
     expect(right.body.correct).toBe(true)
     expect(right.body.standing.status).toBe('steady')
+    expect(right.body.source).toBeUndefined()
     const again = await call(`${scene}/quiz/answer`, {
       attempt: onTraining.attempt,
       response: '再答一次',

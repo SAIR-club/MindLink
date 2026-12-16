@@ -5516,3 +5516,7 @@ li[data-status="skipped"] > span:first-child {
   border-radius: 50%;
   vertical-align: middle;
 }
+
+.quiz-source {
+  margin: 8px 0;
+}

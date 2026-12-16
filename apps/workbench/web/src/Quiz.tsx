@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { api, type QuizResult, type QuizRound } from './api.js'
+import { api, type Citation, type QuizResult, type QuizRound } from './api.js'
 import { QuestionForm } from './Learning.js'
-import { MarkdownPreview } from './Turns.js'
+import { locationOf, MarkdownPreview } from './Turns.js'
 import { messageOf } from './turnLinks.js'
 
 /**
@@ -15,6 +15,8 @@ export function QuizPanel(props: {
   shaky: number
   /** An answer, or the person setting one aside, changed where an item stands. */
   onAnswered: () => void
+  /** Opens the material beside the page at a passage. */
+  onCite?: (citation: Citation) => void
 }) {
   const [round, setRound] = useState<QuizRound>()
   const [index, setIndex] = useState(0)
@@ -116,6 +118,12 @@ export function QuizPanel(props: {
               text={result.feedback.segments.map((segment) => segment.text).join('')}
             />
           )}
+          {result.source !== undefined && (
+            <ReadAgain
+              source={result.source}
+              {...(props.onCite === undefined ? {} : { onCite: props.onCite })}
+            />
+          )}
           {judged(result) && (
             <p className="hint dispute">
               {disputed && '你标记这道题有问题，不计入。'}
@@ -161,3 +169,27 @@ const outcomeOf = (result: QuizResult): string =>
     : result.correct === false || result.estimate !== undefined
       ? 'shaky'
       : 'unjudged'
+
+const SHOWN_QUOTE = 240
+
+/** Where a wrong or partly right answer's question came from: the material, the place in it, and the passage. */
+function ReadAgain(props: { source: Citation; onCite?: (citation: Citation) => void }) {
+  const { source, onCite } = props
+  const quote = source.quote.trim()
+  return (
+    <div className="quiz-source">
+      <p className="hint">
+        回去看：《{source.title}》{locationOf(source)}
+        {source.section === undefined ? '' : ` · ${source.section}`}
+      </p>
+      <blockquote className="pending-excerpt">
+        {quote.length > SHOWN_QUOTE ? `${quote.slice(0, SHOWN_QUOTE)}…` : quote}
+      </blockquote>
+      {onCite !== undefined && (
+        <button type="button" className="link" onClick={() => onCite(source)}>
+          打开原文
+        </button>
+      )}
+    </div>
+  )
+}
