@@ -1,9 +1,26 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  Fragment,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
-import { api, type Citation, type Evidence, type MaterialText } from './api.js'
-import { markQuote, pageParts, quoteIn, readingPieces, type Span } from './materialReading.js'
+import { api, ApiError, type Citation, type Evidence, type MaterialText } from './api.js'
+import {
+  markQuote,
+  offsetOf,
+  pageParts,
+  quoteIn,
+  readingPieces,
+  sourceOffsets,
+  type Span,
+} from './materialReading.js'
 import { useMath } from './math.js'
 import './reading.css'
 
@@ -21,9 +38,22 @@ const WHOLE = 40_000
 /** How far either side of the quote a long note renders at once. */
 const NEAR = 8_000
 
-export function SourceView({ request }: { request: SourceRequest }) {
+export function SourceView({
+  request,
+  space,
+  onKept,
+}: {
+  request: SourceRequest
+  /** The space the material is in. Without it the passage can be read, not written about. */
+  space?: string
+  /** After the person kept words of their own about a passage. */
+  onKept?: () => void
+}) {
   const [material, setMaterial] = useState<MaterialText>()
   const [missing, setMissing] = useState(false)
+  const [picked, setPicked] = useState<Span>()
+  const [writing, setWriting] = useState(false)
+  const [note, setNote] = useState<string>()
   const body = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -43,6 +73,42 @@ export function SourceView({ request }: { request: SourceRequest }) {
     }
   }, [request])
 
+  // What the person selects in the text, kept as offsets into it, until they start writing about it.
+  useEffect(() => {
+    if (writing || material === undefined || space === undefined) return undefined
+    const read = (): void => {
+      const selection = document.getSelection()
+      const root = body.current
+      const range =
+        selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0) : undefined
+      if (
+        range === undefined ||
+        range.collapsed ||
+        root?.contains(range.commonAncestorContainer) !== true
+      ) {
+        setPicked(undefined)
+        return
+      }
+      const start = offsetOf(material.text, range.startContainer, range.startOffset, 'start')
+      const end = offsetOf(material.text, range.endContainer, range.endOffset, 'end')
+      const found =
+        start !== undefined &&
+        end !== undefined &&
+        end > start &&
+        material.text.slice(start, end).trim() !== ''
+      setPicked(found ? { start, end } : undefined)
+      if (found) setNote(undefined)
+    }
+    document.addEventListener('selectionchange', read)
+    return () => document.removeEventListener('selectionchange', read)
+  }, [writing, material, space])
+
+  useEffect(() => {
+    setPicked(undefined)
+    setWriting(false)
+    setNote(undefined)
+  }, [request])
+
   useEffect(() => {
     const target =
       body.current?.querySelector('mark') ?? body.current?.querySelector('.cited') ?? undefined
@@ -50,7 +116,7 @@ export function SourceView({ request }: { request: SourceRequest }) {
   }, [material])
 
   const { citation } = request
-  const marked = request.evidence ?? citation
+  const marked = writing && picked !== undefined ? picked : (request.evidence ?? citation)
   const where =
     citation === undefined
       ? undefined
@@ -87,10 +153,44 @@ export function SourceView({ request }: { request: SourceRequest }) {
   }
   // A newer version has different offsets, so the passage is shown as it was cited rather than marked at the
   // wrong place.
-  const stale = citation !== undefined && material.version !== citation.materialVersion
+  const stale = !writing && citation !== undefined && material.version !== citation.materialVersion
   return (
     <>
       {header}
+      {space !== undefined &&
+        (writing && picked !== undefined ? (
+          <OwnWords
+            space={space}
+            material={material}
+            passage={picked}
+            onDone={(kept) => {
+              setWriting(false)
+              setPicked(undefined)
+              if (kept) {
+                setNote('已记下。它在“我的理解”里，练习时会从这段原文出题。')
+                onKept?.()
+              }
+            }}
+          />
+        ) : picked !== undefined ? (
+          <p className="pick-bar">
+            <button
+              type="button"
+              className="link"
+              // Pressing the button must not clear the selection it is about.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setWriting(true)}
+            >
+              就这段写下我的理解
+            </button>
+          </p>
+        ) : (
+          note !== undefined && (
+            <p className="hint pick-bar" role="status">
+              {note}
+            </p>
+          )
+        ))}
       {stale && (
         <>
           <p className="hint">材料在回答之后更新过。回答引用的是旧版本里的这段话：</p>
@@ -127,7 +227,9 @@ function PlainMaterial({
       {pageParts(text.length, pages).map((part) => (
         <Fragment key={part.start}>
           {part.page !== undefined && <div className="page-mark">第 {part.page} 页</div>}
-          {withMark(text, part, marked)}
+          <span data-at={part.start} data-end={part.end}>
+            {withMark(text, part, marked)}
+          </span>
         </Fragment>
       ))}
     </div>
@@ -162,6 +264,7 @@ function MarkdownMaterial({ text, marked }: { text: string; marked: Span | undef
         return (
           <Piece
             key={piece.start}
+            at={piece.start}
             source={text.slice(piece.start, piece.end)}
             quoteStart={quote?.start}
             quoteEnd={quote?.end}
@@ -174,11 +277,13 @@ function MarkdownMaterial({ text, marked }: { text: string; marked: Span | undef
 }
 
 const Piece = memo(function Piece({
+  at,
   source,
   quoteStart,
   quoteEnd,
   eager,
 }: {
+  at: number
   source: string
   quoteStart: number | undefined
   quoteEnd: number | undefined
@@ -203,9 +308,9 @@ const Piece = memo(function Piece({
       ? undefined
       : { start: quoteStart, end: quoteEnd }
   return (
-    <div ref={box} className="reading-piece">
+    <div ref={box} className="reading-piece" data-at={at} data-end={at + source.length}>
       {shown || quote !== undefined ? (
-        <PieceMarkdown source={source} quote={quote} />
+        <PieceMarkdown at={at} source={source} quote={quote} />
       ) : (
         <div className="source-text">{source}</div>
       )}
@@ -223,16 +328,25 @@ const LINKS: Components = {
   ),
 }
 
-function PieceMarkdown({ source, quote }: { source: string; quote: Span | undefined }) {
+function PieceMarkdown({
+  at,
+  source,
+  quote,
+}: {
+  at: number
+  source: string
+  quote: Span | undefined
+}) {
   const math = useMath(source)
   const start = quote?.start
   const end = quote?.end
   const plugins = useMemo<Plugins>(
-    () =>
-      start === undefined || end === undefined
-        ? math.rehypePlugins
-        : [markQuote(source, { start, end }), ...math.rehypePlugins],
-    [source, start, end, math.rehypePlugins],
+    () => [
+      sourceOffsets(at),
+      ...(start === undefined || end === undefined ? [] : [markQuote(source, { start, end })]),
+      ...math.rehypePlugins,
+    ],
+    [at, source, start, end, math.rehypePlugins],
   )
   const components = useMemo<Components>(
     () => (math.pending === undefined ? LINKS : { ...math.pending, ...LINKS }),
@@ -242,5 +356,74 @@ function PieceMarkdown({ source, quote }: { source: string; quote: Span | undefi
     <ReactMarkdown remarkPlugins={REMARK} rehypePlugins={plugins} components={components}>
       {source}
     </ReactMarkdown>
+  )
+}
+
+/** The longest stretch of the picked passage shown above the person's words; the whole of it is kept. */
+const SHOWN_PASSAGE = 240
+
+/**
+ * The person's own words about the passage they picked. No model is involved: what they write is kept as theirs,
+ * and the passage as what it rests on. Pressing the button is their confirmation, made through the one decision
+ * route, as a revision they type is.
+ */
+function OwnWords(props: {
+  space: string
+  material: MaterialText
+  passage: Span
+  onDone: (kept: boolean) => void
+}) {
+  const [label, setLabel] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string>()
+  const quote = props.material.text.slice(props.passage.start, props.passage.end).trim()
+  const submit = (event: FormEvent): void => {
+    event.preventDefault()
+    setBusy(true)
+    setNote(undefined)
+    void (async () => {
+      try {
+        const { start, end } = props.passage
+        const reply = await api.candidateFromPassage(
+          props.space,
+          { material: props.material.id, version: props.material.version, start, end },
+          label.trim(),
+        )
+        if (reply.suggestions.length === 0) {
+          setNote(reply.message ?? '这条没能记下，可以换个说法。')
+          return
+        }
+        for (const suggestion of reply.suggestions) await api.accept(suggestion.id)
+        props.onDone(true)
+      } catch (error) {
+        setNote(error instanceof ApiError ? error.message : '这条没能记下，可以再试一次。')
+      } finally {
+        setBusy(false)
+      }
+    })()
+  }
+  return (
+    <form className="acting pick-bar" onSubmit={submit}>
+      <blockquote className="kept-quote">
+        {quote.length > SHOWN_PASSAGE ? `${quote.slice(0, SHOWN_PASSAGE)}…` : quote}
+      </blockquote>
+      <label>
+        用你自己的话写下你怎么理解这段
+        <textarea rows={3} value={label} onChange={(event) => setLabel(event.target.value)} />
+      </label>
+      {note !== undefined && (
+        <p className="hint" role="status">
+          {note}
+        </p>
+      )}
+      <p className="decisions">
+        <button type="submit" disabled={busy || label.trim() === ''}>
+          记下这条理解
+        </button>
+        <button type="button" className="link" disabled={busy} onClick={() => props.onDone(false)}>
+          取消
+        </button>
+      </p>
+    </form>
   )
 }

@@ -332,6 +332,18 @@ function NodeDetail(props: PanelProps & { node: HeldNode }) {
             </button>
           </>
         )}
+        {node.origin?.passage !== undefined && props.onCite !== undefined && (
+          <>
+            {' '}
+            <button
+              type="button"
+              className="link"
+              onClick={() => node.origin?.passage && props.onCite?.(node.origin.passage)}
+            >
+              回去看《{node.origin.passage.title}》里的这段
+            </button>
+          </>
+        )}
       </p>
 
       {open.map((challenge) => (

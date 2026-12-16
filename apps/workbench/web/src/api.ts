@@ -875,6 +875,12 @@ export const api = {
     scene('/candidates', { space, thread, reply }) as Promise<Offered>,
   candidatesFromTurn: (space: string, thread: string, turn: string) =>
     scene('/candidates/turn', { space, thread, turn }) as Promise<Offered>,
+  /** The person's own words about a passage they picked in a material, by its offsets into that version's text. */
+  candidateFromPassage: (
+    space: string,
+    passage: { material: string; version: number; start: number; end: number },
+    label: string,
+  ) => scene('/candidates/passage', { space, ...passage, label }) as Promise<Offered>,
   candidatesFromThread: (space: string, thread: string) =>
     scene('/candidates/thread', { space, thread }) as Promise<Offered>,
   /** Has the model read what new candidates bear on among what is held; the links wait like any candidate. */

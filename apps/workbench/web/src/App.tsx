@@ -1756,6 +1756,8 @@ function Desk({
         </main>
         <Side
           source={source}
+          space={spaceId}
+          onKept={() => void refreshUnderstanding()}
           onClose={() => {
             const { material: _dropped, ...rest } = panel
             showPanel(rest)
@@ -2967,7 +2969,12 @@ function LayerGlyph() {
 }
 
 /** The side column holds one thing: the source text a citation or a material name opened. */
-function Side(props: { source: SourceRequest | undefined; onClose: () => void }) {
+function Side(props: {
+  source: SourceRequest | undefined
+  space: string | undefined
+  onKept: () => void
+  onClose: () => void
+}) {
   return (
     <aside className="side" aria-label="原文">
       <div className="side-head">
@@ -2989,7 +2996,11 @@ function Side(props: { source: SourceRequest | undefined; onClose: () => void })
               </p>
             }
           >
-            <SourceView request={props.source} />
+            <SourceView
+              request={props.source}
+              {...(props.space === undefined ? {} : { space: props.space })}
+              onKept={props.onKept}
+            />
           </Suspense>
         )}
       </div>
