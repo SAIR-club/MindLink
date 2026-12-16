@@ -1757,6 +1757,7 @@ function Desk({
         <Side
           source={source}
           space={spaceId}
+          onOpen={(material) => showPanel({ ...panel, material })}
           onKept={() => void refreshUnderstanding()}
           onClose={() => {
             const { material: _dropped, ...rest } = panel
@@ -2972,6 +2973,7 @@ function LayerGlyph() {
 function Side(props: {
   source: SourceRequest | undefined
   space: string | undefined
+  onOpen: (material: string) => void
   onKept: () => void
   onClose: () => void
 }) {
@@ -2999,6 +3001,7 @@ function Side(props: {
             <SourceView
               request={props.source}
               {...(props.space === undefined ? {} : { space: props.space })}
+              onOpen={props.onOpen}
               onKept={props.onKept}
             />
           </Suspense>

@@ -97,6 +97,13 @@ export interface MaterialText {
     readonly start: number
     readonly end: number
   }[]
+  /** A note's wikilinks: where each one's shown words stand, and the note and heading it names. */
+  readonly links?: readonly {
+    readonly start: number
+    readonly end: number
+    readonly note: string
+    readonly heading?: string
+  }[]
 }
 
 export interface Failure {

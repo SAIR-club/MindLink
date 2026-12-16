@@ -13,13 +13,19 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { api, ApiError, type Citation, type Evidence, type MaterialText } from './api.js'
 import {
+  headingAt,
+  linkOf,
   markQuote,
+  noteLinks,
   obsidianSyntax,
   offsetOf,
   pageParts,
   quoteIn,
   readingPieces,
+  resolveLinks,
   sourceOffsets,
+  type LinkCandidate,
+  type ResolvedLink,
   type Span,
 } from './materialReading.js'
 import { useMath } from './math.js'
@@ -39,14 +45,29 @@ const WHOLE = 40_000
 /** How far either side of the quote a long note renders at once. */
 const NEAR = 8_000
 
+/** Brings the heading a note link named into view: its own element once rendered, else the piece holding it. */
+function showHeading(root: HTMLElement | null, text: string, heading: string): void {
+  const at = headingAt(text, heading)
+  if (root === null || at === undefined) return
+  const shown =
+    root.querySelector(`:is(h1,h2,h3,h4,h5,h6)[data-at="${at}"]`) ??
+    [...root.querySelectorAll<HTMLElement>('.reading-piece')].find(
+      (piece) => Number(piece.dataset['at']) <= at && at < Number(piece.dataset['end']),
+    )
+  shown?.scrollIntoView?.({ block: 'start' })
+}
+
 export function SourceView({
   request,
   space,
+  onOpen,
   onKept,
 }: {
   request: SourceRequest
   /** The space the material is in. Without it the passage can be read, not written about. */
   space?: string
+  /** Opens another material of the space in this column, as a citation does; without it a wikilink reads as words. */
+  onOpen?: (materialId: string) => void
   /** After the person kept words of their own about a passage. */
   onKept?: () => void
 }) {
@@ -56,6 +77,8 @@ export function SourceView({
   const [writing, setWriting] = useState(false)
   const [note, setNote] = useState<string>()
   const body = useRef<HTMLDivElement>(null)
+  /** The heading a followed link named, shown once its material has opened. */
+  const headingFor = useRef<{ materialId: string; heading: string } | undefined>(undefined)
 
   useEffect(() => {
     setMaterial(undefined)
@@ -118,7 +141,38 @@ export function SourceView({
       if (at instanceof HTMLDetailsElement) at.open = true
     }
     target?.scrollIntoView?.({ block: 'center' })
+    const wanted = headingFor.current
+    if (material !== undefined && wanted?.materialId === material.id) {
+      headingFor.current = undefined
+      showHeading(body.current, material.text, wanted.heading)
+    }
   }, [material])
+
+  // The space's materials, which a note's wikilinks can open; read again with each note, so a new one is found.
+  const [materials, setMaterials] = useState<readonly LinkCandidate[]>()
+  const following = onOpen !== undefined && space !== undefined
+  useEffect(() => {
+    if (!following || space === undefined || material?.links === undefined) return undefined
+    let current = true
+    api
+      .materials(space)
+      .then((reply) => {
+        if (current) setMaterials(reply.materials.filter((candidate) => candidate.space === space))
+      })
+      .catch(() => {
+        if (current) setMaterials(undefined)
+      })
+    return () => {
+      current = false
+    }
+  }, [following, space, material])
+  const links = useMemo(
+    () =>
+      material?.links === undefined || materials === undefined
+        ? undefined
+        : resolveLinks(material.links, materials, material.id),
+    [material, materials],
+  )
 
   const { citation } = request
   const marked = writing && picked !== undefined ? picked : (request.evidence ?? citation)
@@ -202,16 +256,40 @@ export function SourceView({
           <blockquote className="kept-quote">{citation.quote}</blockquote>
         </>
       )}
-      <div ref={body}>
-        <MaterialBody material={material} marked={stale ? undefined : marked} />
+      {/* A wikilink is a button the note renders; one listener here opens what it names. */}
+      <div
+        ref={body}
+        onClick={(event) => {
+          const link = linkOf(event.target instanceof Element ? event.target : null)
+          if (link === undefined || onOpen === undefined) return
+          if (link.materialId === material.id) {
+            if (link.heading !== undefined) showHeading(body.current, material.text, link.heading)
+            return
+          }
+          headingFor.current =
+            link.heading === undefined
+              ? undefined
+              : { materialId: link.materialId, heading: link.heading }
+          onOpen(link.materialId)
+        }}
+      >
+        <MaterialBody material={material} marked={stale ? undefined : marked} links={links} />
       </div>
     </>
   )
 }
 
-function MaterialBody({ material, marked }: { material: MaterialText; marked: Span | undefined }) {
+function MaterialBody({
+  material,
+  marked,
+  links,
+}: {
+  material: MaterialText
+  marked: Span | undefined
+  links: readonly ResolvedLink[] | undefined
+}) {
   return material.kind === 'markdown' ? (
-    <MarkdownMaterial text={material.text} marked={marked} />
+    <MarkdownMaterial text={material.text} marked={marked} links={links} />
   ) : (
     <PlainMaterial text={material.text} pages={material.pages} marked={marked} />
   )
@@ -255,8 +333,28 @@ function withMark(text: string, part: Span, marked: Span | undefined): ReactNode
 }
 
 /** A Markdown note, rendered in pieces; a piece far from the quote shows as written until it scrolls near. */
-function MarkdownMaterial({ text, marked }: { text: string; marked: Span | undefined }) {
+const NO_LINKS: readonly ResolvedLink[] = []
+
+function MarkdownMaterial({
+  text,
+  marked,
+  links,
+}: {
+  text: string
+  marked: Span | undefined
+  links: readonly ResolvedLink[] | undefined
+}) {
   const pieces = useMemo(() => readingPieces(text), [text])
+  const linksOf = useMemo(
+    () =>
+      pieces.map((piece) => {
+        const inside = (links ?? []).filter(
+          (link) => link.start < piece.end && piece.start < link.end,
+        )
+        return inside.length === 0 ? NO_LINKS : inside
+      }),
+    [pieces, links],
+  )
   const near = (piece: Span): boolean =>
     text.length <= WHOLE ||
     (marked === undefined
@@ -264,13 +362,14 @@ function MarkdownMaterial({ text, marked }: { text: string; marked: Span | undef
       : piece.end > marked.start - NEAR && piece.start < marked.end + NEAR)
   return (
     <div className="markdown reading">
-      {pieces.map((piece) => {
+      {pieces.map((piece, index) => {
         const quote = quoteIn(text, piece, marked)
         return (
           <Piece
             key={piece.start}
             at={piece.start}
             source={text.slice(piece.start, piece.end)}
+            links={linksOf[index] ?? NO_LINKS}
             quoteStart={quote?.start}
             quoteEnd={quote?.end}
             eager={near(piece)}
@@ -284,12 +383,14 @@ function MarkdownMaterial({ text, marked }: { text: string; marked: Span | undef
 const Piece = memo(function Piece({
   at,
   source,
+  links,
   quoteStart,
   quoteEnd,
   eager,
 }: {
   at: number
   source: string
+  links: readonly ResolvedLink[]
   quoteStart: number | undefined
   quoteEnd: number | undefined
   eager: boolean
@@ -315,7 +416,7 @@ const Piece = memo(function Piece({
   return (
     <div ref={box} className="reading-piece" data-at={at} data-end={at + source.length}>
       {shown || quote !== undefined ? (
-        <PieceMarkdown at={at} source={source} quote={quote} />
+        <PieceMarkdown at={at} source={source} links={links} quote={quote} />
       ) : (
         <div className="source-text">{source}</div>
       )}
@@ -345,10 +446,12 @@ const LINKS: Components = {
 function PieceMarkdown({
   at,
   source,
+  links = NO_LINKS,
   quote,
 }: {
   at: number
   source: string
+  links?: readonly ResolvedLink[]
   quote: Span | undefined
 }) {
   const math = useMath(source)
@@ -356,11 +459,12 @@ function PieceMarkdown({
   const end = quote?.end
   const plugins = useMemo<Plugins>(
     () => [
+      ...(links.length === 0 ? [] : [noteLinks(at, source, links)]),
       sourceOffsets(at),
       ...(start === undefined || end === undefined ? [] : [markQuote(source, { start, end })]),
       ...math.rehypePlugins,
     ],
-    [at, source, start, end, math.rehypePlugins],
+    [at, source, links, start, end, math.rehypePlugins],
   )
   const components = useMemo<Components>(
     () => (math.pending === undefined ? LINKS : { ...math.pending, ...LINKS }),

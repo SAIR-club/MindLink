@@ -607,3 +607,194 @@ export function obsidianSyntax() {
     visit(tree)
   }
 }
+
+/** A wikilink of the note as kept beside its text: `text.slice(start, end)` is the words it shows. */
+export interface NoteLink extends Span {
+  readonly note: string
+  readonly heading?: string
+}
+
+/** A material a wikilink can lead to: one of the space's, by its title (a path inside the imported folder). */
+export interface LinkCandidate {
+  readonly id: string
+  readonly title: string
+}
+
+/** A wikilink with what it leads to: a material of the space, or nothing there by that name. */
+export interface ResolvedLink extends NoteLink {
+  readonly materialId?: string
+}
+
+const notePath = (name: string): string =>
+  name
+    .trim()
+    .replace(/\\/gu, '/')
+    .replace(/^(?:\.?\/)+/u, '')
+    .replace(/\.(?:md|markdown)$/iu, '')
+    .toLowerCase()
+
+/**
+ * The material a wikilink names, as Obsidian finds it: by file name without `.md`, case aside; a name with a folder
+ * (`基础/分词`) by the end of the path; the shortest path when several share the name. An empty name is the note
+ * itself. Only the candidates given are looked at, so a link never leaves the space, and never becomes an address.
+ */
+export function resolveNote(
+  note: string,
+  candidates: readonly LinkCandidate[],
+  self?: string,
+): LinkCandidate | undefined {
+  const wanted = notePath(note)
+  if (wanted === '') return candidates.find((candidate) => candidate.id === self)
+  const depth = (title: string): number => title.split('/').length
+  return candidates
+    .filter((candidate) => {
+      const path = notePath(candidate.title)
+      return path === wanted || path.endsWith(`/${wanted}`)
+    })
+    .sort(
+      (a, b) =>
+        depth(a.title) - depth(b.title) ||
+        a.title.length - b.title.length ||
+        a.title.localeCompare(b.title),
+    )[0]
+}
+
+/** Each link of a note with the material it leads to, if the space has one by that name. */
+export function resolveLinks(
+  links: readonly NoteLink[] | undefined,
+  candidates: readonly LinkCandidate[],
+  self?: string,
+): readonly ResolvedLink[] {
+  return (links ?? []).map((link) => {
+    const found = resolveNote(link.note, candidates, self)
+    return found === undefined ? link : { ...link, materialId: found.id }
+  })
+}
+
+const headingWords = (words: string): string =>
+  words
+    .replace(/[ \t]+#+[ \t]*$/u, '')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .toLowerCase()
+
+/** Where the heading a link names starts in the note's text (its `#` line), or undefined when the note has none. */
+export function headingAt(text: string, heading: string): number | undefined {
+  const wanted = headingWords(heading)
+  let fence: string | undefined
+  let at = 0
+  for (const line of text.split('\n')) {
+    const marker = FENCE.exec(line)?.[1]
+    if (fence !== undefined) {
+      if (marker !== undefined && marker[0] === fence[0] && line.trim() === marker)
+        fence = undefined
+    } else if (marker !== undefined) fence = marker
+    else {
+      const found = /^ {0,3}#{1,6}[ \t]+(.*)$/u.exec(line)
+      if (found !== null && headingWords(found[1] ?? '') === wanted) return at
+    }
+    at += line.length + 1
+  }
+  return undefined
+}
+
+/** What a pressed note link opens: read from the element the click landed in, or undefined for any other click. */
+export function linkOf(
+  target: {
+    closest?: (selector: string) => { getAttribute(name: string): string | null } | null
+  } | null,
+): { readonly materialId: string; readonly heading?: string } | undefined {
+  const button = target?.closest?.('button.note-link') ?? null
+  const materialId = button?.getAttribute('data-note') ?? null
+  if (button === null || materialId === null || materialId === '') return undefined
+  const heading = button.getAttribute('data-heading')
+  return { materialId, ...(heading === null || heading === '' ? {} : { heading }) }
+}
+
+const SKIPPED = new Set(['a', 'code', 'pre', 'button'])
+
+/**
+ * A rehype plugin that turns each wikilink's shown words into a button that opens the note it names, or, when the
+ * space has no such note, into a quiet span that says so. `links` are offsets into the whole text, `base` the offset
+ * the rendered piece starts at. Words keep their source offsets, so a quote is still marked and a selection read
+ * back as before. Code, formulas and Markdown links are left alone.
+ */
+export function noteLinks(base: number, source: string, links: readonly ResolvedLink[]) {
+  return () =>
+    (tree: Node): void => {
+      if (links.length === 0) return
+      const local = links.map((link) => ({
+        ...link,
+        start: link.start - base,
+        end: link.end - base,
+      }))
+      const wrap = (link: ResolvedLink, children: Node[], span: Span): Node => {
+        const first = children[0]?.position?.start
+        const last = children.at(-1)?.position?.end
+        const position =
+          first === undefined || last === undefined
+            ? undefined
+            : { start: { ...first, offset: span.start }, end: { ...last, offset: span.end } }
+        return {
+          type: 'element',
+          tagName: link.materialId === undefined ? 'span' : 'button',
+          properties:
+            link.materialId === undefined
+              ? { className: ['note-link-missing'], title: `这个空间里没有《${link.note}》` }
+              : {
+                  type: 'button',
+                  className: ['note-link'],
+                  dataNote: link.materialId,
+                  ...(link.heading === undefined ? {} : { dataHeading: link.heading }),
+                },
+          children,
+          ...(position === undefined ? {} : { position }),
+        }
+      }
+      const split = (node: Node, within: Span | undefined): Node[] => {
+        const value = node.value ?? ''
+        const range = offsets(node) ?? within
+        if (value.trim() === '' || range === undefined) return [node]
+        let at: number | undefined
+        if (source.slice(range.start, range.end) === value) at = range.start
+        else {
+          const found = source.indexOf(value, range.start)
+          if (found !== -1 && found + value.length <= range.end) at = found
+        }
+        if (at === undefined) return [node]
+        const from = at
+        const touching = local.filter((link) => link.start < from + value.length && from < link.end)
+        if (touching.length === 0) return [node]
+        const piece = (start: number, end: number): Node => {
+          const point = node.position?.start ?? { offset: 0 }
+          return {
+            type: 'text',
+            value: value.slice(start - from, end - from),
+            position: { start: { ...point, offset: start }, end: { ...point, offset: end } },
+          }
+        }
+        const out: Node[] = []
+        let cursor = from
+        for (const link of touching) {
+          const start = Math.max(link.start, cursor)
+          const end = Math.min(link.end, from + value.length)
+          if (end <= start) continue
+          if (start > cursor) out.push(piece(cursor, start))
+          out.push(wrap(link, [piece(start, end)], { start, end }))
+          cursor = end
+        }
+        if (cursor < from + value.length) out.push(piece(cursor, from + value.length))
+        return out
+      }
+      const walk = (parent: Node, within: Span | undefined): void => {
+        const here = offsets(parent) ?? within
+        parent.children = (parent.children ?? []).flatMap((child) => {
+          if (child.type === 'text') return split(child, here)
+          if (child.type === 'element' && !SKIPPED.has(child.tagName ?? '') && !isMath(child))
+            walk(child, here)
+          return [child]
+        })
+      }
+      walk(tree, undefined)
+    }
+}

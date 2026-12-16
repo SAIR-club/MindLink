@@ -3,12 +3,17 @@ import { performance } from 'node:perf_hooks'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
+  headingAt,
+  linkOf,
   markQuote,
+  noteLinks,
   obsidianSyntax,
   offsetOf,
   pageParts,
   quoteIn,
   readingPieces,
+  resolveLinks,
+  resolveNote,
   sourceOffsets,
   splitBlocks,
   type ReadingNode,
@@ -463,5 +468,132 @@ describe('an Obsidian note on the page', () => {
     const html = show('a == b 和 c == d，\\==转义== 不算。\n')
     expect(html).not.toContain('highlight')
     expect(html).toContain('a == b 和 c == d')
+  })
+})
+
+describe('a wikilink in the note', () => {
+  const space = [
+    { id: 'a', title: '基础/分词.md' },
+    { id: 'b', title: '训练/深一层/分词.md' },
+    { id: 'c', title: '训练/Transformer复习.md' },
+    { id: 'd', title: '讲义第三章.pdf' },
+  ]
+
+  it('finds the note by file name, case aside, the shortest path when two share it', () => {
+    expect(resolveNote('分词', space)?.id).toBe('a')
+    expect(resolveNote('transformer复习', space)?.id).toBe('c')
+    expect(resolveNote('Transformer复习.md', space)?.id).toBe('c')
+    expect(resolveNote('深一层/分词', space)?.id).toBe('b')
+    expect(resolveNote('讲义第三章.pdf', space)?.id).toBe('d')
+    expect(resolveNote('', space, 'c')?.id).toBe('c')
+  })
+
+  it('finds nothing for a name the space lacks, a part of a name, or an address', () => {
+    for (const name of ['词表', '词', '复习', 'https://example.com/分词', '讲义第三章'])
+      expect(resolveNote(name, space)).toBeUndefined()
+    expect(resolveLinks([{ start: 0, end: 2, note: '词表' }], space)).toEqual([
+      { start: 0, end: 2, note: '词表' },
+    ])
+  })
+
+  it('finds where a named heading starts, outside code, case and closing marks aside', () => {
+    const text = '# 注意力\n\n```\n## 缩放点积\n```\n\n## 缩放点积 ##\n正文\n### Multi Head\n'
+    expect(headingAt(text, '缩放点积')).toBe(text.indexOf('## 缩放点积 ##'))
+    expect(headingAt(text, 'multi  head')).toBe(text.indexOf('### Multi'))
+    expect(headingAt(text, '没有这节')).toBeUndefined()
+  })
+
+  const render = (
+    source: string,
+    base: number,
+    links: Parameters<typeof noteLinks>[2],
+    quote?: Span,
+  ) =>
+    renderToStaticMarkup(
+      createElement(
+        ReactMarkdown,
+        {
+          remarkPlugins: [remarkGfm, remarkMath, obsidianSyntax],
+          rehypePlugins: [
+            noteLinks(base, source, links),
+            sourceOffsets(base),
+            ...(quote === undefined ? [] : [markQuote(source, quote)]),
+          ],
+        },
+        source,
+      ),
+    )
+
+  it('shows a link to a note of the space as a button naming it and its heading', () => {
+    const text = '前言\n\n这一页串起 **注意力** 和 训练 两篇。\n'
+    const base = 100
+    const links = resolveLinks(
+      [
+        {
+          start: base + text.indexOf('注意力'),
+          end: base + text.indexOf('注意力') + 3,
+          note: '注意力',
+        },
+        {
+          start: base + text.indexOf('训练'),
+          end: base + text.indexOf('训练') + 2,
+          note: '小型GPT训练循环',
+          heading: '训练循环',
+        },
+      ],
+      [
+        { id: 'att', title: '基础/注意力.md' },
+        { id: 'gpt', title: '训练/小型GPT训练循环.md' },
+      ],
+    )
+    const html = render(text, base, links)
+    expect(html).toContain(
+      `<strong data-at="${base + text.indexOf('**')}" data-end="${base + text.indexOf('**') + 7}"><button type="button" class="note-link" data-note="att" data-at="${base + text.indexOf('注意力')}" data-end="${base + text.indexOf('注意力') + 3}">注意力</button></strong>`,
+    )
+    expect(html).toContain(
+      `<button type="button" class="note-link" data-note="gpt" data-heading="训练循环" data-at="${base + text.indexOf('训练')}" data-end="${base + text.indexOf('训练') + 2}">训练</button>`,
+    )
+    expect(html).not.toMatch(/href|小型GPT/u)
+  })
+
+  it('shows a link the space cannot follow as quiet words that say so', () => {
+    const text = '见 词表 一节。'
+    const html = render(text, 0, resolveLinks([{ start: 2, end: 4, note: '词表' }], []))
+    expect(html).toContain(
+      '<span class="note-link-missing" title="这个空间里没有《词表》" data-at="2" data-end="4">词表</span>',
+    )
+    expect(html).not.toContain('button')
+  })
+
+  it('still marks a quote across the link exactly, and leaves code alone', () => {
+    const text = '看 注意力 和 `注意力`。'
+    const links = resolveLinks(
+      [
+        { start: 2, end: 5, note: '注意力' },
+        { start: 9, end: 12, note: '注意力' },
+      ],
+      [{ id: 'att', title: '注意力.md' }],
+    )
+    const html = render(text, 0, links, { start: 3, end: 7 })
+    expect(html).toContain(
+      '<button type="button" class="note-link" data-note="att" data-at="2" data-end="5">注<mark>意力</mark></button><mark> 和</mark>',
+    )
+    expect(html).toContain('<code data-at="8" data-end="13">注意力</code>')
+  })
+
+  it('tells the click handler the material and heading of the pressed link, and nothing for other clicks', () => {
+    const button = (attributes: Record<string, string>) => ({
+      getAttribute: (name: string) => attributes[name] ?? null,
+    })
+    const inside = (found: ReturnType<typeof button> | null) => ({
+      closest: (selector: string) => (selector === 'button.note-link' ? found : null),
+    })
+    expect(linkOf(inside(button({ 'data-note': 'gpt', 'data-heading': '训练循环' })))).toEqual({
+      materialId: 'gpt',
+      heading: '训练循环',
+    })
+    expect(linkOf(inside(button({ 'data-note': 'att' })))).toEqual({ materialId: 'att' })
+    expect(linkOf(inside(null))).toBeUndefined()
+    expect(linkOf(null)).toBeUndefined()
   })
 })
