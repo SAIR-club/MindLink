@@ -1,6 +1,6 @@
 import { citationsOf, type Answer, type Citation, checkReply, relevant } from './answer.js'
 import type { QuestionKind } from './blocks.js'
-import { clozeCues, excerptOf, type Cues, type Excerpt } from './excerpt.js'
+import { clozeCues, excerptOf, LIST_MARK, type Cues, type Excerpt } from './excerpt.js'
 import type { SearchHit } from './materials.js'
 import type { ModelClient } from './model.js'
 import { glossaryIn, spellingsOf } from './terms.js'
@@ -224,8 +224,15 @@ function candidates(sentence: string, focus: string, quotes: string): readonly C
   })
 }
 
-/** A list bullet, a numbered item or a quote marker at the start of a line of Markdown. */
-const LEADING_MARK = /^(?:>\s?)*(?:(?:[*+-]|\d{1,3}[.)])\s+)?/u
+/**
+ * A line with no punctuation that is not an item of a list: a slide's or a section's title. A blank in it tests the
+ * wording of a heading, so a title is blanked only when no sentence near the focus is left.
+ */
+const TITLE_LIKE = /^[^，,。.；;：:！!？?、]{1,40}$/u
+const TITLE_PENALTY = 1
+/** A line that opens a bracket it does not close, such as a cell of a table cut at its line end: no sentence whole. */
+const unbalanced = (line: string): boolean =>
+  (line.match(/[(（]/gu)?.length ?? 0) !== (line.match(/[)）]/gu)?.length ?? 0)
 
 /**
  * A line that is only a link or a picture (`![caption](../img/x.svg)`, cut after its `!` as a sentence end): its text is
@@ -249,7 +256,8 @@ export function clozeIn(focus: string, citations: readonly Citation[]): Question
   for (const citation of citations) {
     for (const sentence of citation.quote.match(SENTENCE) ?? []) {
       // A list or quote marker is layout, not part of the sentence the person reads back.
-      const trimmed = sentence.trim().replace(LEADING_MARK, '')
+      const item = LIST_MARK.test(sentence.trim())
+      const trimmed = sentence.trim().replace(LIST_MARK, '')
       if (trimmed.length < 8 || trimmed.startsWith('#') || LINK_ONLY.test(trimmed)) continue
       // A line that is all markup (a label, a link, a formula) has no prose to blank.
       if (answerKey(masked(trimmed).replaceAll(HIDDEN, '')).length < 4) continue
@@ -259,7 +267,9 @@ export function clozeIn(focus: string, citations: readonly Citation[]): Question
       const score =
         coverage(focus, trimmed) +
         Math.min(trimmed.length, 60) / 600 +
-        0.04 * Math.min(Math.max(blank.weight, 0), 4)
+        0.04 * Math.min(Math.max(blank.weight, 0), 4) -
+        (!item && TITLE_LIKE.test(trimmed) ? TITLE_PENALTY : 0) -
+        (unbalanced(trimmed) ? TITLE_PENALTY / 2 : 0)
       if (chosen === undefined || score > chosen.score) {
         chosen = { sentence: trimmed, citation, blank, score }
       }

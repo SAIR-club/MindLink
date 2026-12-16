@@ -185,3 +185,25 @@ describe('the steady items of a round', () => {
     ).toEqual(['oldest', 'middle', 'recent'])
   })
 })
+
+describe('a blank on a slide', () => {
+  it('lands in a point, not in the title, and shows no bullet', () => {
+    const slide = [
+      'AdaGrad 的学习率',
+      '• AdaGrad 按每个坐标累积梯度平方来缩放学习率',
+      '• 学习率会单调下降，后期可能太小',
+    ].join('\n')
+    const question = clozeIn('学习率', [citation(slide)])
+    expect(question?.prompt).toMatch(/^填空：(?!•)/u)
+    expect(question?.prompt).not.toContain('的学习率')
+  })
+
+  it('passes over a table cell cut at its line end', () => {
+    const quote = [
+      '量化方法 功能 适用场景 量化训练 (QA',
+      'T)',
+      '通过微调训练把模型的量化误差降到最小',
+    ].join('\n')
+    expect(clozeIn('量化训练', [citation(quote)])?.prompt).not.toContain('(____')
+  })
+})

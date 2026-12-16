@@ -39,6 +39,12 @@ export interface Excerpt {
 const FENCE = /^\s*(?:```|~~~)/u
 const BARE_FENCE = /^\s*(?:```|~~~)\s*$/u
 const HEADING = /^\s{0,3}#{1,6}\s/u
+/**
+ * The mark that starts an item of a list: Markdown's `-`, `*`, `+` and `1.`, and the bullets of slides and PDFs
+ * (`•`, `◦`, `▪`, `►`, …). Each item is a point of its own, not a line of the paragraph above it.
+ */
+export const LIST_MARK =
+  /^\s{0,3}(?:>\s?)*(?:(?:[*+-]|\d{1,3}[.)])\s+|\d{1,3}、\s*|[•·●○■□▪◦▸►✓]\s*)/u
 // d2l and reStructuredText lines that are layout, not words: labels, tab switches, a picture on its own line.
 const LAYOUT =
   /^\s*(?::(?:label|eqlabel|begin_tab|end_tab|width|height):|#@|!\[[^\]]*\]\([^)]*\)\s*(?::\w+:`[^`]*`\s*)*$|<!--)/u
@@ -99,7 +105,8 @@ function unitsOf(quote: string): Unit[] {
       } else block = { kind: 'formula', start: line.start }
     } else if (text === '' || HEADING.test(line.text) || LAYOUT.test(line.text)) {
       endProse()
-    } else if (prose === undefined) {
+    } else if (prose === undefined || LIST_MARK.test(line.text)) {
+      endProse()
       prose = { start: line.start, end: line.end }
     } else prose.end = line.end
   }
@@ -170,7 +177,7 @@ export function plainMarkup(text: string, math: MathStyle = 'text'): string {
         .replace(/\*\*([^*]+)\*\*|__([^_]+)__/gu, '$1$2')
         .replace(/(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])/gu, '$1')
         .replace(/`([^`]*)`/gu, '$1')
-        .replace(/^\s{0,3}(?:>\s?)*(?:[*+-]|\d{1,3}[.)])\s+/u, '')
+        .replace(LIST_MARK, '')
     })
     .join('')
     .replace(/[ \t]{2,}/gu, ' ')
