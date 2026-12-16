@@ -28,6 +28,13 @@ import { describe, expect, it } from 'vitest'
  * On the same chapters, ten questions that name a term in English went from recall@6 0.40 to 0.80; the 34 Chinese
  * questions stayed at 0.97. With the chapters joined into one file, the Chinese questions rose from 0.91 to 0.97.
  *
+ * The answer route then dropped a passage that shared only one word with its question, so `什么是 perplexity？` or
+ * `动量是什么` found nothing though the right passage ranked first. One strong word may now carry a question: a
+ * glossary term, or a word few of the space's passages write, as long as the passage holds every content word of
+ * the question and writes the strong one more than once. On the same chapters, 27 questions that name one term went
+ * from 16 to 26 answered with the right passage, and 32 questions the chapters cannot answer (generic ones such as
+ * `讲了什么`, and ones about other topics) stayed at 6 answered, all by the two-word rule.
+ *
  * The notes in `chinese-study-notes` are short paraphrases written for this test, with the same mix of prose,
  * formulas and code.
  */
@@ -171,8 +178,13 @@ describe('Chinese study questions find their passage', () => {
     let reciprocal = 0
     const missed: string[] = []
     for (const [question, title, words] of CASES) {
-      // What the answer route passes on: the space's best passages that share two of the question's words.
-      const hits = onTopic(question, store.search('learner', 'notes', question))
+      // What the answer route passes on: the space's best passages that share two of the question's words, or one
+      // strong one.
+      const hits = onTopic(
+        question,
+        store.search('learner', 'notes', question),
+        store.rarity('learner', 'notes'),
+      )
       const rank =
         hits.findIndex(
           (hit) =>
@@ -185,9 +197,82 @@ describe('Chinese study questions find their passage', () => {
       }
     }
     // Before the glossary: recall 0.79 and MRR 0.77 here, the four English questions all missed; now 0.96 and 0.96.
-    // One miss stays: the perplexity passage shares one term with its question where the answer route asks for two.
-    expect(missed).toEqual(['perplexity 怎么理解'])
-    expect(found / CASES.length).toBeGreaterThanOrEqual(0.95)
+    // The last miss, `perplexity 怎么理解`, shared one term with its passage where the route asked for two; a glossary
+    // term is now strong enough alone.
+    expect(missed).toEqual([])
+    expect(found / CASES.length).toBe(1)
     expect(reciprocal / CASES.length).toBeGreaterThanOrEqual(0.95)
+  })
+})
+
+describe('one strong word carries a question to its passage', () => {
+  const filler = '序列里的元素按顺序处理，每一步读入一个元素，再把隐状态交给下一步。'.repeat(8)
+  const sections = [
+    `## 第一节\n\nYogi 是 Adam 的一个变体。Yogi 改变了二次矩的更新方式。${filler}`,
+    `## 第二节\n\n困惑度衡量语言模型的好坏。困惑度越低越好。${filler}`,
+    `## 第三节\n\n这种架构已经推广到语言、视觉、语音和强化学习领域。${filler}`,
+    ...Array.from(
+      { length: 7 },
+      (_, index) => `## 第${index + 4}节\n\n梯度在时间步之间传递，梯度可能变大。${filler}`,
+    ),
+  ]
+
+  async function space(): Promise<MaterialStore> {
+    const session = await CognitiveSession.open({ scene: workbenchScene })
+    const store = await MaterialStore.open(session.sceneLog('materials'))
+    const parsed = await parseMaterial('notes.md', Buffer.from(sections.join('\n\n')))
+    await store.add({ owner: 'me', space: 's', title: 'notes', parsed, at: 0 })
+    return store
+  }
+  const answered = (store: MaterialStore, question: string): readonly string[] =>
+    onTopic(question, store.search('me', 's', question), store.rarity('me', 's'))
+      .filter((hit) => hit.coverage >= 0.2)
+      .map((hit) => hit.chunk.section ?? '')
+
+  it('lets a word few passages write carry the question alone', async () => {
+    const store = await space()
+    expect(answered(store, '什么是 Yogi？')).toEqual(['第一节'])
+    // Without the space's frequencies the same word is one shared word, and one is not enough.
+    expect(onTopic('什么是 Yogi？', store.search('me', 's', '什么是 Yogi？'))).toEqual([])
+  })
+
+  it('does not let a word most passages write carry it', async () => {
+    const store = await space()
+    expect(store.rarity('me', 's')('序列')).toBe(false)
+    expect(answered(store, '序列是什么')).toEqual([])
+  })
+
+  it('lets a glossary term carry it in either language', () => {
+    const passage = (text: string) => [{ chunk: { text } }]
+    expect(
+      onTopic('什么是 perplexity？', passage('困惑度衡量语言模型。困惑度越低越好。')),
+    ).toHaveLength(1)
+    expect(
+      onTopic(
+        '困惑度是什么',
+        passage('Perplexity is the exponent of the loss; lower perplexity is better.'),
+      ),
+    ).toHaveLength(1)
+  })
+
+  it('needs every word the question asks about, and a passage that writes the word more than in passing', async () => {
+    const store = await space()
+    // `梯度` is in the passages; `裁剪` is not, so they do not answer `梯度裁剪`.
+    expect(answered(store, '梯度裁剪是什么')).toEqual([])
+    // Mentioned once among other fields, `强化学习` is not what the passage is about.
+    expect(answered(store, 'what is reinforcement learning')).toEqual([])
+  })
+
+  it('does not let generic words carry a question', async () => {
+    const store = await space()
+    for (const question of [
+      '这是什么？',
+      '讲了什么',
+      '这个模型讲了什么',
+      'what is the model?',
+      '介绍一下',
+    ]) {
+      expect(answered(store, question), question).toEqual([])
+    }
   })
 })

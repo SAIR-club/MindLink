@@ -52,7 +52,7 @@ import type { ModelSettings } from './model-settings.js'
 import { MAX_MATERIAL_BYTES, MaterialRefusal, parseMaterial } from './parse.js'
 import { sharingRoutes } from './sharing.js'
 import { sseResponse } from './sse.js'
-import { sharedWords } from './terms.js'
+import { sharedWords, sharesStrongWord } from './terms.js'
 import { coverage, tokenize } from './tokens.js'
 import { quizRoutes } from './quiz.js'
 import { elsewhereFor, heldNodes, recalledFor, understandingRoutes } from './understanding.js'
@@ -128,15 +128,22 @@ blocks 是可选内容块，每个议题最多 2 个，只在内容适合时用�
 ${OUTLINE_RULES}`
 
 /**
- * A passage needs two of the question's content words before it counts as being about that question. A term the
- * passage writes in the other language (`困惑度` for `perplexity`) counts as one of them.
+ * A passage counts as being about the question when it shares two of the question's content words, or one strong
+ * word: a glossary term in either language, or a word that could name an idea and that `rare` (the space's own
+ * document frequencies, `MaterialStore.rarity`) says few passages write. A term the passage writes in the other
+ * language (`困惑度` for `perplexity`) counts as one shared word. Without `rare`, only glossary terms are strong.
  */
 export function onTopic<T extends { readonly chunk: { readonly text: string } }>(
   question: string,
   hits: readonly T[],
+  rare: (word: string) => boolean = () => false,
 ): readonly T[] {
   if (tokenize(question).length === 0) return hits
-  return hits.filter((hit) => sharedWords(question, hit.chunk.text).found >= 2)
+  return hits.filter(
+    (hit) =>
+      sharedWords(question, hit.chunk.text).found >= 2 ||
+      sharesStrongWord(question, hit.chunk.text, rare),
+  )
 }
 
 function bytesOf(body: Readonly<Record<string, unknown>>): Uint8Array {
@@ -426,7 +433,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         hits = [...store.search(writes.actor, space.id, `${previous.text}\n${question}`)]
       }
     }
-    hits = [...onTopic(question, hits)]
+    hits = [...onTopic(question, hits, store.rarity(writes.actor, space.id))]
     const recalled = await recalledFor(view, space.id, question)
     let answer: Answer
     try {
