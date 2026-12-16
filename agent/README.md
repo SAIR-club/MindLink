@@ -37,6 +37,21 @@ and header wherever your agent configures an MCP server over HTTP.
 Then ask it to list its MCP tools: `project_list`, `project_open`, `workflow_next` and `recall` should be among them.
 Start with "我想用 MindLink 学一下 …".
 
+## Reviewing with the person
+
+Three read-only tools let an agent help the person go back over a space. Each takes a space id from `learn_context`
+and reads only that person's own space; another person's space or material is refused.
+
+- `search_passages`: the passages of the space's materials that bear on a question, each with its material, page or
+  line, and exact words. They are sources to read together, never an answer, and an empty list means the materials do
+  not cover it.
+- `review_standing`: the items whose latest quiz answer was wrong or partly right, with that answer, its question and
+  the passage the question came from. It schedules nothing and is no reason to nag.
+- `read_material`: a stretch of one material by character offsets or page, at most 4000 characters a call.
+
+The materials are the only source. Starting or answering a quiz, writing an understanding in the person's own words
+and confirming anything stay with the person on the workbench page.
+
 ## What the agent may and may not do
 
 The agent proposes; the learner decides. It cannot accept its own suggestions: an agent's credential is refused on
