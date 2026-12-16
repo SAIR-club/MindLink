@@ -750,12 +750,15 @@ export const api = {
     scene(`/material?id=${encoded(id)}`) as Promise<{ material: MaterialText }>,
   /** `title` is the name the material keeps; a file from a picked folder keeps its path inside the folder. */
   async upload(space: string, file: File, title = file.name) {
-    return scene('/materials', {
-      space,
-      fileName: title,
-      contentBase64: await base64Of(file),
-    }) as Promise<{ id: string; duplicate: boolean }>
+    return api.uploadRead(space, title, await base64Of(file))
   },
+  /** A file read for `uploadRead`, so a folder's next files can be read while one is on its way. */
+  readForUpload: base64Of,
+  uploadRead: (space: string, title: string, contentBase64: string) =>
+    scene('/materials', { space, fileName: title, contentBase64 }) as Promise<{
+      id: string
+      duplicate: boolean
+    }>,
   async replace(id: string, file: File) {
     return scene('/materials/replace', {
       id,

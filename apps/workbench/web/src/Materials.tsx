@@ -15,7 +15,15 @@ import {
   type TranscriptImportResult,
 } from './transcriptImport.js'
 import { messageOf } from './turnLinks.js'
-import { importable } from './folderImport.js'
+import {
+  COMPACT_FROM,
+  importable,
+  progressLine,
+  READ_AHEAD,
+  sendInOrder,
+  tallyOf,
+  type UploadState,
+} from './folderImport.js'
 
 /** What the space learns from: every file, with what it holds, and the ways to add, replace and remove one. */
 
@@ -27,10 +35,13 @@ const KIND: Readonly<Record<string, string>> = {
 
 const ACCEPT = '.txt,.md,.markdown,.pdf'
 
-/** One file of an upload of several: a dot that fills as it is read, faint when its words were already here. */
+/**
+ * One file of an upload of several: a dot that fills as it is read, faint when its words were already here. From
+ * `COMPACT_FROM` files on, the dots give way to one line of counts.
+ */
 interface UploadStep {
   readonly title: string
-  readonly state: 'waiting' | 'kept' | 'duplicate' | 'refused'
+  readonly state: UploadState
   readonly reason?: string
 }
 
@@ -39,6 +50,7 @@ const STEP_LABEL: Readonly<Record<UploadStep['state'], string>> = {
   kept: '已加入',
   duplicate: '已在空间里',
   refused: '未加入',
+  skipped: '未上传',
 }
 
 /** Errors that stop the whole upload: every later file would fail the same way. */
@@ -77,6 +89,9 @@ export function MaterialsPage(props: {
   const [uploading, setUploading] = useState(false)
   const [note, setNote] = useState<string>()
   const [steps, setSteps] = useState<readonly UploadStep[]>([])
+  // Asked before each file of a running upload; already-added files stay.
+  const stopRequested = useRef(false)
+  const [stopping, setStopping] = useState(false)
   // Whether the last upload here added something new: only then is the way on worth a line.
   const [added, setAdded] = useState(false)
   const [armedDelete, setArmedDelete] = useState<string>()
@@ -184,25 +199,37 @@ export function MaterialsPage(props: {
       : [...(files ?? [])].map((file) => ({ file, title: file.name }))
     if (chosen.length === 0) return
     const several = chosen.length > 1
+    stopRequested.current = false
+    setStopping(false)
     setUploading(true)
     setNote(undefined)
     setAdded(false)
     setSteps(several ? chosen.map(({ title }) => ({ title, state: 'waiting' })) : [])
     guard(async () => {
       try {
-        for (const [index, { file, title }] of chosen.entries()) {
-          let step: UploadStep
-          try {
-            const { duplicate } = await api.upload(space.id, file, title)
-            if (duplicate && !several) setNote(`“${title}”的内容已经在这个空间里了。`)
-            step = { title, state: duplicate ? 'duplicate' : 'kept' }
-            if (!duplicate) setAdded(true)
-          } catch (error: unknown) {
-            // One file is refused on its own; the rest of a folder still goes in.
-            if (!several || !(error instanceof ApiError) || STOPS.has(error.code)) throw error
-            step = { title, state: 'refused', reason: error.message }
-          }
-          setSteps((current) => current.map((kept, at) => (at === index ? step : kept)))
+        const sent = await sendInOrder(
+          chosen,
+          ({ file }) => api.readForUpload(file),
+          async ({ title }, content, index) => {
+            let step: UploadStep
+            try {
+              const { duplicate } = await api.uploadRead(space.id, title, await content)
+              if (duplicate && !several) setNote(`“${title}”的内容已经在这个空间里了。`)
+              step = { title, state: duplicate ? 'duplicate' : 'kept' }
+              if (!duplicate) setAdded(true)
+            } catch (error: unknown) {
+              // One file is refused on its own; the rest of a folder still goes in.
+              if (!several || !(error instanceof ApiError) || STOPS.has(error.code)) throw error
+              step = { title, state: 'refused', reason: error.message }
+            }
+            setSteps((current) => current.map((kept, at) => (at === index ? step : kept)))
+          },
+          { ahead: READ_AHEAD, stopped: () => stopRequested.current },
+        )
+        if (sent < chosen.length) {
+          setSteps((current) =>
+            current.map((kept, at) => (at >= sent ? { ...kept, state: 'skipped' } : kept)),
+          )
         }
       } finally {
         setUploading(false)
@@ -310,7 +337,27 @@ export function MaterialsPage(props: {
           </label>
         </p>
       )}
-      {steps.length > 0 && (
+      {steps.length >= COMPACT_FROM && (
+        <p className="hint" role="status" aria-label="上传进度">
+          {progressLine(tallyOf(steps.map((step) => step.state)))}
+        </p>
+      )}
+      {uploading && steps.length > 1 && (
+        <p className="quiet-actions">
+          <button
+            type="button"
+            className="link"
+            disabled={stopping}
+            onClick={() => {
+              stopRequested.current = true
+              setStopping(true)
+            }}
+          >
+            {stopping ? '正在停止…' : '停止上传'}
+          </button>
+        </p>
+      )}
+      {steps.length > 0 && steps.length < COMPACT_FROM && (
         <ol className="upload-steps" aria-label="上传进度">
           {steps.map((step, index) => (
             <li
@@ -328,17 +375,18 @@ export function MaterialsPage(props: {
           ))}
         </ol>
       )}
-      {!uploading && steps.some((step) => step.state === 'refused') && (
-        <ul className="upload-refusals">
-          {steps
-            .filter((step) => step.state === 'refused')
-            .map((step) => (
-              <li key={step.title} className="hint">
-                <span className="upload-refused-title">{step.title}</span> {step.reason}
-              </li>
-            ))}
-        </ul>
-      )}
+      {(!uploading || steps.length >= COMPACT_FROM) &&
+        steps.some((step) => step.state === 'refused') && (
+          <ul className="upload-refusals">
+            {steps
+              .filter((step) => step.state === 'refused')
+              .map((step) => (
+                <li key={step.title} className="hint">
+                  <span className="upload-refused-title">{step.title}</span> {step.reason}
+                </li>
+              ))}
+          </ul>
+        )}
       {note !== undefined && <p className="hint">{note}</p>}
       {added && !uploading && props.onAsk !== undefined && (
         <p className="hint" role="status">

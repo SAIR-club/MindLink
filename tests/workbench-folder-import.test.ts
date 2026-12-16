@@ -11,7 +11,12 @@ import {
   type Answer,
 } from '@mindlink/workbench'
 import { afterEach, describe, expect, it } from 'vitest'
-import { importable } from '../apps/workbench/web/src/folderImport.js'
+import {
+  importable,
+  progressLine,
+  sendInOrder,
+  tallyOf,
+} from '../apps/workbench/web/src/folderImport.js'
 import { rest } from './rest.js'
 
 /** A small Obsidian vault: notes in folders, its own `.obsidian/` settings and a `.trash/`. */
@@ -93,6 +98,87 @@ describe('picking a folder', () => {
     expect(importable([{ name: '笔记.md', webkitRelativePath: '' }])).toEqual([
       { file: { name: '笔记.md', webkitRelativePath: '' }, title: '笔记.md' },
     ])
+  })
+})
+
+describe('a folder of many files', () => {
+  it('counts what happened in one line, naming only what did', () => {
+    const states = [
+      ...Array<'kept'>(120).fill('kept'),
+      ...Array<'duplicate'>(4).fill('duplicate'),
+      ...Array<'refused'>(2).fill('refused'),
+      ...Array<'waiting'>(204).fill('waiting'),
+    ]
+    expect(progressLine(tallyOf(states))).toBe('已加入 120 / 330，重复 4，未加入 2')
+    expect(progressLine(tallyOf(['kept', 'waiting', 'waiting']))).toBe('已加入 1 / 3')
+    expect(progressLine(tallyOf(['kept', 'refused', 'skipped', 'skipped']))).toBe(
+      '已加入 1 / 4，未加入 1，已停止，剩下 2 份没有上传',
+    )
+  })
+
+  it('sends in order, reading only a little ahead, and stops when asked', async () => {
+    const events: string[] = []
+    let reading = 0
+    let most = 0
+    const items = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+    let stop = false
+    const sent = await sendInOrder(
+      items,
+      async (item) => {
+        reading += 1
+        most = Math.max(most, reading)
+        events.push(`read ${item}`)
+        await new Promise((resolve) => setTimeout(resolve, 1))
+        reading -= 1
+        if (item === 'c') throw new Error('unreadable')
+        return item.toUpperCase()
+      },
+      async (item, content, index) => {
+        try {
+          events.push(`send ${await content}`)
+        } catch {
+          events.push(`refused ${item}`)
+        }
+        if (index === 3) stop = true
+      },
+      { ahead: 2, stopped: () => stop },
+    )
+    expect(sent).toBe(4)
+    expect(events.filter((event) => !event.startsWith('read'))).toEqual([
+      'send A',
+      'send B',
+      'refused c',
+      'send D',
+    ])
+    // Never more than the one on its way and two ahead, and nothing read past what could still be sent.
+    expect(most).toBeLessThanOrEqual(3)
+    expect(events.indexOf('read d')).toBeGreaterThan(events.indexOf('send A'))
+    expect(events).toContain('read f')
+    expect(events).not.toContain('read g')
+  })
+
+  it('leaves a failed read ahead for its own turn, without an unhandled rejection', async () => {
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const sent = await sendInOrder(
+        ['slow', 'bad'],
+        (item) =>
+          item === 'bad'
+            ? Promise.reject(new Error('unreadable'))
+            : new Promise<string>((resolve) => setTimeout(() => resolve(item), 20)),
+        async (_item, content) => {
+          await content.catch(() => undefined)
+        },
+        { ahead: 2, stopped: () => false },
+      )
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(sent).toBe(2)
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
+    }
   })
 })
 
