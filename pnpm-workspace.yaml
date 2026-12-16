@@ -4,6 +4,10 @@ packages:
   - 'apps/workbench/web'
   - 'tests'
 
+# The canvas is for rendering pages; the workbench only reads their text.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
+
 allowBuilds:
   '@google/genai': false
   better-sqlite3: false

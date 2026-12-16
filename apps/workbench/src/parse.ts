@@ -1,4 +1,6 @@
 import { canonicalText } from '@episteme/distillation'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { extractText, getDocumentProxy } from 'unpdf'
 import type { PageSpan } from './chunk.js'
 
@@ -48,13 +50,41 @@ function decode(bytes: Uint8Array): string {
   return canonicalText(text)
 }
 
+interface PdfData {
+  readonly cMapUrl: string
+  readonly standardFontDataUrl: string
+}
+let pdfData: PdfData | undefined
+
+/**
+ * Where the extractor finds Adobe's character maps and the standard fonts, as directories on disk.
+ *
+ * Chinese, Japanese and Korean text in a font encoded with a predefined CMap (`UniGB-UCS2-H`, `GBK-EUC-H`, …) can
+ * be read only with that CMap's data; without it the text comes back empty. The data ships in `pdfjs-dist`, resolved
+ * from this module so it is found wherever the workbench runs from, and read from disk, never fetched.
+ */
+function pdfDataDirectories(): PdfData {
+  if (pdfData === undefined) {
+    const root = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
+    pdfData = {
+      cMapUrl: `${join(root, 'cmaps')}/`,
+      standardFontDataUrl: `${join(root, 'standard_fonts')}/`,
+    }
+  }
+  return pdfData
+}
+
 async function readPdf(bytes: Uint8Array): Promise<ParsedMaterial> {
   if (new TextDecoder('latin1').decode(bytes.subarray(0, 5)) !== '%PDF-') {
     throw new MaterialRefusal('pdf_unreadable', '这个文件不是有效的 PDF。')
   }
   let pageTexts: readonly string[]
   try {
-    const document = await getDocumentProxy(new Uint8Array(bytes))
+    const document = await getDocumentProxy(new Uint8Array(bytes), {
+      ...pdfDataDirectories(),
+      cMapPacked: true,
+      useSystemFonts: false,
+    })
     const { text } = await extractText(document, { mergePages: false })
     pageTexts = text
   } catch (error) {
@@ -91,9 +121,10 @@ async function readPdf(bytes: Uint8Array): Promise<ParsedMaterial> {
 /**
  * Whether a font in the file is encoded with one of Adobe's predefined CJK CMaps (`UniGB-UCS2-H`, `GBK-EUC-H`, …).
  *
- * Text in such a font can be read only with the CMap's data, which the extractor does not have, so it comes back
- * empty and would otherwise be called a scan. Read from the raw bytes, so a font dictionary inside a compressed
- * object stream is missed and that file keeps the general refusal.
+ * The extractor reads such text with the CMap data it is given, so this is asked only when a file still came out
+ * nearly empty: a CMap the data lacks, or codes the CMap does not map. That file is not a scan and is told so. Read
+ * from the raw bytes, so a font dictionary inside a compressed object stream is missed and that file keeps the
+ * general refusal.
  */
 function usesPredefinedCjkCMap(bytes: Uint8Array): boolean {
   const raw = new TextDecoder('latin1').decode(bytes)
