@@ -1,0 +1,150 @@
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { CognitiveSession, type SceneLog } from '@episteme/application'
+import { MaterialStore, workbenchScene, type SearchHit } from '@mindlink/workbench'
+import { afterEach, describe, expect, it } from 'vitest'
+
+/**
+ * A large library is indexed once and read back after a restart. These hold an index read back, with or without
+ * material added since, to what a fresh build answers, and a removed material to leaving no kept index behind.
+ */
+
+const TOPICS = ['位置编码', '注意力', '梯度下降', '残差连接', 'dropout', 'embedding', 'softmax']
+const note = (index: number): string =>
+  Array.from({ length: 6 }, (_, paragraph) => {
+    const topic = TOPICS[(index + paragraph) % TOPICS.length] ?? ''
+    const other = TOPICS[(index * 3 + paragraph) % TOPICS.length] ?? ''
+    return `## ${topic} ${paragraph}\n\n第 ${index} 篇讲${topic}和${other}：${topic}让模型更稳定，${other}影响训练。`
+  }).join('\n\n')
+const QUESTIONS = [
+  '位置编码有什么用',
+  '注意力和softmax的关系',
+  'dropout 是什么',
+  'gradient 梯度下降',
+]
+
+const shown = (hits: readonly SearchHit[]) =>
+  hits.map((hit) => [hit.material.id, hit.chunk.index, hit.score, hit.coverage])
+const answers = (store: MaterialStore, space = 's') =>
+  QUESTIONS.map((question) => shown(store.search('a', space, question)))
+const add = (store: MaterialStore, index: number, space = 's') =>
+  store.add({
+    owner: 'a',
+    space,
+    title: `${space}-${index}.md`,
+    parsed: { kind: 'markdown', text: note(index) },
+    at: index,
+  })
+
+let directories: string[] = []
+afterEach(async () => {
+  await Promise.all(directories.map((path) => rm(path, { recursive: true, force: true })))
+  directories = []
+})
+
+async function setUp(): Promise<{ log: SceneLog; indexes: string }> {
+  const directory = await mkdtemp(join(tmpdir(), 'mindlink-kept-'))
+  directories.push(directory)
+  const session = await CognitiveSession.open({ scene: workbenchScene })
+  return { log: session.sceneLog('materials'), indexes: join(directory, 'graph.db.search') }
+}
+
+/** The files kept, once every write under way has finished. */
+async function keptFiles(indexes: string, count: number): Promise<string[]> {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const files = await readdir(indexes).catch(() => [])
+    if (files.length === count && files.every((file) => file.endsWith('.json'))) return files
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  return readdir(indexes).catch(() => [])
+}
+
+describe('keeping the search index between starts', () => {
+  it('reads a kept index back and answers exactly as a fresh build', async () => {
+    const { log, indexes } = await setUp()
+    const store = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
+    for (let index = 0; index < 12; index += 1) await add(store, index)
+    await add(store, 0, 't')
+    expect(await keptFiles(indexes, 2)).toHaveLength(2)
+
+    const again = await MaterialStore.open(log, { indexes })
+    const fresh = await MaterialStore.open(log)
+    expect(answers(again)).toEqual(answers(fresh))
+    expect(again.builds).toBe(0)
+    expect(again.reads).toBe(1)
+    expect(again.list('a', 's')).toEqual(fresh.list('a', 's'))
+  })
+
+  it('adds what arrived after the index was kept', async () => {
+    const { log, indexes } = await setUp()
+    const store = await MaterialStore.open(log, { indexes, keepAfterMs: 60_000 })
+    for (let index = 0; index < 8; index += 1) await add(store, index)
+    const kept = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
+    kept.search('a', 's', '位置编码')
+    await keptFiles(indexes, 1)
+    // Two more arrive in a run that is stopped before it keeps the index again.
+    await add(store, 8)
+    await add(store, 9)
+
+    const again = await MaterialStore.open(log, { indexes })
+    const fresh = await MaterialStore.open(log)
+    expect(answers(again)).toEqual(answers(fresh))
+    expect(again.builds).toBe(0)
+    expect(again.reads).toBe(1)
+  })
+
+  it('warms from a kept index', async () => {
+    const { log, indexes } = await setUp()
+    const store = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
+    for (let index = 0; index < 8; index += 1) await add(store, index)
+    await keptFiles(indexes, 1)
+    const warmed = await MaterialStore.open(log, { indexes })
+    await warmed.warm('a', ['s'])
+    expect(warmed.reads).toBe(1)
+    expect(warmed.builds).toBe(0)
+    expect(answers(warmed)).toEqual(answers(await MaterialStore.open(log)))
+  })
+
+  it('deletes the kept index of a space whose material is removed or replaced', async () => {
+    const { log, indexes } = await setUp()
+    const store = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
+    const ids: string[] = []
+    for (let index = 0; index < 4; index += 1) ids.push((await add(store, index)).material.id)
+    await keptFiles(indexes, 1)
+    expect(await store.remove('a', ids[1] ?? '')).toBe(true)
+    expect(await readdir(indexes)).toEqual([])
+    expect(JSON.stringify(answers(store))).not.toContain(ids[1])
+
+    store.search('a', 's', '位置编码')
+    await keptFiles(indexes, 1)
+    await store.replace('a', ids[2] ?? '', { kind: 'markdown', text: '换成了别的内容：注意力。' })
+    expect(await readdir(indexes)).toEqual([])
+    const again = await MaterialStore.open(log, { indexes })
+    expect(answers(again)).toEqual(answers(await MaterialStore.open(log)))
+    expect(again.builds).toBe(1)
+  })
+
+  it('builds again over a kept index it cannot use', async () => {
+    const { log, indexes } = await setUp()
+    const store = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
+    for (let index = 0; index < 4; index += 1) await add(store, index)
+    const [file] = await keptFiles(indexes, 1)
+    const path = join(indexes, file ?? '')
+    const body = await readFile(path, 'utf8')
+    const header = JSON.parse(body.slice(0, body.indexOf('\n'))) as Record<string, unknown>
+    await writeFile(
+      path,
+      `${JSON.stringify({ ...header, madeBy: 'another build' })}\n${body.slice(body.indexOf('\n') + 1)}`,
+    )
+    const other = await MaterialStore.open(log, { indexes })
+    expect(answers(other)).toEqual(answers(await MaterialStore.open(log)))
+    expect(other.builds).toBe(1)
+    expect(other.reads).toBe(0)
+
+    await writeFile(path, 'not an index')
+    const broken = await MaterialStore.open(log, { indexes })
+    expect(answers(broken)).toEqual(answers(await MaterialStore.open(log)))
+    expect(broken.builds).toBe(1)
+  })
+})
