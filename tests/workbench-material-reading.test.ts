@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   headingAt,
+  linkMaterials,
   linkOf,
   markQuote,
   noteLinks,
@@ -595,5 +596,66 @@ describe('a wikilink in the note', () => {
     expect(linkOf(inside(button({ 'data-note': 'att' })))).toEqual({ materialId: 'att' })
     expect(linkOf(inside(null))).toBeUndefined()
     expect(linkOf(null)).toBeUndefined()
+  })
+})
+
+describe('the materials a note links to', () => {
+  /** A fake of the page's api: each space's list, and how many times it was read. */
+  const fakeApi = () => {
+    const lists = new Map<string, { id: string; title: string }[]>([
+      ['ml', [{ id: 'a', title: '分词.md' }]],
+      ['art', [{ id: 'p', title: '透视.md' }]],
+    ])
+    const reads: string[] = []
+    let failing = false
+    return {
+      lists,
+      reads,
+      fail: (on: boolean) => {
+        failing = on
+      },
+      materials: (space: string) => {
+        reads.push(space)
+        return failing
+          ? Promise.reject(new Error('offline'))
+          : Promise.resolve(lists.get(space) ?? [])
+      },
+    }
+  }
+
+  it('reads a space once a session, so a second linked note opens with its links at once', async () => {
+    const api = fakeApi()
+    const held = linkMaterials(api.materials)
+    expect(held.peek('ml', 0)).toBeUndefined()
+    const first = await held.read('ml', 0)
+    expect(first.map((one) => one.id)).toEqual(['a'])
+    expect(held.peek('ml', 0)).toBe(first)
+    expect(await held.read('ml', 0)).toBe(first)
+    // Two notes opened together still read once.
+    await Promise.all([held.read('art', 0), held.read('art', 0)])
+    expect(api.reads).toEqual(['ml', 'art'])
+  })
+
+  it('reads again after an upload, a replacement or a removal changed the materials', async () => {
+    const api = fakeApi()
+    const held = linkMaterials(api.materials)
+    await held.read('ml', 0)
+    api.lists.get('ml')?.push({ id: 'b', title: '词表.md' })
+    // The upload counts as a change: the old list is no longer offered.
+    expect(held.peek('ml', 1)).toBeUndefined()
+    expect((await held.read('ml', 1)).map((one) => one.id)).toEqual(['a', 'b'])
+    expect(await held.read('ml', 1)).toBe(held.peek('ml', 1))
+    expect(api.reads).toEqual(['ml', 'ml'])
+  })
+
+  it('keeps no failed read, so the next note tries again', async () => {
+    const api = fakeApi()
+    const held = linkMaterials(api.materials)
+    api.fail(true)
+    await expect(held.read('ml', 0)).rejects.toThrow('offline')
+    expect(held.peek('ml', 0)).toBeUndefined()
+    api.fail(false)
+    expect((await held.read('ml', 0)).map((one) => one.id)).toEqual(['a'])
+    expect(api.reads).toEqual(['ml', 'ml'])
   })
 })

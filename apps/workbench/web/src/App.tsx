@@ -710,7 +710,10 @@ function Desk({
     return () => window.removeEventListener('focus', reread)
   }, [spaceId])
 
+  // Counts changes to materials made on this page, so the 原文 column reads its link list again.
+  const [materialsRevision, setMaterialsRevision] = useState(0)
   const refreshMaterials = async (): Promise<void> => {
+    setMaterialsRevision((count) => count + 1)
     if (spaceId !== undefined) setMaterials((await api.materials(spaceId)).materials)
   }
 
@@ -1757,6 +1760,7 @@ function Desk({
         <Side
           source={source}
           space={spaceId}
+          materialsRevision={materialsRevision}
           onOpen={(material) => showPanel({ ...panel, material })}
           onKept={() => void refreshUnderstanding()}
           onClose={() => {
@@ -2973,6 +2977,7 @@ function LayerGlyph() {
 function Side(props: {
   source: SourceRequest | undefined
   space: string | undefined
+  materialsRevision: number
   onOpen: (material: string) => void
   onKept: () => void
   onClose: () => void
@@ -3001,6 +3006,7 @@ function Side(props: {
             <SourceView
               request={props.source}
               {...(props.space === undefined ? {} : { space: props.space })}
+              materialsRevision={props.materialsRevision}
               onOpen={props.onOpen}
               onKept={props.onKept}
             />

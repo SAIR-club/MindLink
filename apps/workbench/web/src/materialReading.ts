@@ -659,6 +659,51 @@ export function resolveNote(
     )[0]
 }
 
+/** The materials a space's wikilinks can lead to, read once a session and again only after the materials changed. */
+export interface LinkMaterials {
+  /** The list already in hand for this space and change, so a note opens with its links at once. */
+  peek(space: string, revision: number): readonly LinkCandidate[] | undefined
+  /** The list, read only when none is in hand for this space and change. A failed read is tried again next time. */
+  read(space: string, revision: number): Promise<readonly LinkCandidate[]>
+}
+
+/**
+ * Holds what `fetch` gave per space. `revision` counts the page's changes to materials (an upload, a replacement, a
+ * removal): a list read before the latest change is read again.
+ */
+export function linkMaterials(
+  fetch: (space: string) => Promise<readonly LinkCandidate[]>,
+): LinkMaterials {
+  interface Held {
+    readonly revision: number
+    readonly list: Promise<readonly LinkCandidate[]>
+    done?: readonly LinkCandidate[]
+  }
+  const held = new Map<string, Held>()
+  return {
+    peek: (space, revision) => {
+      const kept = held.get(space)
+      return kept?.revision === revision ? kept.done : undefined
+    },
+    read: (space, revision) => {
+      const kept = held.get(space)
+      if (kept?.revision === revision) return kept.list
+      const list = fetch(space)
+      const entry: Held = { revision, list }
+      held.set(space, entry)
+      list.then(
+        (done) => {
+          entry.done = done
+        },
+        () => {
+          if (held.get(space) === entry) held.delete(space)
+        },
+      )
+      return list
+    },
+  }
+}
+
 /** Each link of a note with the material it leads to, if the space has one by that name. */
 export function resolveLinks(
   links: readonly NoteLink[] | undefined,
