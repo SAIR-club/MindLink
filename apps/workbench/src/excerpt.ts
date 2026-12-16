@@ -117,6 +117,19 @@ function unitsOf(quote: string): Unit[] {
   return units
 }
 
+/**
+ * The sentences of a passage's prose, in order, each read across the line breaks a hard-wrapped paragraph puts inside
+ * it, inline markup kept. Code, headings, layout lines and formulas on lines of their own are not prose.
+ */
+export function proseSentences(quote: string): string[] {
+  return (
+    unitsOf(quote)
+      .filter((unit) => unit.kind === 'prose')
+      // Quote marks come off line by line first, or a joined line would keep the ones after its first.
+      .map((unit) => joinLines(plainBlocks(quote.slice(unit.start, unit.end))))
+  )
+}
+
 function sentencesIn(quote: string, start: number, end: number, paragraph: number): Unit[] {
   const text = quote.slice(start, end)
   const masked = text.replace(INLINE, (span) => 'x'.repeat(span.length))
@@ -218,11 +231,15 @@ function shown(quote: string, unit: Unit, math: MathStyle): string {
 function focusOf(quote: string, units: readonly Unit[], cues: Cues): number | undefined {
   const fragments = (cues.fragments ?? []).map((part) => part.trim()).filter((part) => part !== '')
   const answer = cues.answer?.trim() ?? ''
-  const holds = (unit: Unit, part: string): boolean =>
-    quote
-      .slice(unit.start, unit.end)
-      .replace(/\s*\n\s*/gu, '')
-      .includes(part.replace(/\s+/gu, ''))
+  // A blank's sentence is shown with its markup off, so its parts are looked for in the unit's words too.
+  const holds = (unit: Unit, part: string): boolean => {
+    const raw = quote.slice(unit.start, unit.end)
+    const wanted = part.replace(/\s+/gu, '')
+    return (
+      raw.replace(/\s*\n\s*/gu, '').includes(wanted) ||
+      (unit.kind === 'prose' && plainMarkup(raw, 'tex').replace(/\s+/gu, '').includes(wanted))
+    )
+  }
   const proseHasAnswer =
     answer !== '' && units.some((unit) => unit.kind !== 'code' && holds(unit, answer))
   let best: { index: number; score: number } | undefined

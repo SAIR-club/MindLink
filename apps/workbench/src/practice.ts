@@ -1,6 +1,15 @@
 import { citationsOf, type Answer, type Citation, checkReply, relevant } from './answer.js'
 import type { QuestionKind } from './blocks.js'
-import { clozeCues, excerptOf, LIST_MARK, plainBlocks, type Cues, type Excerpt } from './excerpt.js'
+import {
+  clozeCues,
+  excerptOf,
+  LIST_MARK,
+  plainBlocks,
+  plainMarkup,
+  proseSentences,
+  type Cues,
+  type Excerpt,
+} from './excerpt.js'
 import type { SearchHit } from './materials.js'
 import type { ModelClient } from './model.js'
 import { glossaryIn, spellingsOf } from './terms.js'
@@ -254,7 +263,8 @@ export function clozeIn(focus: string, citations: readonly Citation[]): Question
   const quotes = citations.map((citation) => citation.quote).join('\n')
   let chosen: { sentence: string; citation: Citation; blank: Candidate; score: number } | undefined
   for (const citation of citations) {
-    for (const sentence of citation.quote.match(SENTENCE) ?? []) {
+    // A hard-wrapped paragraph breaks its sentences across lines; a blank is cut from the whole sentence.
+    for (const sentence of proseSentences(citation.quote)) {
       // A list or quote marker is layout, not part of the sentence the person reads back.
       const item = LIST_MARK.test(sentence.trim())
       // So is a note's block markup: a callout's type, a highlight's marks, a block id.
@@ -280,7 +290,8 @@ export function clozeIn(focus: string, citations: readonly Citation[]): Question
   const { sentence, citation, blank } = chosen
   return {
     kind: 'cloze',
-    prompt: `填空：${blanked(sentence, blank.text)}`,
+    // Read as the sentence reads: no emphasis marks, roles or link targets around the blank.
+    prompt: `填空：${plainMarkup(blanked(sentence, blank.text), 'tex')}`,
     answer: blank.text,
     citation,
   }
