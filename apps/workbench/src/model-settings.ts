@@ -39,30 +39,119 @@ const TIMEOUT_MS = 60_000
 /** A check of the connection: one short question, one short answer. */
 const PROBE = [{ role: 'user' as const, content: '只回答一个字：好' }]
 
-/** The model's own messages point at environment variables; on the page, say what to fix in the form. */
-function onPage(error: unknown): unknown {
-  if (!(error instanceof ModelFailure)) return error
-  if (error.code === 'unauthorized') {
-    return new ModelFailure('unauthorized', '服务拒绝了这个密钥。请检查密钥是否填对、是否还有效。')
+/** What a check of the settings found wrong, in words that say what to fix on the page. */
+export type ModelCheckProblem =
+  | 'unreachable'
+  | 'wrong_address'
+  | 'key_rejected'
+  | 'model_unknown'
+  | 'timeout'
+  | 'not_compatible'
+  | 'rate_limited'
+  | 'empty_reply'
+  | 'busy'
+  | 'unavailable'
+
+export type ModelCheck =
+  | { readonly ok: true; readonly model: string; readonly milliseconds: number }
+  | { readonly ok: false; readonly problem: ModelCheckProblem; readonly message: string }
+
+/** A check waits less than an answer does: a wrong address should not keep the page waiting a minute. */
+const CHECK_TIMEOUT_MS = 20_000
+
+/**
+ * Says what a failed call means for the form. The model's own messages point at environment variables; here they
+ * name the field to fix. The service's words are shown only where nothing plainer fits, with the key taken out.
+ */
+export function diagnose(
+  error: unknown,
+  apiKey?: string,
+): { readonly problem: ModelCheckProblem; readonly message: string } {
+  if (!(error instanceof ModelFailure)) {
+    return { problem: 'unavailable', message: '服务出错了，请重试。' }
   }
-  if (error.code === 'unavailable') {
-    return new ModelFailure('unavailable', `${error.message}请检查服务地址和模型名。`)
+  const detail = error.detail ?? ''
+  switch (error.code) {
+    case 'timeout':
+      return {
+        problem: 'timeout',
+        message: '等了很久没有回应。请检查服务地址；本机模型第一次加载会慢一些，可以再试一次。',
+      }
+    case 'unauthorized':
+      return {
+        problem: 'key_rejected',
+        message: '服务拒绝了这个密钥。请检查密钥是否填对、是否还有效、是不是这个服务的密钥。',
+      }
+    case 'rate_limited':
+      return {
+        problem: 'rate_limited',
+        message: '服务说请求太多或额度不足。密钥本身能用；请稍后再试，或检查账户余额。',
+      }
+    case 'empty_reply':
+      return {
+        problem: 'empty_reply',
+        message: '连上了，但模型没有写出回答。如果是思考型模型，勾上“关掉思考”再试。',
+      }
+    case 'budget_exhausted':
+      return { problem: 'unavailable', message: error.message }
+    case 'unavailable':
+      break
   }
-  return error
+  if (
+    /connection error|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|ECONNRESET|bad port|fetch failed|certificate|self.signed/i.test(
+      detail,
+    )
+  ) {
+    return {
+      problem: 'unreachable',
+      message: '连不上这个服务地址。请检查地址有没有拼错；本机模型请确认 Ollama 已经启动。',
+    }
+  }
+  if (/^\s*(400|404|422)\b/.test(detail) && /model/i.test(detail)) {
+    return {
+      problem: 'model_unknown',
+      message: '服务不认识这个模型名。请对照服务商的文档，检查模型名的拼写和大小写。',
+    }
+  }
+  if (/^\s*(404|405)\b/.test(detail)) {
+    return {
+      problem: 'wrong_address',
+      message: '这个地址上没有对话接口。兼容 OpenAI 的地址通常以 /v1 结尾，请对照服务商的文档。',
+    }
+  }
+  if (/without finish_reason|unexpected token|not valid json|invalid json|<html/i.test(detail)) {
+    return {
+      problem: 'not_compatible',
+      message: '这个地址有回应，但不是兼容 OpenAI 的接口。请检查服务地址。',
+    }
+  }
+  const said = (apiKey === undefined || apiKey === '' ? detail : detail.split(apiKey).join('***'))
+    .replace(/\b(sk|key|bearer)[-_ ]?[A-Za-z0-9._-]{8,}/gi, '***')
+    .slice(0, 160)
+  return {
+    problem: 'unavailable',
+    message: said === '' ? '服务暂时不可用，请稍后再试。' : `服务出错了：${said}`,
+  }
 }
 
-function clientFor(saved: SavedModel): ModelClient {
+function clientFor(saved: SavedModel, timeoutMs = TIMEOUT_MS): ModelClient {
   return budgeted(
     remoteModel({
       baseUrl: saved.baseUrl,
       model: saved.model,
       ...(saved.apiKey === undefined ? {} : { apiKey: saved.apiKey }),
       ...(saved.reasoningEffort === undefined ? {} : { reasoningEffort: saved.reasoningEffort }),
-      timeoutMs: TIMEOUT_MS,
+      timeoutMs,
       maxOutputTokens: DEFAULT_OUTPUT_TOKENS,
     }),
     LIMITS,
   )
+}
+
+/** Fails with a message that names what to fix in the form. */
+function onPage(error: unknown, apiKey?: string): unknown {
+  if (!(error instanceof ModelFailure)) return error
+  return new ModelFailure(error.code, diagnose(error, apiKey).message)
 }
 
 function savedFrom(value: unknown): SavedModel | undefined {
@@ -103,6 +192,7 @@ export async function serviceModel(options: {
 export class ModelSettings implements ModelClient {
   #client: ModelClient | undefined
   #saved: SavedModel | undefined
+  #checking = false
 
   private constructor(
     readonly file: string,
@@ -184,11 +274,69 @@ export class ModelSettings implements ModelClient {
         '模型由环境变量 EPISTEME_MODEL_* 指定，不能在这里修改。',
       )
     }
+    const saved = this.#settingsFrom(next)
+    const client = clientFor(saved)
+    try {
+      await client.complete(PROBE)
+    } catch (error) {
+      throw onPage(error, saved.apiKey)
+    }
+    await this.#write(saved)
+    this.#saved = saved
+    this.#client = client
+    return this.view()
+  }
+
+  /**
+   * Asks one short question with these settings, without keeping them, and says how it went. The key follows the
+   * same rule as saving. With a model from the environment, that model is tried and `next` is not used. One check
+   * runs at a time; another asked meanwhile is turned away rather than sent.
+   */
+  async check(next?: {
+    readonly baseUrl: string
+    readonly model: string
+    readonly apiKey?: string
+    readonly reasoningEffort?: string
+  }): Promise<ModelCheck> {
+    if (this.#checking) {
+      return { ok: false, problem: 'busy', message: '上一次还没试完，请稍等。' }
+    }
+    let client: ModelClient
+    let apiKey: string | undefined
+    if (this.fromEnvironment !== undefined) {
+      client = this.fromEnvironment
+    } else if (next !== undefined) {
+      const settings = this.#settingsFrom(next)
+      client = clientFor(settings, CHECK_TIMEOUT_MS)
+      apiKey = settings.apiKey
+    } else {
+      return { ok: false, problem: 'unavailable', message: '先填服务地址和模型名。' }
+    }
+    this.#checking = true
+    const started = performance.now()
+    try {
+      await client.complete(PROBE)
+      return { ok: true, model: client.name, milliseconds: Math.round(performance.now() - started) }
+    } catch (error) {
+      if (!(error instanceof ModelFailure)) throw error
+      return { ok: false, ...diagnose(error, apiKey) }
+    } finally {
+      this.#checking = false
+    }
+  }
+
+  /** Left out, the key is the saved one while the address stays the same; an empty string means none. */
+  #settingsFrom(next: {
+    readonly baseUrl: string
+    readonly model: string
+    readonly apiKey?: string
+    readonly reasoningEffort?: string
+  }): SavedModel {
     const keptKey =
       next.apiKey === undefined && this.#saved?.baseUrl === next.baseUrl
         ? this.#saved.apiKey
         : next.apiKey
-    const saved: SavedModel = {
+    return {
       baseUrl: next.baseUrl,
       model: next.model,
       ...(keptKey === undefined || keptKey === '' ? {} : { apiKey: keptKey }),
@@ -196,16 +344,6 @@ export class ModelSettings implements ModelClient {
         ? {}
         : { reasoningEffort: next.reasoningEffort }),
     }
-    const client = clientFor(saved)
-    try {
-      await client.complete(PROBE)
-    } catch (error) {
-      throw onPage(error)
-    }
-    await this.#write(saved)
-    this.#saved = saved
-    this.#client = client
-    return this.view()
   }
 
   /** Back to no model; the file and its key are removed. */

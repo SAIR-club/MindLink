@@ -9,14 +9,17 @@ import { api, ApiError, type Me, type ModelInfo } from './api.js'
 interface Preset {
   readonly label: string
   readonly baseUrl: string
+  /** Filled in on a press; empty where the name depends on what the person has, with `example` as the hint. */
   readonly model: string
+  readonly example?: string
   readonly needsKey: boolean
 }
 
 /** Past this, the save's one-line test answer was slow enough to say so, once, in the same line. */
 const SLOW_TEST_SECONDS = 8
 
-// Addresses only; model names change too often to suggest, so each preset shows an example to replace.
+// Each service's OpenAI-compatible address and a model name it serves. Names change; the press only fills the
+// form, and 试一下 tells at once if the name is no longer served.
 const PRESETS: readonly Preset[] = [
   {
     label: 'DeepSeek',
@@ -24,9 +27,46 @@ const PRESETS: readonly Preset[] = [
     model: 'deepseek-chat',
     needsKey: true,
   },
-  { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: '', needsKey: true },
-  { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: '', needsKey: true },
-  { label: '本机 Ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: '', needsKey: false },
+  {
+    label: '通义千问',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-plus',
+    needsKey: true,
+  },
+  { label: 'Kimi', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k', needsKey: true },
+  {
+    label: '智谱 GLM',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'glm-4-flash',
+    needsKey: true,
+  },
+  {
+    label: '硅基流动',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    model: 'deepseek-ai/DeepSeek-V3',
+    needsKey: true,
+  },
+  {
+    label: '本机 Ollama',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    model: '',
+    example: 'ollama list 里的名字，如 qwen2.5:7b',
+    needsKey: false,
+  },
+  {
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    model: '',
+    example: '如 gpt-4o-mini',
+    needsKey: true,
+  },
+  {
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: '',
+    example: '如 deepseek/deepseek-chat',
+    needsKey: true,
+  },
 ]
 
 export function ModelPage(props: {
@@ -40,7 +80,7 @@ export function ModelPage(props: {
   const [name, setName] = useState(model?.model ?? '')
   const [key, setKey] = useState('')
   const [thinking, setThinking] = useState(model?.reasoningEffort === 'none')
-  const [working, setWorking] = useState<'saving' | 'clearing'>()
+  const [working, setWorking] = useState<'saving' | 'clearing' | 'checking'>()
   const [result, setResult] = useState<{ ok: boolean; text: string }>()
 
   // Opened by its address, the page can come before the saved settings do: fill in what is still empty.
@@ -99,6 +139,51 @@ export function ModelPage(props: {
       .finally(() => setWorking(undefined))
   }
 
+  // Tries what the form holds, saved or not, and keeps nothing. With a model from the environment, tries that one.
+  const check = (form?: HTMLFormElement | null): void => {
+    if (form != null && !form.reportValidity()) return
+    setWorking('checking')
+    setResult(undefined)
+    const typedKey = key.trim()
+    api
+      .checkModel(
+        form == null
+          ? undefined
+          : {
+              baseUrl: baseUrl.trim(),
+              model: name.trim(),
+              ...(typedKey === '' ? {} : { apiKey: typedKey }),
+              reasoningEffort: thinking ? 'none' : '',
+            },
+      )
+      .then(({ check: tried }) => {
+        if (!tried.ok) {
+          setResult({ ok: false, text: `不能用：${tried.message}` })
+          return
+        }
+        const seconds = (tried.milliseconds / 1000).toFixed(1)
+        const unchanged =
+          form == null ||
+          (saved &&
+            typedKey === '' &&
+            baseUrl.trim().replace(/\/+$/, '') === model?.baseUrl &&
+            name.trim() === model.model)
+        setResult({
+          ok: true,
+          text: `能用：${tried.model} 回答了，来回用了 ${seconds} 秒。${
+            unchanged ? '' : '还没有保存，点“测试并保存”才会换成它。'
+          }`,
+        })
+      })
+      .catch((error: unknown) =>
+        setResult({
+          ok: false,
+          text: error instanceof ApiError ? error.message : '没有试成，请重试。',
+        }),
+      )
+      .finally(() => setWorking(undefined))
+  }
+
   const clear = (): void => {
     setWorking('clearing')
     setResult(undefined)
@@ -147,9 +232,26 @@ export function ModelPage(props: {
       </section>
 
       {model?.source === 'environment' ? (
-        <p className="hint">
-          要在这里修改，请先去掉 EPISTEME_MODEL_BASE_URL 和 EPISTEME_MODEL_NAME，再重启服务。
-        </p>
+        <div className="panel">
+          <p className="hint">
+            要在这里修改，请先去掉 EPISTEME_MODEL_BASE_URL 和 EPISTEME_MODEL_NAME，再重启服务。
+          </p>
+          <div className="actions">
+            <button
+              type="button"
+              className="ui-button"
+              disabled={working !== undefined}
+              onClick={() => check()}
+            >
+              {working === 'checking' ? '正在试…' : '试一下'}
+            </button>
+          </div>
+          {result !== undefined && (
+            <p className={result.ok ? 'hint' : 'banner banner-error'} role="status">
+              {result.text}
+            </p>
+          )}
+        </div>
       ) : (
         <form className="panel model-form" onSubmit={save}>
           <h3>{saved ? '换一个模型' : '设置模型'}</h3>
@@ -162,7 +264,8 @@ export function ModelPage(props: {
                 aria-pressed={baseUrl === preset.baseUrl}
                 onClick={() => {
                   setBaseUrl(preset.baseUrl)
-                  if (preset.model !== '') setName(preset.model)
+                  setName(preset.model)
+                  setResult(undefined)
                 }}
               >
                 {preset.label}
@@ -187,7 +290,9 @@ export function ModelPage(props: {
               className="ui-input"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="deepseek-chat"
+              placeholder={
+                PRESETS.find((preset) => preset.baseUrl === baseUrl)?.example ?? 'deepseek-chat'
+              }
               required
               autoComplete="off"
             />
@@ -223,6 +328,14 @@ export function ModelPage(props: {
               disabled={working !== undefined}
             >
               {working === 'saving' ? '正在测试…' : '测试并保存'}
+            </button>
+            <button
+              type="button"
+              className="ui-button"
+              disabled={working !== undefined}
+              onClick={(event) => check(event.currentTarget.form)}
+            >
+              {working === 'checking' ? '正在试…' : '试一下'}
             </button>
             {saved && (
               <button

@@ -556,6 +556,11 @@ export type ModelChange =
   | { readonly model: ModelInfo }
   | { readonly failure: { readonly code: string; readonly message: string } }
 
+/** A try of the model settings, which keeps nothing. */
+export type ModelCheck =
+  | { readonly ok: true; readonly model: string; readonly milliseconds: number }
+  | { readonly ok: false; readonly problem: string; readonly message: string }
+
 /** One agent of this computer and its connection to the workbench. */
 export interface AgentInfo {
   readonly id: string
@@ -683,6 +688,12 @@ export const api = {
     reasoningEffort?: string
   }) => scene('/model/settings', settings) as Promise<ModelChange>,
   clearModel: () => scene('/model/clear', {}) as Promise<ModelChange>,
+  checkModel: (settings?: {
+    baseUrl: string
+    model: string
+    apiKey?: string
+    reasoningEffort?: string
+  }) => scene('/model/check', settings ?? {}) as Promise<{ check: ModelCheck }>,
   agents: () =>
     scene('/agents') as Promise<{
       agents: readonly AgentInfo[]

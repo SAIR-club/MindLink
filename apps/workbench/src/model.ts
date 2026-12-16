@@ -71,6 +71,8 @@ export class ModelFailure extends Error {
   constructor(
     readonly code: ModelFailureCode,
     message: string,
+    /** The service's own words, when it gave any, so a check of the settings can tell what went wrong. */
+    readonly detail?: string,
   ) {
     super(message)
     this.name = 'ModelFailure'
@@ -111,15 +113,15 @@ function piFailureOf(error: unknown, aborted = false): ModelFailure {
   }
   const message = error instanceof Error ? error.message : String(error)
   if (/timeout|timed out|abort/i.test(message)) {
-    return new ModelFailure('timeout', '模型超时没有回应。可以重试，或换一个更快的模型。')
+    return new ModelFailure('timeout', '模型超时没有回应。可以重试，或换一个更快的模型。', message)
   }
   if (/401|403|unauthor|api key|credential/i.test(message)) {
-    return new ModelFailure('unauthorized', '模型服务拒绝了凭据。请检查模型配置。')
+    return new ModelFailure('unauthorized', '模型服务拒绝了凭据。请检查模型配置。', message)
   }
   if (/402|payment|quota|429|rate limit/i.test(message)) {
-    return new ModelFailure('rate_limited', '模型服务限流或额度不足。请稍后重试。')
+    return new ModelFailure('rate_limited', '模型服务限流或额度不足。请稍后重试。', message)
   }
-  return new ModelFailure('unavailable', `模型服务暂时不可用：${message.slice(0, 160)}`)
+  return new ModelFailure('unavailable', `模型服务暂时不可用：${message.slice(0, 160)}`, message)
 }
 
 /** Models that think aloud put it in these tags. It is not the answer. */
