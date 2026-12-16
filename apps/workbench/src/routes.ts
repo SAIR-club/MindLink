@@ -317,8 +317,8 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
   const now = options.now ?? Date.now
   const organizer = organizerRoutes({ model, now })
   const controls = new Map<string, LiveControl>()
-  /** Answers still being written, by stream id, so the person can stop one. */
-  const stops = new Map<string, AbortController>()
+  /** Answers still being written, by stream id, with whose they are, so the person can stop one of their own. */
+  const stops = new Map<string, { readonly owner: string; readonly stop: AbortController }>()
   /** Answers still being written, by the question's turn, so a retry after a dropped connection waits for it. */
   const answering = new Map<string, Promise<void>>()
   const library = options.library ?? BUILT_IN_LIBRARY
@@ -1018,7 +1018,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         return sseResponse(async (sink, gone) => {
           // Stopped by the person, or the page went away: either way the model call is cancelled and nothing saved.
           const stop = new AbortController()
-          stops.set(id, stop)
+          stops.set(id, { owner: context.writes.actor, stop })
           gone.addEventListener('abort', () => stop.abort(), { once: true })
           try {
             sink.send('open', { id })
@@ -1041,10 +1041,11 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       IMAGE_BODY,
     ),
     // The person's: stops an answer still being written. One that already finished stands as it is.
-    route('POST', '/ask/stop', ({ body }) => {
-      const stop = stops.get(text(body, 'id'))
-      if (stop === undefined) return { stopped: false }
-      stop.abort()
+    route('POST', '/ask/stop', ({ body, writes }) => {
+      const running = stops.get(text(body, 'id'))
+      // Another person's answer reads as one that is not running: its id is never theirs to stop.
+      if (running === undefined || running.owner !== writes.actor) return { stopped: false }
+      running.stop.abort()
       return { stopped: true }
     }),
     route('POST', '/ask/steer', async ({ body }) => {
