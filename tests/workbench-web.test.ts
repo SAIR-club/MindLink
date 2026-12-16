@@ -393,6 +393,19 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await page.locator('.node-label', { hasText: words }).waitFor()
   }
 
+  it('shows a slow answer as it is written, stops it on request, and answers it on retry', async () => {
+    await open(new SimulatedModel({ chunkMs: 80 }))
+    await newSpace('机器学习')
+    await addMaterial('编码笔记.md', NOTES)
+    await ask('位置编码有什么用')
+    await page.locator('.pending-answer').waitFor()
+    await page.getByRole('button', { name: '停止', exact: true }).click()
+    await page.getByText('回答已停止，写了一半的内容没有保存。你的问题已保留。').waitFor()
+    expect(await page.locator('.pending-answer').count()).toBe(0)
+    await page.locator('.failed').getByRole('button', { name: '重试', exact: true }).click()
+    await page.getByRole('button', { name: /查看引用 1：编码笔记\.md/ }).waitFor()
+  })
+
   it('marks the words an agent relayed, from the conversation to what the person holds', async () => {
     const said = '位置编码可有可无'
     const relayed = '位置编码告诉模型词的顺序'

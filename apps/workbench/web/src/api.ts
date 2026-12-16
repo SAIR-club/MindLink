@@ -534,6 +534,8 @@ async function streamScene<T>(
   }
   let done: T | undefined
   let failure: { code: string; message: string } | undefined
+  // A stream that breaks off, or ends without its last event, lost the answer on the way: say so plainly.
+  const dropped = new ApiError('dropped', '连接中断了，这次回答没有收到。')
   await readSse(response, (event, data) => {
     const payload = (typeof data === 'object' && data !== null ? data : {}) as Record<
       string,
@@ -547,9 +549,11 @@ async function streamScene<T>(
     }
     if (event === 'done') done = payload as T
     onEvent(event, payload)
+  }).catch(() => {
+    if (done === undefined) throw dropped
   })
   if (failure !== undefined) throw new ApiError(failure.code, failure.message)
-  if (done === undefined) throw new ApiError('failed', '回答没有结束。')
+  if (done === undefined) throw dropped
   return done
 }
 
@@ -851,6 +855,7 @@ export const api = {
       }
     })
   },
+  stop: (id: string) => scene('/ask/stop', { id }),
   steer: (id: string, text: string) => scene('/ask/steer', { id, text }),
   followUp: (id: string, text: string) => scene('/ask/follow-up', { id, text }),
   candidates: (space: string, thread: string, reply: string) =>

@@ -765,29 +765,40 @@ function Desk({
     }
     guard(async () => {
       try {
-        const asked = await api.ask(
-          spaceId,
-          question,
-          threadId,
-          retry,
-          (text) =>
-            setPendingAnswer((held) => ({
-              space: spaceId,
-              thread: threadId,
-              text,
-              ...(held?.tool === undefined ? {} : { tool: held.tool }),
-            })),
-          (tool) =>
-            setPendingAnswer((held) => ({
-              space: spaceId,
-              thread: threadId,
-              text: held?.text ?? '',
-              tool,
-            })),
-          images,
-          setStreamId,
-          editTurn,
-        )
+        const asked = await api
+          .ask(
+            spaceId,
+            question,
+            threadId,
+            retry,
+            (text) =>
+              setPendingAnswer((held) => ({
+                space: spaceId,
+                thread: threadId,
+                text,
+                ...(held?.tool === undefined ? {} : { tool: held.tool }),
+              })),
+            (tool) =>
+              setPendingAnswer((held) => ({
+                space: spaceId,
+                thread: threadId,
+                text: held?.text ?? '',
+                tool,
+              })),
+            images,
+            setStreamId,
+            editTurn,
+          )
+          .catch((error: unknown) => {
+            // A dropped stream reads like any failed answer: the question stays, and it can be asked again.
+            if (!(error instanceof ApiError) || error.code !== 'dropped') throw error
+            setFailed({
+              question,
+              failure: { code: error.code, message: error.message, retryable: true },
+            })
+            return undefined
+          })
+        if (asked === undefined) return
         const shown = await api.session(asked.thread)
         setTurns(shown.turns)
         setRewound(shown.rewound)
@@ -830,8 +841,15 @@ function Desk({
       } finally {
         setAsking(false)
         setStreamId(undefined)
+        setPendingAnswer(undefined)
       }
     })
+  }
+
+  // Stops the answer being written. The server cancels the model call and the stream ends with a "stopped" failure.
+  const stop = (): void => {
+    if (streamId === undefined) return
+    guard(() => api.stop(streamId))
   }
 
   const steer = (text: string): void => {
@@ -1657,6 +1675,7 @@ function Desk({
                 }
                 onAsk={ask}
                 onSteer={steer}
+                {...(streamId === undefined ? {} : { onStop: stop })}
                 onFollowUp={followUp}
                 onCite={cite}
                 onCandidates={(reply) => makeCandidates(threadId, reply)}
@@ -2406,6 +2425,8 @@ function Conversation(props: {
     editTurn?: string,
   ) => void
   onSteer: (text: string) => void
+  /** Present while an answer is being written and can be stopped. */
+  onStop?: () => void
   onFollowUp: (text: string) => void
   onCite: (citation: Citation, evidence?: Evidence) => void
   onCandidates: (reply: string) => Promise<string | undefined>
@@ -2463,6 +2484,8 @@ function Conversation(props: {
       </div>
     )
   }
+
+  const expected = failed?.failure.code === 'no_model' || failed?.failure.code === 'stopped'
 
   const submit = (event?: FormEvent): void => {
     event?.preventDefault()
@@ -2621,12 +2644,8 @@ function Conversation(props: {
           </div>
         )}
         {failed !== undefined && (
-          // No model set is an expected state, not an error: it reads as a note, not in red.
-          <div
-            className="failed"
-            data-expected={failed.failure.code === 'no_model'}
-            role={failed.failure.code === 'no_model' ? 'status' : 'alert'}
-          >
+          // No model set, or an answer the person stopped, is expected: it reads as a note, not in red.
+          <div className="failed" data-expected={expected} role={expected ? 'status' : 'alert'}>
             <p>{failed.failure.message}你的问题已保留。</p>
             {failed.failure.code === 'material_elsewhere' && (
               <button type="button" onClick={props.onAllMaterials}>
@@ -2749,6 +2768,16 @@ function Conversation(props: {
               }
             }}
           />
+          {asking && (
+            <button
+              type="button"
+              className="ui-button"
+              disabled={props.onStop === undefined}
+              onClick={props.onStop}
+            >
+              停止
+            </button>
+          )}
           {asking && (
             <button
               type="button"
