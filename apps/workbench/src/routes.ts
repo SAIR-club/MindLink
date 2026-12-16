@@ -64,7 +64,7 @@ import type { ModelSettings } from './model-settings.js'
 import { MAX_MATERIAL_BYTES, MaterialRefusal, parseMaterial } from './parse.js'
 import { sharingRoutes } from './sharing.js'
 import { sseResponse } from './sse.js'
-import { chapterAt } from './chunk.js'
+import { chaptersOf } from './chunk.js'
 import { aboutTermOf, sharedTerms, sharesStrongWord } from './terms.js'
 import { coverage, tokenize } from './tokens.js'
 import { quizRoutes } from './quiz.js'
@@ -166,9 +166,24 @@ export function onTopic<
     const shared = sharedTerms(question, hit.chunk.text)
     if (shared >= 2 || sharesStrongWord(question, hit.chunk.text, rare)) return true
     if (shared !== 1 || hit.material === undefined || hit.chunk.start === undefined) return false
-    const { start, end } = chapterAt(hit.material.text, hit.chunk.start)
+    const { start, end } = chaptersIn(hit.material)(hit.chunk.start)
     return aboutTermOf(question, hit.chunk.text, hit.material.text.slice(start, end))
   })
+}
+
+/** Each material's chapters (`chaptersOf`), read once for all the questions that find its passages. */
+const CHAPTERS = new WeakMap<
+  { readonly text: string },
+  { readonly text: string; readonly at: ReturnType<typeof chaptersOf> }
+>()
+
+function chaptersIn(material: { readonly text: string }): ReturnType<typeof chaptersOf> {
+  let chapters = CHAPTERS.get(material)
+  if (chapters?.text !== material.text) {
+    chapters = { text: material.text, at: chaptersOf(material.text) }
+    CHAPTERS.set(material, chapters)
+  }
+  return chapters.at
 }
 
 function bytesOf(body: Readonly<Record<string, unknown>>): Uint8Array {
