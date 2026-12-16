@@ -23,6 +23,8 @@ export class SimulatedModel implements ModelClient {
   aborts = 0
   /** How many calls were made. */
   calls = 0
+  /** What was said into a call while it was writing, by steering or following up. */
+  readonly heard: string[] = []
 
   /**
    * `chunkMs` writes the reply a few characters at a time, like a slow real model, and honours the call's signal.
@@ -40,6 +42,11 @@ export class SimulatedModel implements ModelClient {
     options?: CompletionOptions,
   ): Promise<ModelReply> {
     this.calls += 1
+    options?.onAgent?.({
+      steer: (said) => void this.heard.push(said),
+      followUp: (said) => void this.heard.push(said),
+      abort: () => undefined,
+    })
     const text = (this.pace.rewrite ?? ((reply: string) => reply))(this.reply(messages))
     const chunkMs = this.pace.chunkMs
     if (chunkMs === undefined) return { text }

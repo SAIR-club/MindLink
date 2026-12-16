@@ -88,8 +88,9 @@ const IMAGE_BODY = Math.ceil((MAX_IMAGE_BYTES * 4) / 3) * MAX_IMAGES + 100_000
 /** Base64 grows a file by a third; the rest of the body is a few short fields. */
 const MAX_UPLOAD_BODY = Math.ceil((MAX_MATERIAL_BYTES * 4) / 3) + 4096
 
-/** A live answer a route can steer. The control is gone once the answer settles. */
+/** A live answer a route can steer, with whose it is. The control is gone once the answer settles. */
 interface LiveControl {
+  readonly owner: string
   steer(text: string): Promise<void>
   followUp(text: string): Promise<void>
   abort(): void
@@ -319,6 +320,13 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
   const controls = new Map<string, LiveControl>()
   /** Answers still being written, by stream id, with whose they are, so the person can stop one of their own. */
   const stops = new Map<string, { readonly owner: string; readonly stop: AbortController }>()
+  /** The person's own live answer. Another person's reads as one that already finished: its id is never theirs. */
+  const liveOf = (id: string, actor: string): LiveControl => {
+    const control = controls.get(id)
+    if (control === undefined || control.owner !== actor)
+      refuse('not_running', '这次回答已经结束。')
+    return control
+  }
   /** Answers still being written, by the question's turn, so a retry after a dropped connection waits for it. */
   const answering = new Map<string, Promise<void>>()
   const library = options.library ?? BUILT_IN_LIBRARY
@@ -574,6 +582,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
           : {
               onAgent: (control: AgentControl) => {
                 controls.set(controlId, {
+                  owner: writes.actor,
                   steer: async (said) => {
                     await writes.appendTurn(threadId, {
                       speaker: 'learner',
@@ -1048,17 +1057,15 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       running.stop.abort()
       return { stopped: true }
     }),
-    route('POST', '/ask/steer', async ({ body }) => {
-      const control = controls.get(text(body, 'id'))
-      if (control === undefined) refuse('not_running', '这次回答已经结束。')
+    route('POST', '/ask/steer', async ({ body, writes }) => {
+      const control = liveOf(text(body, 'id'), writes.actor)
       const said = text(body, 'text', 4000).trim()
       if (said === '') refuse('invalid_request', '插话不能为空。')
       await control.steer(said)
       return { ok: true }
     }),
-    route('POST', '/ask/follow-up', async ({ body }) => {
-      const control = controls.get(text(body, 'id'))
-      if (control === undefined) refuse('not_running', '这次回答已经结束。')
+    route('POST', '/ask/follow-up', async ({ body, writes }) => {
+      const control = liveOf(text(body, 'id'), writes.actor)
       const said = text(body, 'text', 4000).trim()
       if (said === '') refuse('invalid_request', '追问不能为空。')
       await control.followUp(said)
