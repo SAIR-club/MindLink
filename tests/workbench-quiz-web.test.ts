@@ -129,6 +129,30 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
     await main.getByLabel('你的答案').waitFor()
   }, 60_000)
 
+  it('names the line and heading of the sentence to read again, not where its passage starts', async () => {
+    // The passage starts at the top of the file; the blank's sentence is under the second heading on line 12.
+    const notes =
+      '# 优化\n\n## Yogi\n\n```python\n# 更新\ntheta = theta - lr * m_hat\n```\n\n## [**小结**]\n\n' +
+      '在估计动量和二次矩时，Adam算法使用偏差校正来调整缓慢的启动速度。\n'
+    const { space } = (await call<{ space: Space }>(`${scene}/spaces`, { name: '期末复习' })).body
+    await call(`${scene}/materials`, {
+      space: space.id,
+      fileName: '优化.md',
+      contentBase64: Buffer.from(notes).toString('base64'),
+    })
+    const label = 'Adam 用偏差校正抵消开头的偏向'
+    await call('/nodes', { label, kind: 'claim', scope: `workbench:${space.id}` })
+    await page.goto(`${service.workspaceUrl ?? ''}#/spaces/${space.id}/understanding`)
+    const main = page.getByRole('main')
+    await main.getByText(label).first().waitFor()
+
+    await main.getByRole('button', { name: '考考我', exact: true }).click()
+    await main.getByLabel('你的答案').fill('完全不对的词')
+    await main.getByRole('button', { name: '提交答案', exact: true }).click()
+    await main.getByText('回去看：《优化.md》第 12 行 · 小结', { exact: true }).waitFor()
+    expect(await main.getByText('[**小结**]', { exact: false }).count()).toBe(0)
+  }, 60_000)
+
   it('ends a skipped round with nothing answered, and leaves a disputed question out', async () => {
     const main = await understandingWithOneItem()
     const end = main.getByRole('region', { name: '这一轮' })
