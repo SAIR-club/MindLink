@@ -104,7 +104,45 @@ function headingsOf(text: string): readonly { readonly at: number; readonly titl
     .map((match) => ({ at: match.index, title: match[1] ?? '' }))
 }
 
-/** The passages of `text`, in order and covering every non-blank character. */
+/** The 1-based line of `text` that `at` falls on, given where each line starts. */
+function lineAt(lineStarts: readonly number[], at: number): number {
+  let low = 0
+  let high = lineStarts.length - 1
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if ((lineStarts[middle] ?? 0) <= at) low = middle
+    else high = middle - 1
+  }
+  return low + 1
+}
+
+/**
+ * The stretches of `text` a passage may not cross: each page of a PDF, and the text between pages should any be left
+ * outside them. A passage that ran on into the next page would be cited by the page it starts on, and a slide's points
+ * would be cited by the slide before.
+ */
+function rangesOf(
+  text: string,
+  pages: readonly PageSpan[] | undefined,
+): readonly { readonly start: number; readonly end: number; readonly page?: number }[] {
+  if (pages === undefined || pages.length === 0) return [{ start: 0, end: text.length }]
+  const ranges: { start: number; end: number; page?: number }[] = []
+  let at = 0
+  for (const span of [...pages].sort((left, right) => left.start - right.start)) {
+    if (span.start > at) ranges.push({ start: at, end: span.start })
+    const start = Math.max(at, span.start)
+    if (span.end > start) ranges.push({ start, end: span.end, page: span.page })
+    at = Math.max(at, span.end)
+  }
+  if (at < text.length) ranges.push({ start: at, end: text.length })
+  return ranges
+}
+
+/**
+ * The passages of `text`, in order and covering every non-blank character. With `pages`, no passage crosses from one
+ * page into the next, so each is cited by the page it is on; a page as short as a slide is one passage, its title
+ * with its points.
+ */
 export function chunkText(text: string, pages?: readonly PageSpan[]): readonly Chunk[] {
   const headings = headingsOf(text)
   const lineStarts = [0]
@@ -112,43 +150,41 @@ export function chunkText(text: string, pages?: readonly PageSpan[]): readonly C
     lineStarts.push(index + 1)
   }
   const chunks: Chunk[] = []
-  let line = 0
-  let start = 0
-  while (start < text.length) {
-    const limit = start + CHUNK_SIZE
-    // When the text has to be cut, a heading is the best place: the next passage starts with it and needs no overlap.
-    const heading =
-      limit >= text.length
-        ? undefined
-        : headings.findLast(
-            (candidate) => candidate.at > start + MIN_SECTION && candidate.at <= limit,
-          )?.at
-    const end =
-      heading ??
-      (limit >= text.length ? text.length : onCharacter(text, cutPoint(text, start, limit)))
-    const raw = text.slice(start, end)
-    const leading = raw.length - raw.trimStart().length
-    const passage = raw.trim()
-    if (passage !== '') {
-      const at = start + leading
-      while (line + 1 < lineStarts.length && (lineStarts[line + 1] ?? 0) <= at) line += 1
-      const page = pages?.find((candidate) => at >= candidate.start && at < candidate.end)?.page
-      const section = headings.findLast((heading) => heading.at <= at)?.title
-      chunks.push({
-        index: chunks.length,
-        start: at,
-        end: at + passage.length,
-        text: passage,
-        line: line + 1,
-        ...(page === undefined ? {} : { page }),
-        ...(section === undefined ? {} : { section }),
-      })
+  for (const range of rangesOf(text, pages)) {
+    let start = range.start
+    while (start < range.end) {
+      const limit = start + CHUNK_SIZE
+      // When the text has to be cut, a heading is the best place: the next passage starts with it and needs no
+      // overlap.
+      const heading =
+        limit >= range.end
+          ? undefined
+          : headings.findLast(
+              (candidate) => candidate.at > start + MIN_SECTION && candidate.at <= limit,
+            )?.at
+      const end =
+        heading ??
+        (limit >= range.end ? range.end : onCharacter(text, cutPoint(text, start, limit)))
+      const raw = text.slice(start, end)
+      const leading = raw.length - raw.trimStart().length
+      const passage = raw.trim()
+      if (passage !== '') {
+        const at = start + leading
+        const section = headings.findLast((candidate) => candidate.at <= at)?.title
+        chunks.push({
+          index: chunks.length,
+          start: at,
+          end: at + passage.length,
+          text: passage,
+          line: lineAt(lineStarts, at),
+          ...(range.page === undefined ? {} : { page: range.page }),
+          ...(section === undefined ? {} : { section }),
+        })
+      }
+      if (end >= range.end) break
+      // Always forward, however short the cut was.
+      start = end === heading ? end : Math.max(start + 1, onCharacter(text, end - OVERLAP))
     }
-    if (end >= text.length) break
-    // Always forward, however short the cut was.
-    start = end === heading ? end : Math.max(start + 1, onCharacter(text, end - OVERLAP))
-    // A line that begins at or before the new start was counted already; a step back must not skip one.
-    while (line > 0 && (lineStarts[line] ?? 0) > start) line -= 1
   }
   return chunks
 }

@@ -44,6 +44,12 @@ export interface SearchHit {
 const SCHEMA_VERSION = 1
 /** Passages one material gives an answer when the space has several; a space of one or two files gives more. */
 const MAX_HITS_PER_MATERIAL = 3
+/**
+ * A passage at least this long takes one of a material's places in the answer; a shorter one, such as one slide of a
+ * deck, takes its share of one, so a deck cut page by page keeps as much text in the answer as a book cut into full
+ * passages.
+ */
+const FULL_PASSAGE = 400
 /** The share of a space's passages a word may appear in and still be rare enough to carry a question alone. */
 const RARE_SHARE = 0.15
 /**
@@ -358,7 +364,7 @@ export class MaterialStore {
       const passage = passageOf(result)
       if (passage === undefined) continue
       const { material, chunk } = passage
-      perMaterial.set(materialId, used + 1)
+      perMaterial.set(materialId, used + Math.min(1, chunk.text.length / FULL_PASSAGE))
       const { found, of } = sharedWords(query, `${material.title}\n${chunk.text}`)
       hits.push({ material, chunk, score: scored(result), coverage: of === 0 ? 0 : found / of })
       if (hits.length >= limit) break

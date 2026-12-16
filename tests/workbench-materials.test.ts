@@ -183,6 +183,32 @@ describe('chunks', () => {
     expect(chunks[0]?.page).toBe(3)
   })
 
+  it('keeps each passage on one PDF page, a slide whole with its title', () => {
+    const pages = [
+      '动量法\n• 用过去梯度的指数加权平均更新参数',
+      'Adam\n• 同时用动量和梯度平方',
+      '正文。'.repeat(700),
+    ]
+    let text = ''
+    const spans = pages.map((page, index) => {
+      const start = text.length
+      text += `${page}\n\n`
+      return { page: index + 1, start, end: start + page.length }
+    })
+    const chunks = chunkText(text.trimEnd(), spans)
+    expect(chunks.slice(0, 2).map((chunk) => [chunk.page, chunk.text])).toEqual([
+      [1, pages[0]],
+      [2, pages[1]],
+    ])
+    expect(chunks.length).toBeGreaterThan(3)
+    for (const chunk of chunks) {
+      const span = spans[chunk.page! - 1]!
+      expect(chunk.start).toBeGreaterThanOrEqual(span.start)
+      expect(chunk.end).toBeLessThanOrEqual(span.end)
+      expect(chunk.line).toBe(text.slice(0, chunk.start).split('\n').length)
+    }
+  })
+
   it('finishes on text with no place to cut', () => {
     const chunks = chunkText('x'.repeat(5000))
     expect(chunks.at(-1)?.end).toBe(5000)
@@ -403,6 +429,30 @@ describe('parsing', () => {
     )
   })
 
+  it('joins a sentence broken after a symbol in it, and keeps a formula on its own line', async () => {
+    const parsed = await parseMaterial(
+      '矩阵乘.pdf',
+      chinesePdfOf(
+        [
+          [
+            '• 计算 M×N 小块时在 K 维上拆分，每次只计',
+            '算 K 维的局部，输出要反复加载。',
+            'y = W × x + b',
+            '其中 W 是权重。',
+          ].join('\n'),
+        ],
+        'identity',
+      ),
+    )
+    expect(parsed.text).toBe(
+      [
+        '• 计算 M×N 小块时在 K 维上拆分，每次只计算 K 维的局部，输出要反复加载。',
+        'y = W × x + b',
+        '其中 W 是权重。',
+      ].join('\n'),
+    )
+  })
+
   it('refuses what it cannot read, each with its own reason', async () => {
     expect(await refusalOf(parseMaterial('a.docx', bytes('x')))).toBe('unsupported_type')
     expect(await refusalOf(parseMaterial('noext', bytes('x')))).toBe('unsupported_type')
@@ -442,6 +492,34 @@ describe('the material store', () => {
     ])
     expect(left.material.id).toBe(right.material.id)
     expect(store.list('a', 's')).toHaveLength(1)
+  })
+
+  it('cites a slide by its own page, and gives a deck of short slides room among other files', async () => {
+    const slides = [
+      '优化算法\n第五讲',
+      '动量法\n• 动量法用过去梯度的指数加权平均更新参数\n• 动量能减小震荡，加快收敛',
+      'AdaGrad\n• 按每个坐标累积梯度平方来缩放学习率\n• 学习率会单调下降',
+      'RMSProp\n• 用梯度平方的指数加权平均代替累加\n• 解决了学习率过早变小的问题',
+      'Adam\n• 同时使用动量和梯度平方的指数加权平均\n• 常用 β1 = 0.9，β2 = 0.999',
+      'Yogi\n• 改了 Adam 中梯度平方指数加权平均的更新方式',
+    ]
+    const deck = chinesePdfOf(
+      slides.map((slide, index) =>
+        ['深度学习导论', slide, '某某大学 2026', `第 ${index + 1} 页`].join('\n'),
+      ),
+      'identity',
+    )
+    const store = await storeInMemory()
+    const parsed = await parseMaterial('优化.pdf', deck)
+    const { material } = await store.add({ owner: 'a', space: 's', title: '优化', parsed, at: 1 })
+    expect(chunkText(material.text, material.pages).map((chunk) => chunk.text)).toEqual(slides)
+    await added(store, 's', '注意力', '注意力汇聚的输出是值的加权平均。')
+    await added(store, 's', '池化', '平均池化取窗口内的平均值。')
+    await added(store, 's', '函数', '指数函数增长得很快。')
+    const hits = store.search('a', 's', '梯度的指数加权平均')
+    const fromDeck = hits.filter((hit) => hit.material.id === material.id)
+    expect(fromDeck.length).toBeGreaterThan(3)
+    for (const hit of fromDeck) expect(hit.chunk.text).toBe(slides[hit.chunk.page! - 1])
   })
 
   it('searches Chinese and English, and across documents', async () => {

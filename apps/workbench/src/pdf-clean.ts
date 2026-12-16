@@ -42,6 +42,19 @@ const LIST_ITEM =
 const HEADING =
   /^(?:#{1,6}\s|第\s*[0-9一二三四五六七八九十百零〇]+\s*[章节讲课部分篇单元]|(?:chapter|section|lecture|part|unit)\s+[\dIVXivx]+\b|\d+(?:\.\d+)+\s)/iu
 const FORMULA = /[=≈≠≤≥<>∑∏∫√∂∇∈∉⊂⊆∀∃→⇒⇔±×÷^\\]/u
+const HAN_GLOBAL = /\p{Script=Han}/gu
+const LATIN_WORD = /[A-Za-z]{3,}/gu
+
+/**
+ * A line set as a formula, which keeps its own line. A sentence with a symbol in it (`在计算 M×N 小块时，…`) is prose,
+ * and is joined like any other.
+ */
+function isFormula(line: string): boolean {
+  if (!FORMULA.test(line)) return false
+  const han = line.match(HAN_GLOBAL)?.length ?? 0
+  const words = line.match(LATIN_WORD)?.length ?? 0
+  return han < 6 && words < 5
+}
 
 /** Repeated lines compare equal whatever their numbers: `第 3 页` and `第 4 页`, `3/42` and `4/42`. */
 function furnitureKey(line: string): string {
@@ -94,7 +107,7 @@ function dropFurniture(pages: readonly (readonly string[])[]): string[][] {
 function continues(line: string, next: string, longest: number): boolean {
   if (line === '' || next === '') return false
   if (LIST_ITEM.test(next) || HEADING.test(line) || HEADING.test(next)) return false
-  if (FORMULA.test(line) || FORMULA.test(next)) return false
+  if (isFormula(line) || isFormula(next)) return false
   const width = displayWidth(line)
   if (width < MIN_WRAPPED_WIDTH || width < longest * WRAPPED_SHARE_OF_LONGEST) return false
   if (ENDS_SENTENCE.test(line.replace(TRAILING_CLOSERS, ''))) return false
