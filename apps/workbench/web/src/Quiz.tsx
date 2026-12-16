@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Citation, type PublicQuestion, type QuizResult, type QuizRound } from './api.js'
 import { QuestionForm } from './Learning.js'
-import { locationOf, MarkdownPreview } from './Turns.js'
+import { MarkdownPreview, ReadAgain } from './Turns.js'
 import { messageOf } from './turnLinks.js'
 
 /**
@@ -184,27 +184,3 @@ const outcomeOf = (result: QuizResult): string =>
     : result.correct === false || result.estimate !== undefined
       ? 'shaky'
       : 'unjudged'
-
-const SHOWN_QUOTE = 240
-
-/** Where a wrong or partly right answer's question came from: the material, the place in it, and the passage. */
-function ReadAgain(props: { source: Citation; onCite?: (citation: Citation) => void }) {
-  const { source, onCite } = props
-  const quote = source.quote.trim()
-  return (
-    <div className="quiz-source">
-      <p className="hint">
-        回去看：《{source.title}》{locationOf(source)}
-        {source.section === undefined ? '' : ` · ${source.section}`}
-      </p>
-      <blockquote className="pending-excerpt">
-        {quote.length > SHOWN_QUOTE ? `${quote.slice(0, SHOWN_QUOTE)}…` : quote}
-      </blockquote>
-      {onCite !== undefined && (
-        <button type="button" className="link" onClick={() => onCite(source)}>
-          打开原文
-        </button>
-      )}
-    </div>
-  )
-}

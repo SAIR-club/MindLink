@@ -401,6 +401,51 @@ export function locationOf(citation: Citation): string {
   return citation.page === undefined ? `第 ${citation.line} 行` : `第 ${citation.page} 页`
 }
 
+const SHOWN_QUOTE = 240
+
+/** A passage to read again: the material, the place in it, the start of the passage, and a way to open it. */
+export function ReadAgain(props: {
+  source: Citation
+  onCite?: (citation: Citation) => void
+  /** Words before the material's name. */
+  lead?: string
+}) {
+  const { source, onCite, lead = '回去看：' } = props
+  const quote = source.quote.trim()
+  return (
+    <div className="quiz-source">
+      <p className="hint">
+        {lead}《{source.title}》{locationOf(source)}
+        {source.section === undefined ? '' : ` · ${source.section}`}
+      </p>
+      <blockquote className="pending-excerpt">
+        {quote.length > SHOWN_QUOTE ? `${quote.slice(0, SHOWN_QUOTE)}…` : quote}
+      </blockquote>
+      {onCite !== undefined && (
+        <button type="button" className="link" onClick={() => onCite(source)}>
+          打开原文
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Passages found for a question no model answered: the material's own words, labelled as not an answer. */
+export function Passages(props: {
+  passages: readonly Citation[]
+  onCite: (citation: Citation) => void
+}) {
+  return (
+    <ul className="no-model-passages" aria-label="材料里相关的原文（不是回答）">
+      {props.passages.map((source) => (
+        <li key={`${source.materialId}-${source.start}`}>
+          <ReadAgain source={source} onCite={props.onCite} lead="" />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** One collapsed line per material; opening it shows each cited passage. */
 function Sources({
   answer,

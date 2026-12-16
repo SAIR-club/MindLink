@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { SceneView, SceneWrites, Thread, Turn } from '@episteme/application'
 import type { SceneRoute, SceneRouteContext } from '@episteme/service'
-import { answerFrom, answerText, relevant, type Answer } from './answer.js'
+import { answerFrom, answerText, citationsOf, relevant, type Answer } from './answer.js'
 import {
   agentTools,
   clearRewind,
@@ -34,6 +34,7 @@ import { materialTools } from './material-tools.js'
 import { MaterialStore, type SearchHit } from './materials.js'
 import {
   ModelFailure,
+  NoModelFailure,
   type AgentControl,
   type ModelClient,
   type ModelImage,
@@ -279,6 +280,24 @@ async function topicShiftOf(model: ModelClient, view: SceneView, thread: Thread,
   return { title: raw.title.trim().slice(0, 24), turn: recent.at(-1)?.id }
 }
 
+/** Passages shown with a question that could not be answered for want of a model. */
+const NO_MODEL_PASSAGES = 5
+
+/**
+ * Why a question went unanswered with no model set, what works without one, and how to set one. On a shared
+ * service the page cannot set the model, so it says who can.
+ */
+function noModelMessage(withPassages: boolean, settable: boolean): string {
+  return [
+    '还没有设置模型，所以这次没有回答。',
+    withPassages ? '下面是材料里和这个问题相关的原文段落，不是回答。' : '',
+    '不用模型也能用：导入和阅读材料、做填空题、导出 Markdown 笔记和 Anki 卡片。',
+    settable
+      ? '要回答问题，到“模型”页填一个服务地址和模型名。'
+      : '这个服务的模型要由运行它的人来设置。',
+  ].join('')
+}
+
 export interface WorkbenchRouteOptions {
   readonly model: ModelClient
   /** Injected, so a test can fix the time. */
@@ -505,6 +524,20 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       if (elsewhere.length > 0) answer = { ...answer, elsewhere }
     } catch (error) {
       if (!(error instanceof ModelFailure)) throw error
+      if (error instanceof NoModelFailure) {
+        // The passages were found without a model: the person can still read the source, never as an answer.
+        const passages = citationsOf(relevant(hits).slice(0, NO_MODEL_PASSAGES))
+        return {
+          thread: threadId,
+          turn: turn.id,
+          failure: {
+            code: 'no_model',
+            message: noModelMessage(passages.length > 0, options.modelSettings !== undefined),
+            retryable: true,
+          },
+          ...(passages.length === 0 ? {} : { passages }),
+        }
+      }
       return {
         thread: threadId,
         turn: turn.id,

@@ -115,6 +115,7 @@ const UnfiledPage = lazy(() => PAGES.unfiled().then((m) => ({ default: m.Unfiled
 const AgentTurn = lazy(() => PAGES.turns().then((m) => ({ default: m.AgentTurn })))
 const LearnerTurn = lazy(() => PAGES.turns().then((m) => ({ default: m.LearnerTurn })))
 const MarkdownPreview = lazy(() => PAGES.turns().then((m) => ({ default: m.MarkdownPreview })))
+const Passages = lazy(() => PAGES.turns().then((m) => ({ default: m.Passages })))
 
 /**
  * Once the first page is up and the browser is idle, the other pages load quietly: a later page then opens at once,
@@ -394,7 +395,7 @@ function Desk({
     | undefined
   >()
   const [askSeed, setAskSeed] = useState<{ readonly text: string; readonly nonce: number }>()
-  const [failed, setFailed] = useState<{ question: string; failure: Failure }>()
+  const [failed, setFailed] = useState<Failed>()
   const [library, setLibrary] = useState<{
     workflows: readonly WorkflowInfo[]
     blocks: readonly BlockInfo[]
@@ -800,7 +801,13 @@ function Desk({
             replace: true,
           })
         }
-        if (asked.failure !== undefined) setFailed({ question, failure: asked.failure })
+        if (asked.failure !== undefined) {
+          setFailed({
+            question,
+            failure: asked.failure,
+            ...(asked.passages === undefined ? {} : { passages: asked.passages }),
+          })
+        }
         // A branch can settle into a conclusion useful to the line it left.
         const parent = sessions.find((session) => session.id === asked.thread)?.parent?.thread
         if (asked.failure === undefined && parent !== undefined) {
@@ -1657,6 +1664,7 @@ function Desk({
                   if (spaceId !== undefined) moveTo({ kind: 'materials', space: spaceId })
                 }}
                 onAllMaterials={() => moveTo({ kind: 'all-materials' })}
+                onModel={() => moveTo({ kind: 'model' })}
                 extract={
                   <ExtractFromThread space={spaceId} thread={threadId} onMade={madeFromThread} />
                 }
@@ -2364,6 +2372,9 @@ function branchOf(sessions: readonly Session[], thread: string | undefined): Bra
   return { parent, title }
 }
 
+/** A question that went unanswered, kept for a retry, with the passages found when no model was set. */
+type Failed = { question: string; failure: Failure; passages?: readonly Citation[] }
+
 function Conversation(props: {
   space: Space | undefined
   hasMaterial: boolean
@@ -2387,7 +2398,7 @@ function Conversation(props: {
   asking: boolean
   pendingText: string | undefined
   pendingTool?: string | undefined
-  failed: { question: string; failure: Failure } | undefined
+  failed: Failed | undefined
   onAsk: (
     question: string,
     retry: boolean,
@@ -2400,6 +2411,7 @@ function Conversation(props: {
   onCandidates: (reply: string) => Promise<string | undefined>
   onMaterials: () => void
   onAllMaterials: () => void
+  onModel: () => void
   extract: ReactNode
   /** Words the live panel sends into the composer, with a new nonce each time so the same words count again. */
   seed?: { readonly text: string; readonly nonce: number }
@@ -2616,12 +2628,22 @@ function Conversation(props: {
                 去所有材料
               </button>
             )}
+            {failed.failure.code === 'no_model' && (
+              <button type="button" onClick={props.onModel}>
+                设置模型
+              </button>
+            )}
             {failed.failure.retryable && (
               <button type="button" onClick={() => props.onAsk(failed.question, true)}>
                 重试
               </button>
             )}
           </div>
+        )}
+        {failed?.passages !== undefined && (
+          <Suspense fallback={null}>
+            <Passages passages={failed.passages} onCite={props.onCite} />
+          </Suspense>
         )}
         <div ref={end} />
       </div>
