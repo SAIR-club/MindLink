@@ -162,7 +162,8 @@ it('exports only the person’s own confirmed items in the space, with their sta
     expect(all.count).toBe(2)
     const notes = all.text.split('\n').filter((line) => line !== '' && !line.startsWith('#'))
     expect(notes.find((line) => line.startsWith('注意力'))).toMatch(
-      /^注意力[^\t]+\t答案：[^\t]+点积决定权重。<br>[^\t]+<br>—— 《笔记\.md》\t期末复习 shaky$/u,
+      // The back is the blank's sentence, not the whole passage from its heading.
+      /^注意力[^\t]+\t答案：[^\t]+<br><br>注意力用查询和键的点积决定权重。<br>—— 《笔记\.md》\t期末复习 shaky$/u,
     )
     expect(notes.find((line) => line.startsWith('训练'))).toMatch(/\t期末复习 untested$/u)
     expect(all.text).not.toMatch(/等待确认|别人发布/u)

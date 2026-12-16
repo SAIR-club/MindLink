@@ -1,4 +1,5 @@
 import type { Citation } from './answer.js'
+import { clozeCues, excerptOf, plainMarkup } from './excerpt.js'
 import { fileStem } from './export-notes.js'
 import type { Question } from './practice.js'
 import type { QuizStatus } from './quiz.js'
@@ -28,7 +29,6 @@ export type AnkiExport = {
 }
 
 const MAX_QUOTES = 3
-const MAX_QUOTE = 400
 
 /**
  * Text for a field read as HTML. Tabs and line breaks would end the field or the note. A field starting with a quote
@@ -55,13 +55,37 @@ export function ankiTag(name: string): string {
   return tag === '' ? 'space' : tag
 }
 
-const short = (text: string): string => {
-  const points = [...text.trim().replace(/\s*\n\s*\n\s*/gu, '\n')]
-  return points.length > MAX_QUOTE ? `${points.slice(0, MAX_QUOTE).join('')}…` : points.join('')
-}
-
 const sourceOf = (citation: Citation): string =>
   `《${citation.title}》${citation.page === undefined ? '' : ` 第 ${citation.page} 页`}`
+
+/**
+ * What a card shows of a quote: the sentence holding the blank, or the one nearest the item, with at most one
+ * neighbour, its markup taken off and its formulas whole for Anki's MathJax. Code shows only when the answer is in it.
+ */
+function backOf(item: AnkiItem): string[] {
+  const cloze = item.cloze
+  const answer = typeof cloze?.answer === 'string' ? cloze.answer : undefined
+  const quotes =
+    cloze === undefined
+      ? item.quotes
+      : [cloze.citation, ...item.quotes.filter((quote) => quote.quote !== cloze.citation.quote)]
+  const seen = new Set<string>()
+  const shown: string[] = []
+  for (const [index, quote] of quotes.slice(0, MAX_QUOTES).entries()) {
+    const cues =
+      index === 0 && cloze !== undefined && answer !== undefined
+        ? clozeCues(cloze.prompt, answer, item.label)
+        : { about: item.label }
+    const words = excerptOf(quote.quote, cues, { math: 'anki', neighbours: 'one' })?.text
+    if (words === undefined || seen.has(words)) continue
+    seen.add(words)
+    shown.push(`${ankiField(words)}<br>—— ${ankiField(sourceOf(quote))}`)
+  }
+  // Every quote was code the answer is not in: the card still says where to read.
+  if (shown.length === 0 && quotes[0] !== undefined)
+    shown.push(`${ankiField('（引用的是代码，见原文）')}<br>—— ${ankiField(sourceOf(quotes[0]))}`)
+  return shown
+}
 
 export function buildAnkiExport(input: {
   readonly spaceName: string
@@ -78,11 +102,10 @@ export function buildAnkiExport(input: {
       .trim() || '空间'
   const lines = items.map((item) => {
     const front = [ankiField(item.label)]
-    if (item.cloze !== undefined) front.push(ankiField(item.cloze.prompt))
+    if (item.cloze !== undefined) front.push(ankiField(plainMarkup(item.cloze.prompt, 'anki')))
     const back: string[] = []
     if (typeof item.cloze?.answer === 'string') back.push(ankiField(`答案：${item.cloze.answer}`))
-    for (const quote of item.quotes.slice(0, MAX_QUOTES))
-      back.push(`${ankiField(short(quote.quote))}<br>—— ${ankiField(sourceOf(quote))}`)
+    back.push(...backOf(item))
     if (item.quotes.length === 0) back.push(ankiField('（这条理解没有引用材料原文）'))
     return [front.join('<br><br>'), back.join('<br><br>'), `${spaceTag} ${item.status}`].join('\t')
   })
