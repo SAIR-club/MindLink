@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import MiniSearch from 'minisearch'
 import type { SceneLog } from '@episteme/application'
-import { chunkText, proseOf, type Chunk, type PageSpan } from './chunk.js'
+import { chunkText, headingPaths, proseOf, type Chunk, type PageSpan } from './chunk.js'
 import type { MaterialKind, ParsedMaterial } from './parse.js'
+import { asksFor, sectionKind, type SectionKind } from './sections.js'
 import { counterparts, glossaryWords, sharedWords, TERM_PREFIX } from './terms.js'
 import { isGeneric, tokenize } from './tokens.js'
 
@@ -66,7 +67,22 @@ const COUNTERPART_WEIGHT = 1.5
 const GENERIC_WEIGHT = 0.5
 /** The share of its score a passage keeps for a question in prose when it holds the question's words only in code. */
 const CODE_PENALTY = 0.5
-/** How many times the asked-for number of passages are weighed for code before the rest. */
+/**
+ * The share of its score a passage keeps when it lies in a chapter's exercises, summary or references, unless the
+ * question asks for that section. Exercises and summaries write a chapter's terms densely, yet an exercise asks
+ * rather than explains: on eight chapters of a Chinese textbook `Adam 偏差校正` found the exercises first. Over those
+ * chapters (as eight files, one and two) and their slides, exercises came first for 11 questions and summaries for
+ * 18; summaries sometimes hold the answer, exercises only where joined chapters put the next one's opening under the
+ * last one's exercises. With these weights exercises come first for none and summaries for 11, and no set lost a
+ * question answered with the right passage. Exercises at 0.6 or below lost one such joined passage; summaries at 0.8
+ * raised MRR on the slides from 0.60 to 0.65. No set had a reference list.
+ */
+const SECTION_WEIGHT: Readonly<Record<SectionKind, number>> = {
+  exercises: 0.7,
+  summary: 0.8,
+  references: 0.3,
+}
+/** How many times the asked-for number of passages are weighed for code and section before the rest. */
 const RERANKED = 8
 /**
  * Passages the store indexes ahead of any search, across all spaces it holds an index for. A passage costs about
@@ -325,6 +341,7 @@ export class MaterialStore {
     // its score, down to `CODE_PENALTY` when its prose holds none of them.
     const prose = !/[`_=]|[a-z]\.[a-z]|\w\(/iu.test(query)
     const chunksOf = new Map<string, readonly Chunk[]>()
+    const pathsOf = new Map<string, (at: number) => readonly string[]>()
     const passageOf = (result: (typeof results)[number]) => {
       const material = this.#materials.get(result['material'] as string)
       if (material === undefined) return undefined
@@ -336,15 +353,41 @@ export class MaterialStore {
       const chunk = chunks[result['chunk'] as number]
       return chunk === undefined ? undefined : { material, chunk }
     }
+    // A passage in a chapter's exercises, summary or references keeps less of its score, unless the question asks for
+    // that section. One that runs on into the next section keeps what that section would; into a chapter's prose, all
+    // of it. A slide has no Markdown heading; its title is its first line.
+    const weightOf = (kind: SectionKind | undefined): number =>
+      kind === undefined || asksFor(query, kind) ? 1 : SECTION_WEIGHT[kind]
+    const sectionWeight = ({ material, chunk }: { material: Material; chunk: Chunk }): number => {
+      let paths = pathsOf.get(material.id)
+      if (paths === undefined) {
+        paths = headingPaths(material.text)
+        pathsOf.set(material.id, paths)
+      }
+      const kindAt = (at: number) =>
+        paths(at)
+          .map(sectionKind)
+          .findLast((kind) => kind !== undefined)
+      if (paths(chunk.start).length === 0) {
+        return chunk.page === undefined
+          ? 1
+          : weightOf(sectionKind(chunk.text.split('\n', 1)[0] ?? ''))
+      }
+      return Math.max(weightOf(kindAt(chunk.start)), weightOf(kindAt(chunk.end - 1)))
+    }
     // Only the best few are weighed again; the rest keep their order after them.
-    const weighed = prose ? limit * RERANKED : 0
+    const weighed = limit * RERANKED
     const scoreOf = new Map<(typeof results)[number], number>()
     for (const result of results.slice(0, weighed)) {
       const passage = passageOf(result)
-      const all = passage === undefined ? 0 : sharedWords(query, passage.chunk.text).found
-      if (passage === undefined || all === 0) continue
-      const inProse = sharedWords(query, proseOf(passage.material.text, passage.chunk)).found
-      scoreOf.set(result, result.score * (CODE_PENALTY + (1 - CODE_PENALTY) * (inProse / all)))
+      if (passage === undefined) continue
+      let weight = sectionWeight(passage)
+      const all = prose ? sharedWords(query, passage.chunk.text).found : 0
+      if (all > 0) {
+        const inProse = sharedWords(query, proseOf(passage.material.text, passage.chunk)).found
+        weight *= CODE_PENALTY + (1 - CODE_PENALTY) * (inProse / all)
+      }
+      if (weight !== 1) scoreOf.set(result, result.score * weight)
     }
     const scored = (result: (typeof results)[number]): number => scoreOf.get(result) ?? result.score
     const ranked = [

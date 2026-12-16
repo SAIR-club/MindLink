@@ -1,5 +1,6 @@
 import { EDGE } from '@episteme/domain-learn'
 import { plainMarkup } from './excerpt.js'
+import { sectionKind } from './sections.js'
 import type { HeldNode, Topic } from './understanding.js'
 
 export type NotesExport = {
@@ -22,8 +23,7 @@ const day = (at: number): string => iso(at).slice(0, 10)
 const topicTitle = (topic: Topic): string => topic.section ?? topic.title
 
 /** Headings every chapter repeats. As topics they say nothing, so what is under them goes to the material's topic. */
-const BOILERPLATE =
-  /^(?:小结|总结|本章小结|本节小结|练习|习题|讨论|summary|exercises?|discussions?)(?:\s*[(（]?\d+[)）]?)?$/iu
+const boilerplate = (section: string): boolean => sectionKind(section) !== undefined
 
 /**
  * A topic as the export names it: the heading's words without the source's markup (`[**缩放点积注意力**]`, an
@@ -35,7 +35,7 @@ function cleanTopic(topic: Topic): Topic {
     topic.section === undefined
       ? ''
       : plainMarkup(topic.section.replace(/\s*\{#[^}]*\}\s*$/u, '')).replace(/[：:]$/u, '')
-  return section === '' || BOILERPLATE.test(section)
+  return section === '' || boilerplate(section)
     ? { materialId: topic.materialId, title }
     : { materialId: topic.materialId, title, section }
 }
