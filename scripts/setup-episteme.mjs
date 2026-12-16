@@ -31,7 +31,16 @@ if (!existsSync(episteme)) {
     root,
   )
 }
-run('git', ['fetch', 'origin'], episteme)
+// Fetch only when the pinned commit is not here yet, so a set-up that only has to rebuild needs no network.
+const present = (() => {
+  try {
+    execFileSync('git', ['cat-file', '-e', `${ref}^{commit}`], { cwd: episteme, stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+})()
+if (!present) run('git', ['fetch', 'origin'], episteme)
 run('git', ['checkout', '--detach', ref], episteme)
 pnpm('install --frozen-lockfile', episteme)
 pnpm('build', episteme)
