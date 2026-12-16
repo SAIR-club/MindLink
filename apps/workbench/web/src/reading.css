@@ -1,0 +1,49 @@
+/* The source column's reading styles, loaded with the column's code rather than the first page. */
+
+/* A Markdown material in the source column: read at the size of plain source text. */
+.reading {
+  font-size: 15px;
+  line-height: 1.85;
+}
+
+.reading h1,
+.reading h2,
+.reading h3 {
+  margin: 1.1em 0 0.4em;
+  font-size: 1.12em;
+  line-height: 1.5;
+}
+
+.reading h4,
+.reading h5,
+.reading h6 {
+  margin: 1em 0 0.3em;
+  font-size: 1em;
+}
+
+.reading img {
+  max-width: 100%;
+}
+
+/* The blocks a quote touches carry a quiet tint, so the passage shows even where its words could not be marked. */
+.reading .cited {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--marker) 30%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--marker) 30%, transparent);
+}
+
+.page-mark {
+  margin: 14px 0 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--rule);
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.4;
+  user-select: none;
+}
+
+.page-mark:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
