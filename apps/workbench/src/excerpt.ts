@@ -152,11 +152,30 @@ const ROLE =
   /[ \t]*:(?:cite|citet|citep|numref|eqref|ref|label|eqlabel|width|height):`[^`]*`[ \t]*/gu
 
 /**
+ * Lines with a note's block markup taken off, line by line: quote marks (`> `), an Obsidian callout's type with its
+ * title read as the lead of what follows (`> [!tip] 记法` as `记法：`), a task's box, a block id (`^b1`), highlights
+ * (`==词==`) and comments (`%%…%%`). Code spans are left alone.
+ */
+export function plainBlocks(text: string): string {
+  return text
+    .replace(/%%[\s\S]*?%%/gu, '')
+    .replace(/^[ \t]{0,3}(?:>[ \t]?)+/gmu, '')
+    .replace(/^\[![A-Za-z][\w-]*\][+-]?[ \t]*(.*)$/gmu, (_, title: string) => {
+      const lead = title.trim()
+      return lead === '' || /[。：:！？.!?]$/u.test(lead) ? lead : `${lead}：`
+    })
+    .replace(/^([ \t]*(?:[*+-]|\d{1,3}[.)])[ \t]+)\[[ xX]\][ \t]+/gmu, '$1')
+    .replace(/[ \t]+\^(?![0-9]+[ \t]*$)[A-Za-z0-9-]+[ \t]*$/gmu, '')
+    .replace(/(?<![=\\`])==(?=[^\s=])([^=\n`]*?[^\s=`])==(?!=)/gu, '$1')
+}
+
+/**
  * Words with the source's markup taken off: d2l's `[**bold**]`, emphasis, inline code marks, links (their text kept),
- * pictures, roles such as `:numref:` and `:cite:`, HTML. Formulas stay whole, in the style asked for.
+ * pictures, roles such as `:numref:` and `:cite:`, HTML, and a note's block markup ({@link plainBlocks}). Formulas
+ * stay whole, in the style asked for.
  */
 export function plainMarkup(text: string, math: MathStyle = 'text'): string {
-  const parts = joinLines(text).split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/u)
+  const parts = joinLines(plainBlocks(text)).split(/(\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/u)
   return parts
     .map((part, index) => {
       if (index % 2 === 1) {

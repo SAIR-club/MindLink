@@ -1,6 +1,6 @@
 import { citationsOf, type Answer, type Citation, checkReply, relevant } from './answer.js'
 import type { QuestionKind } from './blocks.js'
-import { clozeCues, excerptOf, LIST_MARK, type Cues, type Excerpt } from './excerpt.js'
+import { clozeCues, excerptOf, LIST_MARK, plainBlocks, type Cues, type Excerpt } from './excerpt.js'
 import type { SearchHit } from './materials.js'
 import type { ModelClient } from './model.js'
 import { glossaryIn, spellingsOf } from './terms.js'
@@ -106,11 +106,11 @@ const FILLER: ReadonlySet<string> = new Set(
 )
 
 /**
- * Markup a blank must not cut into: maths, code, links and wiki links, TeX commands, reStructuredText roles, HTML tags. A blank
- * there breaks the markup and tests its spelling, not the idea.
+ * Markup a blank must not cut into: maths, code, links and wiki links, TeX commands, reStructuredText roles, HTML tags,
+ * Obsidian tags (`#attention`). A blank there breaks the markup and tests its spelling, not the idea.
  */
 const MARKUP =
-  /\$\$[\s\S]*?\$\$|\[\[[^\]]*\]\]|\$[^$\n]*\$|`[^`]*`|\]\([^)]*\)?|https?:\/\/\S+|\\[A-Za-z]+|:[a-z]+:|<[^>]+>|\{[^}\s]*\}/g
+  /\$\$[\s\S]*?\$\$|\[\[[^\]]*\]\]|\$[^$\n]*\$|`[^`]*`|\]\([^)]*\)?|https?:\/\/\S+|\\[A-Za-z]+|:[a-z]+:|<[^>]+>|\{[^}\s]*\}|(?<![\p{L}\p{N}_&/])#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*/gu
 const HIDDEN = '\u0000'
 
 const masked = (sentence: string): string =>
@@ -257,7 +257,8 @@ export function clozeIn(focus: string, citations: readonly Citation[]): Question
     for (const sentence of citation.quote.match(SENTENCE) ?? []) {
       // A list or quote marker is layout, not part of the sentence the person reads back.
       const item = LIST_MARK.test(sentence.trim())
-      const trimmed = sentence.trim().replace(LIST_MARK, '')
+      // So is a note's block markup: a callout's type, a highlight's marks, a block id.
+      const trimmed = plainBlocks(sentence.trim()).trim().replace(LIST_MARK, '')
       if (trimmed.length < 8 || trimmed.startsWith('#') || LINK_ONLY.test(trimmed)) continue
       // A line that is all markup (a label, a link, a formula) has no prose to blank.
       if (answerKey(masked(trimmed).replaceAll(HIDDEN, '')).length < 4) continue
