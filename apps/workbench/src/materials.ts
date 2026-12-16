@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import MiniSearch from 'minisearch'
 import type { SceneLog } from '@episteme/application'
 import { chunkText, headingPaths, proseOf, type Chunk, type PageSpan } from './chunk.js'
-import type { MaterialKind, ParsedMaterial } from './parse.js'
+import type { MaterialKind, NoteLink, ParsedMaterial } from './parse.js'
 import { asksFor, sectionKind, type SectionKind } from './sections.js'
 import { counterparts, glossaryWords, sharedWords, TERM_PREFIX } from './terms.js'
 import { isGeneric, tokenize } from './tokens.js'
@@ -22,6 +22,8 @@ export interface Material {
   readonly kind: MaterialKind
   readonly text: string
   readonly pages?: readonly PageSpan[]
+  /** A note's wikilinks over its text; a material kept before links were read has none. */
+  readonly links?: readonly NoteLink[]
   readonly digest: string
   /** 1, then one more each time its content is replaced. */
   readonly version: number
@@ -29,7 +31,7 @@ export interface Material {
 }
 
 /** What a list shows: everything but the text. */
-export type MaterialSummary = Omit<Material, 'text' | 'pages' | 'owner'> & {
+export type MaterialSummary = Omit<Material, 'text' | 'pages' | 'links' | 'owner'> & {
   readonly characters: number
   readonly chunks: number
 }
@@ -173,7 +175,7 @@ export class MaterialStore {
 
   list(owner: string, space: string): readonly MaterialSummary[] {
     return this.#of(owner, space).map((material) => {
-      const { text, pages: _pages, owner: _owner, ...summary } = material
+      const { text, pages: _pages, links: _links, owner: _owner, ...summary } = material
       return { ...summary, characters: text.length, chunks: this.#chunkCount(material) }
     })
   }
@@ -212,6 +214,7 @@ export class MaterialStore {
         kind: input.parsed.kind,
         text: input.parsed.text,
         ...(input.parsed.pages === undefined ? {} : { pages: input.parsed.pages }),
+        ...(input.parsed.links === undefined ? {} : { links: input.parsed.links }),
         digest,
         version: 1,
         addedAt: input.at,
@@ -228,12 +231,13 @@ export class MaterialStore {
     return this.#exclusive(async () => {
       const kept = this.get(owner, id)
       if (kept === undefined) return undefined
-      const { pages: _pages, ...rest } = kept
+      const { pages: _pages, links: _links, ...rest } = kept
       const material: Material = {
         ...rest,
         kind: parsed.kind,
         text: parsed.text,
         ...(parsed.pages === undefined ? {} : { pages: parsed.pages }),
+        ...(parsed.links === undefined ? {} : { links: parsed.links }),
         digest: digestOf(parsed.text),
         version: kept.version + 1,
       }

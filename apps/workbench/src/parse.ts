@@ -23,6 +23,20 @@ export interface ParsedMaterial {
   /** Canonical; every chunk and citation offset points into it. */
   readonly text: string
   readonly pages?: readonly PageSpan[]
+  /** The wikilinks of a Markdown note, where their shown words stand in the text. */
+  readonly links?: readonly NoteLink[]
+}
+
+/**
+ * A wikilink kept beside the text: `text.slice(start, end)` is the words it shows, `note` the note it names as written
+ * (`分词`, `基础/分词`, or empty for a heading of the same note), `heading` the heading after `#`, if any. The text keeps
+ * only the shown words, so offsets, search and excerpts read the note as before; the target rides alongside.
+ */
+export interface NoteLink {
+  readonly start: number
+  readonly end: number
+  readonly note: string
+  readonly heading?: string
 }
 
 /** The largest file taken, before decoding. */
@@ -146,9 +160,13 @@ export async function parseMaterial(fileName: string, bytes: Uint8Array): Promis
   }
   if (kind === 'pdf') return readPdf(bytes)
   const decoded = decode(bytes)
-  const text = kind === 'markdown' ? cleanObsidianMarkdown(decoded) : decoded
+  if (kind === 'text') {
+    if (decoded.trim() === '') throw new MaterialRefusal('empty', '这个文件没有内容。')
+    return { kind, text: decoded }
+  }
+  const { text, links } = readObsidianNote(decoded)
   if (text.trim() === '') throw new MaterialRefusal('empty', '这个文件没有内容。')
-  return { kind, text }
+  return { kind, text, ...(links.length > 0 ? { links } : {}) }
 }
 
 /** Files an embed shows as a picture, a player or a viewer: in text they are nothing to read. */
@@ -172,14 +190,34 @@ function shownLink(inner: string): string {
 /** A block id (`^b1`, `^def-2`) at a line's end, or alone on its line under a list or a table: Obsidian hides it. */
 const BLOCK_ID = /(?:^|[ \t]+)\^(?![0-9]+[ \t]*$)[A-Za-z0-9-]+[ \t]*$/gmu
 
-function cleanProse(prose: string): string {
+/** Private-use marks around a link's shown words while the note is cleaned; they leave the text at the end. */
+const OPEN = '\uE000'
+const CLOSE = '\uE001'
+
+/** The note and heading a wikilink names: `note#h1#h2` names `h2`; a block (`#^b1`) names no heading. */
+function linkTarget(inner: string): Omit<NoteLink, 'start' | 'end'> | undefined {
+  const [note = '', ...rest] = (inner.split('|')[0] ?? '').split('#')
+  const heading = rest
+    .map((part) => part.trim())
+    .filter((part) => part !== '' && !part.startsWith('^'))
+    .at(-1)
+  const name = note.trim()
+  if (name === '' && heading === undefined) return undefined
+  return { note: name, ...(heading === undefined ? {} : { heading }) }
+}
+
+function cleanProse(prose: string, targets: Omit<NoteLink, 'start' | 'end'>[] | undefined): string {
   return prose
     .replace(INLINE, (whole, code: string | undefined, bang: string, inner: string | undefined) => {
       if (code !== undefined) return whole
       if (inner === undefined) return ''
       const target = inner.split('|')[0]?.split('#')[0]?.trim() ?? ''
       if (bang === '!' && EMBEDDED_FILE.test(target)) return ''
-      return shownLink(inner)
+      const shown = shownLink(inner)
+      const linked = targets === undefined || shown === '' ? undefined : linkTarget(inner)
+      if (linked === undefined) return shown
+      targets?.push(linked)
+      return `${OPEN}${shown}${CLOSE}`
     })
     .replace(BLOCK_ID, '')
     .replace(/^[ \t]+$/gmu, '')
@@ -238,6 +276,16 @@ function propertiesLine(frontMatter: string): string | undefined {
  * Material keeps this text, so every chunk and every quoted citation points at what the person reads in it.
  */
 export function cleanObsidianMarkdown(markdown: string): string {
+  return readObsidianNote(markdown).text
+}
+
+/**
+ * {@link cleanObsidianMarkdown}'s text, with each wikilink's target kept beside it as a span of the shown words. A
+ * note that already holds the private-use marks the cleaning borrows keeps its text and no links.
+ */
+export function readObsidianNote(markdown: string): { text: string; links: readonly NoteLink[] } {
+  const targets: Omit<NoteLink, 'start' | 'end'>[] | undefined =
+    markdown.includes(OPEN) || markdown.includes(CLOSE) ? undefined : []
   let body = markdown
   const frontMatter = /^---[ \t]*\n(?:[\s\S]*?\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/u.exec(body)
   if (frontMatter !== null) {
@@ -267,7 +315,20 @@ export function cleanObsidianMarkdown(markdown: string): string {
       fence = undefined
     }
   }
-  return segments
-    .map(({ code, lines }) => (code ? lines.join('\n') : cleanProse(lines.join('\n'))))
+  const marked = segments
+    .map(({ code, lines }) => (code ? lines.join('\n') : cleanProse(lines.join('\n'), targets)))
     .join('\n')
+  if (targets === undefined) return { text: marked, links: [] }
+  const links: NoteLink[] = []
+  const [lead = '', ...linked] = marked.split(OPEN)
+  let text = lead
+  for (const [index, piece] of linked.entries()) {
+    const close = piece.indexOf(CLOSE)
+    const start = text.length
+    text += piece.slice(0, close)
+    const target = targets[index]
+    if (target !== undefined) links.push({ start, end: text.length, ...target })
+    text += piece.slice(close + 1)
+  }
+  return { text, links }
 }
