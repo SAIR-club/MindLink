@@ -70,11 +70,15 @@ export function MaterialsPage(props: {
   onOpenReview: () => void
   onOpenAgentSessions: () => void
   onOpen: (material: MaterialSummary) => void
+  /** Starts a conversation with a first question about one material, for the person to send or change. */
+  onAsk?: (material: MaterialSummary) => void
 }) {
   const { space, materials, me, guard } = props
   const [uploading, setUploading] = useState(false)
   const [note, setNote] = useState<string>()
   const [steps, setSteps] = useState<readonly UploadStep[]>([])
+  // Whether the last upload here added something new: only then is the way on worth a line.
+  const [added, setAdded] = useState(false)
   const [armedDelete, setArmedDelete] = useState<string>()
   const [sourceMode, setSourceMode] = useState<'agent' | 'paste'>(() =>
     me.mode === 'local' ? 'agent' : 'paste',
@@ -97,6 +101,7 @@ export function MaterialsPage(props: {
     setImportResult(undefined)
     setImportError(undefined)
     setSteps([])
+    setAdded(false)
   }, [space.id])
 
   useEffect(() => {
@@ -181,6 +186,7 @@ export function MaterialsPage(props: {
     const several = chosen.length > 1
     setUploading(true)
     setNote(undefined)
+    setAdded(false)
     setSteps(several ? chosen.map(({ title }) => ({ title, state: 'waiting' })) : [])
     guard(async () => {
       try {
@@ -190,6 +196,7 @@ export function MaterialsPage(props: {
             const { duplicate } = await api.upload(space.id, file, title)
             if (duplicate && !several) setNote(`“${title}”的内容已经在这个空间里了。`)
             step = { title, state: duplicate ? 'duplicate' : 'kept' }
+            if (!duplicate) setAdded(true)
           } catch (error: unknown) {
             // One file is refused on its own; the rest of a folder still goes in.
             if (!several || !(error instanceof ApiError) || STOPS.has(error.code)) throw error
@@ -226,6 +233,16 @@ export function MaterialsPage(props: {
               <p className="hint">{materialSizeSummary(material)}</p>
               {!space.archived && (
                 <p className="quiet-actions">
+                  {props.onAsk !== undefined && (
+                    <button
+                      type="button"
+                      className="link"
+                      aria-label={`就 ${material.title} 提问`}
+                      onClick={() => props.onAsk?.(material)}
+                    >
+                      就这份提问
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="link"
@@ -323,6 +340,11 @@ export function MaterialsPage(props: {
         </ul>
       )}
       {note !== undefined && <p className="hint">{note}</p>}
+      {added && !uploading && props.onAsk !== undefined && (
+        <p className="hint" role="status">
+          已加入。下一步：点材料旁的“就这份提问”。回答里的要点会列进“待确认”，你逐条确认后，就能在“理解”页考考自己。
+        </p>
+      )}
       {materials.length > 0 && (
         <p className="hint">删除一份材料后，旧回答引用过的片段仍会保留，方便你回头核对。</p>
       )}
