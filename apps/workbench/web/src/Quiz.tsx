@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Citation, type PublicQuestion, type QuizResult, type QuizRound } from './api.js'
 import { QuestionForm } from './Learning.js'
+import { roundLine, roundSummary, type RoundEntry, type RoundSummary } from './quizRound.js'
 import { MarkdownPreview, ReadAgain } from './Turns.js'
 import { messageOf } from './turnLinks.js'
 
@@ -25,6 +26,9 @@ export function QuizPanel(props: {
   const [disputed, setDisputed] = useState(false)
   const [working, setWorking] = useState(false)
   const [note, setNote] = useState<string>()
+  // What became of each question so far, and, once the round is over, what went wrong in it.
+  const [entries, setEntries] = useState<readonly RoundEntry[]>([])
+  const [ended, setEnded] = useState<RoundSummary>()
   // Once an answer is judged, Enter or Space on the focused button moves on: no reaching for the mouse.
   const onward = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -34,6 +38,8 @@ export function QuizPanel(props: {
   const start = (only?: 'shaky'): void => {
     setWorking(true)
     setNote(undefined)
+    setEnded(undefined)
+    setEntries([])
     api
       .startQuiz(props.space, {
         ...(only === undefined ? {} : { only }),
@@ -55,6 +61,17 @@ export function QuizPanel(props: {
 
   const current = round?.questions[index]
   const next = (): void => {
+    if (round !== undefined && current !== undefined) {
+      const all = [
+        ...entries,
+        { label: current.label, ...(result === undefined ? {} : { result }), disputed },
+      ]
+      if (index + 1 < round.questions.length) setEntries(all)
+      else {
+        setEntries([])
+        setEnded(roundSummary(all))
+      }
+    }
     setResult(undefined)
     setDisputed(false)
     setIndex((at) => at + 1)
@@ -63,6 +80,12 @@ export function QuizPanel(props: {
   if (round === undefined || current === undefined) {
     return (
       <div className="quiz">
+        {ended !== undefined && (
+          <RoundEnd
+            summary={ended}
+            {...(props.onCite === undefined ? {} : { onCite: props.onCite })}
+          />
+        )}
         <p className="decisions">
           <button type="button" disabled={working} onClick={() => start()}>
             考考我
@@ -184,3 +207,28 @@ const outcomeOf = (result: QuizResult): string =>
     : result.correct === false || result.estimate !== undefined
       ? 'shaky'
       : 'unjudged'
+
+/** The end of a round: how many were answered, and which went wrong or partly right, each with where to read. */
+function RoundEnd(props: { summary: RoundSummary; onCite?: (citation: Citation) => void }) {
+  const { summary, onCite } = props
+  return (
+    <section className="quiz-end" aria-label="这一轮">
+      <p>{roundLine(summary)}</p>
+      {summary.missed.length > 0 && (
+        <ul>
+          {summary.missed.map((miss, at) => (
+            <li key={`${at}-${miss.label}`}>
+              <div className="quiz-about">
+                <MarkdownPreview text={miss.label} />
+                <span className="hint">{miss.how === 'wrong' ? '答错' : '只对一部分'}</span>
+              </div>
+              {miss.source !== undefined && (
+                <ReadAgain source={miss.source} {...(onCite === undefined ? {} : { onCite })} />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}

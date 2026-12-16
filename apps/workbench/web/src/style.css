@@ -5567,3 +5567,14 @@ li[data-status="skipped"] > span:first-child {
   padding: 0;
   list-style: none;
 }
+
+/* The end of a quiz round: counts and what to read again, nothing more. */
+.quiz-end ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quiz-end li + li {
+  margin-top: 12px;
+}
