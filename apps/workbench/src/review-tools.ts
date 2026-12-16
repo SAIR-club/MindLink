@@ -4,7 +4,7 @@ import type { Citation } from './answer.js'
 import { placeAt } from './chunk.js'
 import type { Material, MaterialAccess, MaterialStore } from './materials.js'
 import { outcomeOf, quizOrder, attemptsIn, disputedIn, latestJudged, standingsIn } from './quiz.js'
-import { refuse, spaceOf, text, type Space } from './requests.js'
+import { refuse, SPACE_PREFIX, spaceOf, text, type Space } from './requests.js'
 import { foundPassages, passagesFor } from './routes.js'
 import { heldNodes, stillHeld } from './understanding.js'
 
@@ -41,6 +41,21 @@ function spaceArg(view: SceneView, args: Readonly<Record<string, unknown>>): Spa
   return spaceOf(view, text(args, 'space', 200))
 }
 
+/**
+ * The caller's space and the caller's own id, for reading their materials. The id is the owner the session wrote on
+ * the space's record, never one read from the materials: anyone can keep a record of their own under any key, so a
+ * copy of another person's space record must find only the caller's own materials there, which are none.
+ */
+function ownSpaceArg(
+  view: SceneView,
+  args: Readonly<Record<string, unknown>>,
+): { readonly space: Space; readonly owner: string } {
+  const space = spaceArg(view, args)
+  const record = view.records.get(`${SPACE_PREFIX}${space.id}`)
+  if (record === undefined) refuse('unknown_space', '这个空间不存在。')
+  return { space, owner: record.owner }
+}
+
 function offset(value: unknown, name: string): number | undefined {
   if (value === undefined) return undefined
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
@@ -68,9 +83,8 @@ function passageOf(citation: Citation) {
 }
 
 /** The person's material in this space, or a refusal that says nothing of anyone else's. */
-function materialIn(store: MaterialStore, space: Space, id: string): Material {
-  const owner = store.ownerOf(space.id)
-  const material = owner === undefined ? undefined : store.get(owner, id)
+function materialIn(store: MaterialStore, owner: string, space: Space, id: string): Material {
+  const material = store.get(owner, id)
   if (material?.space !== space.id)
     refuse('unknown_material', 'There is no such material in this space.')
   return material
@@ -94,12 +108,10 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
         additionalProperties: false,
       },
       handle: async (args, { view }) => {
-        const space = spaceArg(view, args)
+        const { space, owner } = ownSpaceArg(view, args)
         const question = text(args, 'question', MAX_QUESTION).trim()
         const store = await storeFor(materials)
-        const owner = store.ownerOf(space.id)
-        const passages =
-          owner === undefined ? [] : foundPassages(passagesFor(store, owner, space.id, question))
+        const passages = foundPassages(passagesFor(store, owner, space.id, question))
         const shown = passages.map(passageOf)
         return {
           text:
@@ -192,9 +204,9 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
         additionalProperties: false,
       },
       handle: async (args, { view }) => {
-        const space = spaceArg(view, args)
+        const { space, owner } = ownSpaceArg(view, args)
         const store = await storeFor(materials)
-        const material = materialIn(store, space, text(args, 'material', 200))
+        const material = materialIn(store, owner, space, text(args, 'material', 200))
         const length = material.text.length
         let from = offset(args['start'], 'start') ?? 0
         let to = offset(args['end'], 'end')
