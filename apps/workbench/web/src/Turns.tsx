@@ -1,54 +1,15 @@
-import { createContext, useContext, useState } from 'react'
+import { useContext, useState } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
-import rehypeKatex from 'rehype-katex'
-import 'katex/dist/katex.min.css'
-import type { Answer, Citation, Evidence, HeldNode, Turn } from './api.js'
+import type { Answer, Citation, Evidence, Turn } from './api.js'
 import { ForkIcon } from './BranchIcon.js'
+import { useMath } from './math.js'
 import { texDelimiters } from './texDelimiters.js'
+import { Links, messageOf } from './turnLinks.js'
 import { InlineMarkdown, plainText } from './Markdown.js'
 
 /** What the agent said, shared by a conversation and a plan. */
-
-export const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : '出了点问题。请重试。'
-
-/** What a turn needs to reach the understanding drawn from it, and to go the other way. */
-interface TurnLinks {
-  readonly nodes: readonly HeldNode[]
-  /** The turn a node's page sent the person back to. */
-  readonly focused: string | undefined
-  readonly openNode: (node: string) => void
-  /** Opens an item the person holds in another of their spaces. */
-  readonly openElsewhere: (space: string, node: string) => void
-  /** What to call whoever wrote something. */
-  readonly nameOf: (actor: string) => string
-  readonly refreshNames: () => Promise<void>
-  readonly openPublication: (publication: string) => void
-  /** Whether this service allows publishing at all. */
-  readonly sharing: boolean
-  readonly offer: (thread: string, turn: string) => Promise<string | undefined>
-  /**
-   * Opens a new line of the conversation on show from one of its turns. Absent where no branch can start: a plan,
-   * an archived space, or while a question is still being answered.
-   */
-  readonly fork?: ((turn: string) => Promise<void>) | undefined
-  /** Puts a learner's own words back into the composer for an edited resend. */
-  readonly edit?: ((turn: string, text: string) => void) | undefined
-}
-
-export const Links = createContext<TurnLinks>({
-  nodes: [],
-  focused: undefined,
-  openNode: () => undefined,
-  openElsewhere: () => undefined,
-  nameOf: () => '另一位用户',
-  refreshNames: () => Promise.resolve(),
-  openPublication: () => undefined,
-  sharing: false,
-  offer: () => Promise.resolve(undefined),
-})
 
 /** Set beside words that may not have come from the person directly. Their own turns need no note. */
 function sourceNote(turn: Turn): string | undefined {
@@ -272,15 +233,17 @@ export function Markdown({
   onCite?: (citation: Citation, evidence?: Evidence) => void
 }) {
   const byNumber = new Map((answer?.citations ?? []).map((citation) => [citation.n, citation]))
+  const math = useMath(text)
   return (
     <div className="markdown">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeKatex]}
+        rehypePlugins={math.rehypePlugins}
         urlTransform={(url) =>
           url.startsWith('cite:') || url.startsWith('infer:') ? url : defaultUrlTransform(url)
         }
         components={{
+          ...math.pending,
           a: ({ href, children }) => {
             if (href?.startsWith('cite:') === true) {
               const [number, start, end] = href.slice(5).split(':')

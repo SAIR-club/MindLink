@@ -10,7 +10,7 @@ import {
 } from './api.js'
 import { StatusView } from './Learning.js'
 import { plainText } from './Markdown.js'
-import { messageOf } from './Turns.js'
+import { messageOf } from './turnLinks.js'
 
 /**
  * A space's overview: what waits for the person, where the gaps are, and what came of learning, by session. The

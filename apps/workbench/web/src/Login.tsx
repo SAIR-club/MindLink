@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { api } from './api.js'
 import { DemoGraph } from './DemoGraph.js'
 import { DEMO_ACTIVITY, DEMO_NODES, DEMO_PEOPLE, type DemoPerson } from './demo.js'
-import { messageOf } from './Turns.js'
+import { messageOf } from './turnLinks.js'
 
 /**
  * The way into a shared space: a demonstration of whose understanding is whose on the left, and the people who

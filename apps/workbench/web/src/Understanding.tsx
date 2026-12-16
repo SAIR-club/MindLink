@@ -12,7 +12,7 @@ import { Lineage, PublishFlow } from './Commons.js'
 import { KnowledgeGraph } from './KnowledgeGraph.js'
 import { QuizPanel } from './Quiz.js'
 import { InlineMarkdown } from './Markdown.js'
-import { Links, messageOf } from './Turns.js'
+import { Links, messageOf } from './turnLinks.js'
 import { pendingId, shownFor } from './UnderstandingView.js'
 
 /** What a person holds: every item with where it came from, what happened to it, and what they can do about it. */

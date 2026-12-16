@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { api, type QuizResult, type QuizRound } from './api.js'
 import { QuestionForm } from './Learning.js'
-import { MarkdownPreview, messageOf } from './Turns.js'
+import { MarkdownPreview } from './Turns.js'
+import { messageOf } from './turnLinks.js'
 
 /**
  * Going back over what the person confirmed: one question on each item, from the material it was learned from. An

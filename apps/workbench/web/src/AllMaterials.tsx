@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type MaterialSummary, type Space } from './api.js'
 import { materialSizeSummary } from './Materials.js'
-import { messageOf } from './Turns.js'
+import { messageOf } from './turnLinks.js'
 
 interface SpaceMaterials {
   readonly space: Space

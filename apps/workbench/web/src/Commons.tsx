@@ -11,7 +11,7 @@ import {
   type PublishChoices,
   type Space,
 } from './api.js'
-import { Links, messageOf } from './Turns.js'
+import { Links, messageOf } from './turnLinks.js'
 
 /** What people have chosen to show each other: reading it, citing it, answering it, and publishing into it. */
 

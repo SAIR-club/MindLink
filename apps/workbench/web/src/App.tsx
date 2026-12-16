@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -39,23 +41,13 @@ import {
   type WorkflowInfo,
 } from './api.js'
 import { ComposerMenu, type PickerItem } from './ComposerMenu.js'
-import { Commons } from './Commons.js'
-import { LoginPage } from './Login.js'
 import { keptDemoPerson, keepDemoPerson, type DemoPerson } from './demo.js'
-import { AgentSessionsPage } from './AgentSessions.js'
-import { AllMaterialsPage } from './AllMaterials.js'
 import { forkAndOpen } from './branching.js'
-import { ConnectPage } from './Connect.js'
-import { ConversationsPage } from './Conversations.js'
 import { HomeOverview } from './HomeOverview.js'
-import { UnfiledPage } from './Unfiled.js'
-import { ModelPage } from './Model.js'
 import { mergeOutlines, outlineFromRecord } from './outlineFromRecord.js'
 import { useLineSwipe, type LineMove } from './swipe.js'
 import { Welcome } from './Welcome.js'
-import { PlanShelf, PlanView } from './Learning.js'
-import { MaterialsPage } from './Materials.js'
-import { Outcomes } from './Outcomes.js'
+import { PlanShelf } from './PlanShelf.js'
 import {
   hrefOf,
   olderPlace,
@@ -68,12 +60,79 @@ import {
   type Place,
   type Section,
 } from './routes.js'
-import { AgentTurn, LearnerTurn, Links, MarkdownPreview, messageOf } from './Turns.js'
-import { PendingList } from './Pending.js'
-import { Rail } from './Rail.js'
-import { UnderstandingPanel } from './Understanding.js'
+import { Links, messageOf } from './turnLinks.js'
 import { keep, kept } from './storage.js'
 import { storedZip } from './zip.js'
+
+/**
+ * Each page's code loads when the page is first opened, so the first page a person sees does not wait for the
+ * others. The shelf, the overview and the welcome stay in the first load.
+ */
+const PAGES = {
+  agentSessions: () => import('./AgentSessions.js'),
+  allMaterials: () => import('./AllMaterials.js'),
+  commons: () => import('./Commons.js'),
+  connect: () => import('./Connect.js'),
+  conversations: () => import('./Conversations.js'),
+  learning: () => import('./Learning.js'),
+  login: () => import('./Login.js'),
+  materials: () => import('./Materials.js'),
+  model: () => import('./Model.js'),
+  outcomes: () => import('./Outcomes.js'),
+  pending: () => import('./Pending.js'),
+  rail: () => import('./Rail.js'),
+  /** A conversation's turns bring the Markdown renderer. */
+  turns: () => import('./Turns.js'),
+  understanding: () => import('./Understanding.js'),
+  unfiled: () => import('./Unfiled.js'),
+}
+
+const AgentSessionsPage = lazy(() =>
+  PAGES.agentSessions().then((m) => ({ default: m.AgentSessionsPage })),
+)
+const AllMaterialsPage = lazy(() =>
+  PAGES.allMaterials().then((m) => ({ default: m.AllMaterialsPage })),
+)
+const Commons = lazy(() => PAGES.commons().then((m) => ({ default: m.Commons })))
+const ConnectPage = lazy(() => PAGES.connect().then((m) => ({ default: m.ConnectPage })))
+const ConversationsPage = lazy(() =>
+  PAGES.conversations().then((m) => ({ default: m.ConversationsPage })),
+)
+const LoginPage = lazy(() => PAGES.login().then((m) => ({ default: m.LoginPage })))
+const MaterialsPage = lazy(() => PAGES.materials().then((m) => ({ default: m.MaterialsPage })))
+const ModelPage = lazy(() => PAGES.model().then((m) => ({ default: m.ModelPage })))
+const Outcomes = lazy(() => PAGES.outcomes().then((m) => ({ default: m.Outcomes })))
+const PendingList = lazy(() => PAGES.pending().then((m) => ({ default: m.PendingList })))
+const PlanView = lazy(() => PAGES.learning().then((m) => ({ default: m.PlanView })))
+const Rail = lazy(() => PAGES.rail().then((m) => ({ default: m.Rail })))
+const UnderstandingPanel = lazy(() =>
+  PAGES.understanding().then((m) => ({ default: m.UnderstandingPanel })),
+)
+const UnfiledPage = lazy(() => PAGES.unfiled().then((m) => ({ default: m.UnfiledPage })))
+const AgentTurn = lazy(() => PAGES.turns().then((m) => ({ default: m.AgentTurn })))
+const LearnerTurn = lazy(() => PAGES.turns().then((m) => ({ default: m.LearnerTurn })))
+const MarkdownPreview = lazy(() => PAGES.turns().then((m) => ({ default: m.MarkdownPreview })))
+
+/**
+ * Once the first page is up and the browser is idle, the other pages load quietly: a later page then opens at once,
+ * still opens when the service is away for a moment (the worker keeps what was fetched), and an open page keeps
+ * working after the service is updated to a build with other file names. Formulas are not among them: KaTeX
+ * waits for text that needs it.
+ */
+function loadOtherPages(): void {
+  const all = (): void => {
+    for (const load of Object.values(PAGES)) void load().catch(() => undefined)
+  }
+  if ('requestIdleCallback' in window) window.requestIdleCallback(all, { timeout: 5000 })
+  else setTimeout(all, 1000)
+}
+
+/** While a page's code arrives: the same quiet line as while its data does. */
+const OPENING = (
+  <p className="working" role="status">
+    正在打开…
+  </p>
+)
 
 type Pane = 'shelf' | 'talk' | 'side' | 'rail'
 
@@ -156,6 +215,7 @@ export function App() {
   }, [])
 
   useEffect(enter, [enter])
+  useEffect(loadOtherPages, [])
 
   const startSignIn = useCallback(() => {
     if (me?.mode === 'local') navigate('/login')
@@ -191,11 +251,13 @@ export function App() {
 
   if (signingIn) {
     return (
-      <LoginPage
-        mode="shared"
-        onSignedIn={enter}
-        {...(me === undefined ? {} : { onCancel: () => setSigningIn(false) })}
-      />
+      <Suspense fallback={OPENING}>
+        <LoginPage
+          mode="shared"
+          onSignedIn={enter}
+          {...(me === undefined ? {} : { onCancel: () => setSigningIn(false) })}
+        />
+      </Suspense>
     )
   }
   if (problem !== undefined) {
@@ -211,14 +273,16 @@ export function App() {
   if (me === undefined) return null
   if (place.kind === 'login') {
     return (
-      <LoginPage
-        mode={me.mode}
-        current={demo}
-        onDemo={chooseDemo}
-        onSignedIn={enter}
-        onCancel={() => navigate('/')}
-        onSignOut={leaveDemo}
-      />
+      <Suspense fallback={OPENING}>
+        <LoginPage
+          mode={me.mode}
+          current={demo}
+          onDemo={chooseDemo}
+          onSignedIn={enter}
+          onCancel={() => navigate('/')}
+          onSignOut={leaveDemo}
+        />
+      </Suspense>
     )
   }
   // A demonstration name is shown instead of the local actor's; the graph and everything written stay theirs.
@@ -1274,350 +1338,356 @@ function Desk({
               {notice}
             </p>
           )}
-          {place.kind === 'connect' ? (
-            <ConnectPage
-              me={me}
-              agent={agent}
-              onSaveMcp={async (servers) => {
-                const saved = await api.saveMcp(servers)
-                setAgent((held) => ({ ...held, ...saved }))
-              }}
-              onSaveSkills={async (ids) => {
-                const saved = await api.saveSkills(ids)
-                setAgent((held) => ({ ...held, skills: saved.skills }))
-              }}
-              spaces={spaces}
-              currentSpace={space}
-              model={model}
-              unfiledCount={unfiled}
-              onOpen={(target) => {
-                moveTo(target)
-                setPane('talk')
-              }}
-            />
-          ) : place.kind === 'model' ? (
-            <ModelPage me={me} model={model} onChanged={setModel} />
-          ) : place.kind === 'conversations' ? (
-            <ConversationsPage
-              onOpen={(space, thread) => {
-                moveTo({ kind: 'thread', space, thread })
-                setPane('talk')
-              }}
-            />
-          ) : place.kind === 'all-materials' ? (
-            <AllMaterialsPage
-              spaces={spaces}
-              onOpenSpaceMaterials={(targetSpace, materialId) => {
-                go(
-                  { kind: 'materials', space: targetSpace },
-                  materialId === undefined ? {} : { material: materialId },
-                )
-                setPane(materialId === undefined ? 'talk' : 'side')
-              }}
-            />
-          ) : place.kind === 'unfiled' ? (
-            <UnfiledPage
-              nameOf={nameOf}
-              spaces={spaces}
-              guard={guard}
-              onChanged={setUnfiled}
-              onDecided={decided}
-            />
-          ) : place.kind === 'agent-sessions' ? (
-            <AgentSessionsPage
-              agent={place.agent}
-              session={place.session}
-              spaces={spaces}
-              currentSpace={spaceId}
-              onImported={async (targetSpace, offered) => {
-                if (targetSpace === spaceId) {
-                  await madeFromThread(offered)
-                } else if (offered.suggestions.length > 0) {
-                  void api
-                    .relations(
-                      targetSpace,
-                      offered.suggestions.map(({ id }) => id),
-                    )
-                    .catch(() => undefined)
-                }
-              }}
-              onOpenReview={(targetSpace) => moveTo({ kind: 'review', space: targetSpace })}
-              onOpen={(agent, session) =>
-                moveTo({
-                  kind: 'agent-sessions',
-                  ...(agent === undefined ? {} : { agent }),
-                  ...(session === undefined ? {} : { session }),
-                })
-              }
-            />
-          ) : welcoming ? (
-            <Welcome
-              model={model}
-              guard={guard}
-              onModel={() => {
-                moveTo({ kind: 'model' })
-                setPane('talk')
-              }}
-              onConnect={() => {
-                moveTo({ kind: 'connect' })
-                setPane('talk')
-              }}
-              onCreated={(created) => {
-                setSpaces((held) => [...held, created])
-                enterSpace(created.id)
-              }}
-            />
-          ) : place.kind === 'home' ? (
-            listed ? (
-              <HomeOverview
+          <Suspense fallback={OPENING}>
+            {place.kind === 'connect' ? (
+              <ConnectPage
+                me={me}
+                agent={agent}
+                onSaveMcp={async (servers) => {
+                  const saved = await api.saveMcp(servers)
+                  setAgent((held) => ({ ...held, ...saved }))
+                }}
+                onSaveSkills={async (ids) => {
+                  const saved = await api.saveSkills(ids)
+                  setAgent((held) => ({ ...held, skills: saved.skills }))
+                }}
                 spaces={spaces}
-                currentSpaceId={spaceId}
+                currentSpace={space}
                 model={model}
-                version={learned}
+                unfiledCount={unfiled}
                 onOpen={(target) => {
                   moveTo(target)
                   setPane('talk')
                 }}
               />
-            ) : (
-              <p className="working" role="status">
-                正在打开…
-              </p>
-            )
-          ) : commons ? (
-            <Commons
-              me={me.actorId}
-              spaces={spaces}
-              current={spaceId}
-              dimensions={understanding.dimensions}
-              opened={publication}
-              onOpen={(id) =>
-                go(
-                  id === undefined ? { kind: 'commons' } : { kind: 'commons', publication: id },
-                  panel,
-                )
-              }
-              onChanged={decided}
-              onOpenNode={(space, node) => {
-                go({ kind: 'understanding', space, node }, {})
-                setPane('talk')
-              }}
-            />
-          ) : lostSpace ? null : place.kind === 'materials' ||
-            place.kind === 'review' ||
-            place.kind === 'understanding' ? (
-            !planLoaded || space === undefined ? (
-              <p className="working" role="status">
-                正在打开…
-              </p>
-            ) : place.kind === 'materials' ? (
-              <MaterialsPage
-                space={space}
-                materials={materials}
-                open={panel.material}
-                me={me}
-                guard={guard}
-                onChanged={refreshMaterials}
-                onImported={madeFromThread}
-                onOpenReview={() => moveTo({ kind: 'review', space: space.id })}
-                onOpenAgentSessions={() => moveTo({ kind: 'agent-sessions' })}
-                onOpen={(material) => {
-                  showPanel({ ...panel, material: material.id })
-                  setPane('side')
+            ) : place.kind === 'model' ? (
+              <ModelPage me={me} model={model} onChanged={setModel} />
+            ) : place.kind === 'conversations' ? (
+              <ConversationsPage
+                onOpen={(space, thread) => {
+                  moveTo({ kind: 'thread', space, thread })
+                  setPane('talk')
                 }}
               />
-            ) : place.kind === 'review' ? (
-              <div className="page review">
-                <h2 className="space-title">待确认</h2>
-                <p className="hint page-hint">
-                  这些是从对话里提出来的理解。只有你确认的才会成为你的理解，Agent 不能替你确认。
-                </p>
-                <PendingList
-                  pending={understanding.pending}
-                  space={place.space}
-                  spaceName={space.name}
-                  heldNodes={understanding.nodes}
-                  guard={guard}
-                  onDecided={decided}
-                />
-              </div>
-            ) : (
-              <div className="page understanding">
-                <h2 className="space-title">我的理解</h2>
-                {understanding.nodes.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={exportingNotes}
-                    onClick={() => exportNotes(place.space)}
-                  >
-                    {exportingNotes ? '正在导出…' : '导出为 Markdown 笔记'}
-                  </button>
-                )}
-                <UnderstandingPanel
-                  space={place.space}
-                  understanding={understanding}
-                  selected={selectedNode}
-                  simulated={model?.source === 'none' || model?.simulated === true}
-                  guard={guard}
-                  onSelect={(node) =>
-                    moveTo(
-                      node === undefined
-                        ? { kind: 'understanding', space: place.space }
-                        : { kind: 'understanding', space: place.space, node },
-                    )
+            ) : place.kind === 'all-materials' ? (
+              <AllMaterialsPage
+                spaces={spaces}
+                onOpenSpaceMaterials={(targetSpace, materialId) => {
+                  go(
+                    { kind: 'materials', space: targetSpace },
+                    materialId === undefined ? {} : { material: materialId },
+                  )
+                  setPane(materialId === undefined ? 'talk' : 'side')
+                }}
+              />
+            ) : place.kind === 'unfiled' ? (
+              <UnfiledPage
+                nameOf={nameOf}
+                spaces={spaces}
+                guard={guard}
+                onChanged={setUnfiled}
+                onDecided={decided}
+              />
+            ) : place.kind === 'agent-sessions' ? (
+              <AgentSessionsPage
+                agent={place.agent}
+                session={place.session}
+                spaces={spaces}
+                currentSpace={spaceId}
+                onImported={async (targetSpace, offered) => {
+                  if (targetSpace === spaceId) {
+                    await madeFromThread(offered)
+                  } else if (offered.suggestions.length > 0) {
+                    void api
+                      .relations(
+                        targetSpace,
+                        offered.suggestions.map(({ id }) => id),
+                      )
+                      .catch(() => undefined)
                   }
-                  onChanged={decided}
-                  onJump={jumpTo}
+                }}
+                onOpenReview={(targetSpace) => moveTo({ kind: 'review', space: targetSpace })}
+                onOpen={(agent, session) =>
+                  moveTo({
+                    kind: 'agent-sessions',
+                    ...(agent === undefined ? {} : { agent }),
+                    ...(session === undefined ? {} : { session }),
+                  })
+                }
+              />
+            ) : welcoming ? (
+              <Welcome
+                model={model}
+                guard={guard}
+                onModel={() => {
+                  moveTo({ kind: 'model' })
+                  setPane('talk')
+                }}
+                onConnect={() => {
+                  moveTo({ kind: 'connect' })
+                  setPane('talk')
+                }}
+                onCreated={(created) => {
+                  setSpaces((held) => [...held, created])
+                  enterSpace(created.id)
+                }}
+              />
+            ) : place.kind === 'home' ? (
+              listed ? (
+                <HomeOverview
+                  spaces={spaces}
+                  currentSpaceId={spaceId}
+                  model={model}
+                  version={learned}
+                  onOpen={(target) => {
+                    moveTo(target)
+                    setPane('talk')
+                  }}
                 />
-              </div>
-            )
-          ) : place.kind === 'space' ? (
-            planLoaded ? (
+              ) : (
+                <p className="working" role="status">
+                  正在打开…
+                </p>
+              )
+            ) : commons ? (
+              <Commons
+                me={me.actorId}
+                spaces={spaces}
+                current={spaceId}
+                dimensions={understanding.dimensions}
+                opened={publication}
+                onOpen={(id) =>
+                  go(
+                    id === undefined ? { kind: 'commons' } : { kind: 'commons', publication: id },
+                    panel,
+                  )
+                }
+                onChanged={decided}
+                onOpenNode={(space, node) => {
+                  go({ kind: 'understanding', space, node }, {})
+                  setPane('talk')
+                }}
+              />
+            ) : lostSpace ? null : place.kind === 'materials' ||
+              place.kind === 'review' ||
+              place.kind === 'understanding' ? (
+              !planLoaded || space === undefined ? (
+                <p className="working" role="status">
+                  正在打开…
+                </p>
+              ) : place.kind === 'materials' ? (
+                <MaterialsPage
+                  space={space}
+                  materials={materials}
+                  open={panel.material}
+                  me={me}
+                  guard={guard}
+                  onChanged={refreshMaterials}
+                  onImported={madeFromThread}
+                  onOpenReview={() => moveTo({ kind: 'review', space: space.id })}
+                  onOpenAgentSessions={() => moveTo({ kind: 'agent-sessions' })}
+                  onOpen={(material) => {
+                    showPanel({ ...panel, material: material.id })
+                    setPane('side')
+                  }}
+                />
+              ) : place.kind === 'review' ? (
+                <div className="page review">
+                  <h2 className="space-title">待确认</h2>
+                  <p className="hint page-hint">
+                    这些是从对话里提出来的理解。只有你确认的才会成为你的理解，Agent 不能替你确认。
+                  </p>
+                  <PendingList
+                    pending={understanding.pending}
+                    space={place.space}
+                    spaceName={space.name}
+                    heldNodes={understanding.nodes}
+                    guard={guard}
+                    onDecided={decided}
+                  />
+                </div>
+              ) : (
+                <div className="page understanding">
+                  <h2 className="space-title">我的理解</h2>
+                  {understanding.nodes.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={exportingNotes}
+                      onClick={() => exportNotes(place.space)}
+                    >
+                      {exportingNotes ? '正在导出…' : '导出为 Markdown 笔记'}
+                    </button>
+                  )}
+                  <UnderstandingPanel
+                    space={place.space}
+                    understanding={understanding}
+                    selected={selectedNode}
+                    simulated={model?.source === 'none' || model?.simulated === true}
+                    guard={guard}
+                    onSelect={(node) =>
+                      moveTo(
+                        node === undefined
+                          ? { kind: 'understanding', space: place.space }
+                          : { kind: 'understanding', space: place.space, node },
+                      )
+                    }
+                    onChanged={decided}
+                    onJump={jumpTo}
+                  />
+                </div>
+              )
+            ) : place.kind === 'space' ? (
+              planLoaded ? (
+                <Outcomes
+                  space={place.space}
+                  name={space?.name ?? ''}
+                  focus={undefined}
+                  version={learned}
+                  blocks={library.blocks}
+                  pending={understanding.pending}
+                  held={understanding.nodes}
+                  resume={
+                    resume === undefined
+                      ? undefined
+                      : { label: resume.label, open: () => moveTo(resume.to) }
+                  }
+                  onNewThread={() => moveTo({ kind: 'new', space: place.space })}
+                  onReview={() => moveTo({ kind: 'review', space: place.space })}
+                  onOpenThread={(thread) => jumpTo(thread, undefined)}
+                />
+              ) : (
+                <p className="working" role="status">
+                  正在打开…
+                </p>
+              )
+            ) : planId === undefined ? (
+              <Conversation
+                space={space}
+                hasMaterial={materials.length > 0}
+                understanding={understanding}
+                agent={agent}
+                thread={threadId}
+                branchOf={branchOf(sessions, threadId)}
+                branches={sessions.filter((session) => session.parent?.thread === threadId)}
+                chips={branchLines(sessions, threadId)}
+                onOpenThread={openThread}
+                onForkPoint={(parent) => jumpTo(parent.thread, parent.turn)}
+                onRewind={(turn) => {
+                  void rewindAt(turn)
+                }}
+                onForkAt={(turn) => {
+                  void forkAt(turn)
+                }}
+                references={[
+                  ...materials.map((material) => ({
+                    id: `material:${material.id}`,
+                    label: material.title,
+                    note: '材料',
+                  })),
+                  ...understanding.nodes.map((node) => ({
+                    id: `node:${node.nodeId}`,
+                    label: node.label,
+                    note: '理解',
+                  })),
+                ]}
+                rewound={rewound}
+                editRequest={editRequest}
+                onEditConsumed={() => setEditRequest(undefined)}
+                onRestore={() => {
+                  void restoreTurns()
+                }}
+                turns={turnsOf === threadId ? turns : undefined}
+                asking={asking}
+                pendingText={
+                  pendingAnswer !== undefined &&
+                  pendingAnswer.space === spaceId &&
+                  pendingAnswer.thread === threadId
+                    ? pendingAnswer.text
+                    : undefined
+                }
+                failed={failed}
+                pendingTool={
+                  pendingAnswer !== undefined &&
+                  pendingAnswer.space === spaceId &&
+                  pendingAnswer.thread === threadId
+                    ? pendingAnswer.tool
+                    : undefined
+                }
+                onAsk={ask}
+                onSteer={steer}
+                onFollowUp={followUp}
+                onCite={cite}
+                onCandidates={(reply) => makeCandidates(threadId, reply)}
+                onMaterials={() => {
+                  if (spaceId !== undefined) moveTo({ kind: 'materials', space: spaceId })
+                }}
+                onAllMaterials={() => moveTo({ kind: 'all-materials' })}
+                extract={
+                  <ExtractFromThread space={spaceId} thread={threadId} onMade={madeFromThread} />
+                }
+                {...(place.kind === 'thread' && askSeed !== undefined
+                  ? { seed: askSeed, onSeedUsed: clearSeed }
+                  : {})}
+              />
+            ) : planInView?.origin === 'host' && spaceId !== undefined ? (
               <Outcomes
-                space={place.space}
+                space={spaceId}
                 name={space?.name ?? ''}
-                focus={undefined}
+                focus={planId}
                 version={learned}
                 blocks={library.blocks}
                 pending={understanding.pending}
                 held={understanding.nodes}
-                resume={
-                  resume === undefined
-                    ? undefined
-                    : { label: resume.label, open: () => moveTo(resume.to) }
-                }
-                onNewThread={() => moveTo({ kind: 'new', space: place.space })}
-                onReview={() => moveTo({ kind: 'review', space: place.space })}
+                resume={undefined}
+                onNewThread={() => moveTo({ kind: 'new', space: spaceId })}
+                onReview={() => moveTo({ kind: 'review', space: spaceId })}
                 onOpenThread={(thread) => jumpTo(thread, undefined)}
               />
-            ) : (
+            ) : !planLoaded ? (
+              // Which view a plan gets depends on who made it, and that is not known until the plans arrive.
               <p className="working" role="status">
                 正在打开…
               </p>
-            )
-          ) : planId === undefined ? (
-            <Conversation
-              space={space}
-              hasMaterial={materials.length > 0}
-              understanding={understanding}
-              agent={agent}
-              thread={threadId}
-              branchOf={branchOf(sessions, threadId)}
-              branches={sessions.filter((session) => session.parent?.thread === threadId)}
-              chips={branchLines(sessions, threadId)}
-              onOpenThread={openThread}
-              onForkPoint={(parent) => jumpTo(parent.thread, parent.turn)}
-              onRewind={(turn) => {
-                void rewindAt(turn)
-              }}
-              onForkAt={(turn) => {
-                void forkAt(turn)
-              }}
-              references={[
-                ...materials.map((material) => ({
-                  id: `material:${material.id}`,
-                  label: material.title,
-                  note: '材料',
-                })),
-                ...understanding.nodes.map((node) => ({
-                  id: `node:${node.nodeId}`,
-                  label: node.label,
-                  note: '理解',
-                })),
-              ]}
-              rewound={rewound}
-              editRequest={editRequest}
-              onEditConsumed={() => setEditRequest(undefined)}
-              onRestore={() => {
-                void restoreTurns()
-              }}
-              turns={turnsOf === threadId ? turns : undefined}
-              asking={asking}
-              pendingText={
-                pendingAnswer !== undefined &&
-                pendingAnswer.space === spaceId &&
-                pendingAnswer.thread === threadId
-                  ? pendingAnswer.text
-                  : undefined
-              }
-              failed={failed}
-              pendingTool={
-                pendingAnswer !== undefined &&
-                pendingAnswer.space === spaceId &&
-                pendingAnswer.thread === threadId
-                  ? pendingAnswer.tool
-                  : undefined
-              }
-              onAsk={ask}
-              onSteer={steer}
-              onFollowUp={followUp}
-              onCite={cite}
-              onCandidates={(reply) => makeCandidates(threadId, reply)}
-              onMaterials={() => {
-                if (spaceId !== undefined) moveTo({ kind: 'materials', space: spaceId })
-              }}
-              onAllMaterials={() => moveTo({ kind: 'all-materials' })}
-              extract={
-                <ExtractFromThread space={spaceId} thread={threadId} onMade={madeFromThread} />
-              }
-              {...(place.kind === 'thread' && askSeed !== undefined
-                ? { seed: askSeed, onSeedUsed: clearSeed }
-                : {})}
-            />
-          ) : planInView?.origin === 'host' && spaceId !== undefined ? (
-            <Outcomes
-              space={spaceId}
-              name={space?.name ?? ''}
-              focus={planId}
-              version={learned}
-              blocks={library.blocks}
-              pending={understanding.pending}
-              held={understanding.nodes}
-              resume={undefined}
-              onNewThread={() => moveTo({ kind: 'new', space: spaceId })}
-              onReview={() => moveTo({ kind: 'review', space: spaceId })}
-              onOpenThread={(thread) => jumpTo(thread, undefined)}
-            />
-          ) : !planLoaded ? (
-            // Which view a plan gets depends on who made it, and that is not known until the plans arrive.
-            <p className="working" role="status">
-              正在打开…
-            </p>
-          ) : planInView === undefined ? (
-            <p className="banner banner-error" role="alert">
-              这个空间里没有这份学习计划。可以从左边选一份。
-            </p>
-          ) : (
-            <PlanView
-              plan={planId}
-              space={spaceId}
-              heldNodes={understanding.nodes}
-              materials={materials}
-              blocks={library.blocks}
-              workflows={library.workflows}
-              notice={planNotice}
-              guard={guard}
-              onChanged={() => {
-                setLearned((held) => held + 1)
-                if (spaceId !== undefined) {
-                  guard(async () => setPlans((await api.plans(spaceId)).plans))
+            ) : planInView === undefined ? (
+              <p className="banner banner-error" role="alert">
+                这个空间里没有这份学习计划。可以从左边选一份。
+              </p>
+            ) : (
+              <PlanView
+                plan={planId}
+                space={spaceId}
+                heldNodes={understanding.nodes}
+                materials={materials}
+                blocks={library.blocks}
+                workflows={library.workflows}
+                notice={planNotice}
+                guard={guard}
+                onChanged={() => {
+                  setLearned((held) => held + 1)
+                  if (spaceId !== undefined) {
+                    guard(async () => setPlans((await api.plans(spaceId)).plans))
+                  }
+                }}
+                onCite={cite}
+                onCandidates={makeCandidates}
+                onOpenMaterial={(material) => {
+                  showPanel({ ...panel, material: material.id })
+                  setPane('side')
+                }}
+                onSavedUnderstanding={decided}
+                onShowOverview={() => {
+                  if (spaceId !== undefined) moveTo({ kind: 'space', space: spaceId })
+                }}
+                extract={
+                  <ExtractFromThread
+                    space={spaceId}
+                    thread={threadInView}
+                    onMade={madeFromThread}
+                  />
                 }
-              }}
-              onCite={cite}
-              onCandidates={makeCandidates}
-              onOpenMaterial={(material) => {
-                showPanel({ ...panel, material: material.id })
-                setPane('side')
-              }}
-              onSavedUnderstanding={decided}
-              onShowOverview={() => {
-                if (spaceId !== undefined) moveTo({ kind: 'space', space: spaceId })
-              }}
-              extract={
-                <ExtractFromThread space={spaceId} thread={threadInView} onMade={madeFromThread} />
-              }
-            />
-          )}
+              />
+            )}
+          </Suspense>
         </main>
         <Side
           source={source}
@@ -1627,44 +1697,46 @@ function Desk({
             setPane('talk')
           }}
         />
-        {railAllowed && spaceId !== undefined && (
-          <Rail
-            understanding={understanding}
-            thread={threadInView}
-            turns={turnsOf === threadInView ? turns : NO_TURNS}
-            sessions={sessions.filter(
-              (session) => !plans.some((plan) => plan.thread === session.id),
-            )}
-            guard={guard}
-            onOpenNode={(node) => moveTo({ kind: 'understanding', space: spaceId, node })}
-            onOpenPending={() => moveTo({ kind: 'review', space: spaceId })}
-            full={railFull}
-            onToggleFull={() => {
-              setRailFull((open) => !open)
-              setRailOpen(true)
-              keep(RAIL, 'open')
-              setPane('rail')
-            }}
-            onClose={() => {
-              setRailFull(false)
-              setRailOpen(false)
-              keep(RAIL, 'closed')
-              setPane('talk')
-            }}
-            onAskAbout={askAbout}
-            onJump={jumpTo}
-            onOpenThread={openThread}
-            onTidy={tidyThread}
-            outline={shownOutline}
-            layers={library.layers}
-            blocks={library.blocks}
-            workflows={library.workflows}
-            onSaveFlow={async (title, blocks) => {
-              const saved = await api.saveFlow(title, blocks)
-              setLibrary((held) => ({ ...held, workflows: saved.workflows }))
-            }}
-          />
-        )}
+        <Suspense fallback={null}>
+          {railAllowed && spaceId !== undefined && (
+            <Rail
+              understanding={understanding}
+              thread={threadInView}
+              turns={turnsOf === threadInView ? turns : NO_TURNS}
+              sessions={sessions.filter(
+                (session) => !plans.some((plan) => plan.thread === session.id),
+              )}
+              guard={guard}
+              onOpenNode={(node) => moveTo({ kind: 'understanding', space: spaceId, node })}
+              onOpenPending={() => moveTo({ kind: 'review', space: spaceId })}
+              full={railFull}
+              onToggleFull={() => {
+                setRailFull((open) => !open)
+                setRailOpen(true)
+                keep(RAIL, 'open')
+                setPane('rail')
+              }}
+              onClose={() => {
+                setRailFull(false)
+                setRailOpen(false)
+                keep(RAIL, 'closed')
+                setPane('talk')
+              }}
+              onAskAbout={askAbout}
+              onJump={jumpTo}
+              onOpenThread={openThread}
+              onTidy={tidyThread}
+              outline={shownOutline}
+              layers={library.layers}
+              blocks={library.blocks}
+              workflows={library.workflows}
+              onSaveFlow={async (title, blocks) => {
+                const saved = await api.saveFlow(title, blocks)
+                setLibrary((held) => ({ ...held, workflows: saved.workflows }))
+              }}
+            />
+          )}
+        </Suspense>
         <nav className="switcher" aria-label="切换页面">
           <button
             type="button"
@@ -2311,10 +2383,15 @@ function Conversation(props: {
   const picker = useRef<HTMLInputElement>(null)
   const end = useRef<HTMLDivElement>(null)
   const swipe = useLineSwipe(props.chips, (thread, move) => props.onOpenThread(thread, move))
+  // The turns' renderer starts loading with the page, so a first answer does not wait for it.
+  const [rendererReady, setRendererReady] = useState(false)
+  useEffect(() => {
+    void PAGES.turns().then(() => setRendererReady(true))
+  }, [])
 
   useEffect(() => {
     end.current?.scrollIntoView?.({ block: 'end' })
-  }, [turns.length, asking, failed])
+  }, [turns.length, asking, failed, rendererReady])
 
   useEffect(() => {
     if (props.seed === undefined) return
@@ -2477,7 +2554,7 @@ function Conversation(props: {
           </p>
         )}
         {turns.length > 0 && props.extract}
-        {own.map(shown)}
+        <Suspense fallback={OPENING}>{own.map(shown)}</Suspense>
         {pendingText === '' && (
           <p className="working" role="status">
             {props.pendingTool === undefined ? '正在回答…' : `正在调用 ${props.pendingTool}`}
@@ -2491,7 +2568,9 @@ function Conversation(props: {
             aria-atomic="false"
             aria-busy="true"
           >
-            <MarkdownPreview text={pendingText} />
+            <Suspense fallback={<p>{pendingText}</p>}>
+              <MarkdownPreview text={pendingText} />
+            </Suspense>
           </div>
         )}
         {failed !== undefined && (

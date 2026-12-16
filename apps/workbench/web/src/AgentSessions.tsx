@@ -12,7 +12,7 @@ import {
   interpretDistillResult,
   type TranscriptImportResult,
 } from './transcriptImport.js'
-import { messageOf } from './Turns.js'
+import { messageOf } from './turnLinks.js'
 
 /**
  * The conversations the agents of this computer keep for themselves, to look through and search. Read only, shown
