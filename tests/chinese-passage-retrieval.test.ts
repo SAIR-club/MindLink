@@ -1,7 +1,9 @@
 import { CognitiveSession } from '@episteme/application'
 import {
   chunkText,
+  chapterAt,
   counterparts,
+  glossaryIn,
   MaterialStore,
   onTopic,
   parseMaterial,
@@ -54,6 +56,15 @@ import { describe, expect, it } from 'vitest'
  * the textbook pairs with English (`语言建模`, `分离梯度`, `常规截断`); `$\beta_1$` read also as `beta1`; the
  * Chinese spelling weighing 1.5 times the question's own words rather than half, and generic words half. Chinese and
  * single-term questions kept their numbers.
+ *
+ * The four English misses left then went to 30 of 30, the ten to 10 of 10, on the chapters as eight files, one and
+ * two; the 34 Chinese questions stayed or rose to 34 of 34, the 41 unanswerable stayed at none answered and no
+ * exercise ranked first. `why use multiple attention heads` met `多头注意力` once the glossary knew that spelling;
+ * `random sampling vs sequential partitioning` met `随机抽样`, the textbook's other spelling. `why does Adam need
+ * bias correction` is answered by `初始偏差`: a shorter term inside an English one (`bias` in `bias correction`)
+ * counts when the term's Chinese is built on it, and a material that matched only a generic word or a name in code
+ * no longer takes a place from the one the question is about. `why do RNNs suffer from vanishing gradients` is
+ * answered by a passage that writes only `梯度消失`, in the chapter about `循环神经网络`.
  *
  * The notes in `chinese-study-notes` are short paraphrases written for this test, with the same mix of prose,
  * formulas and code.
@@ -131,9 +142,10 @@ describe('English terms reach Chinese passages', () => {
     expect(counterparts('perplexity 怎么理解')).toEqual([
       { found: 'perplexity', chinese: ['困惑度'] },
     ])
-    // `attention` inside `self-attention` is the one term `自注意力`, not also `注意力`.
-    expect(counterparts('self-attention 的复杂度').map((term) => term.chinese)).toEqual([
-      ['自注意力'],
+    // `attention` inside `self-attention` is the one term `自注意力`, not also `注意力`, which is only a part of it.
+    expect(counterparts('self-attention 的复杂度')).toEqual([
+      { found: 'self-attention', chinese: ['自注意力'] },
+      { found: 'attention', chinese: ['注意力'], part: true },
     ])
     // A question that already writes the term in Chinese needs nothing added.
     expect(counterparts('Adam 为什么要做偏差校正（bias correction）')).toEqual([])
@@ -156,6 +168,15 @@ describe('English terms reach Chinese passages', () => {
 })
 
 describe('Chinese notes are cut into passages', () => {
+  it('reads a book joined into one file as its chapters', () => {
+    const text = '# 甲\n\n甲。\n\n## 甲一\n\n甲一。\n\n```python\n# 不是标题\n```\n\n# 乙\n\n乙。'
+    const at = text.indexOf('甲一。')
+    expect(text.slice(chapterAt(text, at).start, chapterAt(text, at).end)).toBe(
+      text.slice(0, text.indexOf('# 乙')),
+    )
+    expect(chapterAt('没有标题。', 2)).toEqual({ start: 0, end: 5 })
+  })
+
   it('does not take a comment in code for a heading', () => {
     const text = '# 掩蔽\n\n说明。\n\n```python\n# 有效长度以外的位置\nmask = x\n```\n\n后文。'
     expect(chunkText(text).map((chunk) => chunk.section)).toEqual(['掩蔽'])
@@ -169,6 +190,28 @@ describe('Chinese notes are cut into passages', () => {
     expect(
       passages.filter((chunk) => chunk.section === '甲').every((c) => !c.text.includes('乙')),
     ).toBe(true)
+  })
+})
+
+describe('A space of several files', () => {
+  it('leaves the file a question is about its places when the others match only a generic word', async () => {
+    const session = await CognitiveSession.open({ scene: workbenchScene })
+    const store = await MaterialStore.open(session.sceneLog('materials'))
+    const filler = '训练时每一步都按小批量更新参数，再记录损失的变化。'.repeat(20)
+    const adam = Array.from(
+      { length: 6 },
+      (_, index) => `## 第${index + 1}节\n\nAdam 的偏差校正让早期的步长不至于太小。${filler}`,
+    )
+    const add = async (title: string, text: string) => {
+      const parsed = await parseMaterial(`${title}.md`, Buffer.from(text))
+      await store.add({ owner: 'me', space: 's', title, parsed, at: 0 })
+    }
+    await add('adam', adam.join('\n\n'))
+    for (const title of ['rnn', 'cnn', 'mlp', 'gan']) {
+      await add(title, `## ${title}\n\nWe need more data here. ${filler}`)
+    }
+    const hits = store.search('me', 's', 'why does Adam need bias correction')
+    expect(hits.filter((hit) => hit.material.title === 'adam').length).toBeGreaterThan(3)
   })
 })
 
@@ -421,13 +464,14 @@ describe('English questions over Chinese passages', () => {
   })
 
   it('knows the plural of a term and the textbook spellings of its terms', () => {
+    // Not `注意力头`, one head: `多头注意力` is not built on it, so it is not even a part of the term.
     expect(counterparts('why use multiple attention heads')).toEqual([
-      { found: 'attention heads', chinese: ['注意力头'] },
+      { found: 'multiple attention heads', chinese: ['多头注意力'] },
     ])
     expect(
-      counterparts('why is Laplace smoothing a poor fit for language modeling').map(
-        (term) => term.chinese,
-      ),
+      counterparts('why is Laplace smoothing a poor fit for language modeling')
+        .filter((term) => term.part !== true)
+        .map((term) => term.chinese),
     ).toEqual([['拉普拉斯平滑'], ['语言模型', '语言建模']])
     expect(
       counterparts('why detach gradients in an RNN').map((term) => term.chinese),
@@ -453,6 +497,55 @@ describe('English questions over Chinese passages', () => {
       chunk: { text: '循环神经网络中矩阵的高次幂会以梯度消失或梯度爆炸的形式表现。' },
     }
     expect(onTopic('why do RNNs suffer from vanishing gradients', [answer])).toEqual([answer])
+  })
+
+  it('counts a shorter term whose Chinese the term is built on, once, when the passage lacks the term', () => {
+    expect(counterparts('why does Adam need bias correction')).toEqual([
+      { found: 'bias correction', chinese: ['偏差校正', '偏差修正', '偏置校正'] },
+      { found: 'bias', chinese: ['偏差', '偏置'], part: true },
+    ])
+    const explained = '如果我们初始化$\\mathbf{v}_0 = 0$，Adam算法就会获得一个相当大的初始偏差。'
+    expect(sharedWords('why does Adam need bias correction', explained)).toEqual({
+      found: 2,
+      of: 4,
+    })
+    expect(sharedTerms('why does Adam need bias correction', explained)).toBe(2)
+    // Written whole, the term is still one, not also its part.
+    expect(sharedTerms('why does Adam need bias correction', 'Adam 的偏差校正')).toBe(2)
+    expect(sharedTerms('what is bias correction', '偏差校正，偏差校正')).toBe(1)
+  })
+
+  it('does not take a word inside a name in code for a term', () => {
+    expect(glossaryIn('v_bias_corr 是怎么算的')).toEqual([])
+    expect(counterparts('what does v_bias_corr hold')).toEqual([])
+    // A name that only ends in `_` is still the term.
+    expect(glossaryIn('call detach_() on the state').map((match) => match.text)).toEqual(['detach'])
+  })
+
+  it('knows the textbook spellings of sampling a long sequence', () => {
+    const sequential =
+      '### 顺序分区\n\n除了对原始序列可以随机抽样外，我们还可以保证两个相邻的小批量中的子序列在原始序列上也是相邻的。'
+    const question = 'what is the difference between random sampling and sequential partitioning'
+    expect(sharedTerms(question, sequential)).toBe(2)
+    expect(onTopic(question, [{ chunk: { text: sequential } }])).toHaveLength(1)
+  })
+
+  it('lets the chapter a passage is in supply the other term of the question', () => {
+    const question = 'why do RNNs suffer from vanishing gradients'
+    const analysis = '矩阵的幂中，小于1的特征值将会消失，表现形式为梯度消失或梯度爆炸。'
+    const chapter = (topic: string) =>
+      `# 通过时间反向传播\n\n${`${topic}的梯度要沿时间步反向传播。`.repeat(5)}\n\n## 细节\n\n${analysis}`
+    const hit = (text: string) => ({
+      chunk: { text: analysis, start: text.indexOf(analysis) },
+      material: { text },
+    })
+    const about = hit(chapter('循环神经网络'))
+    expect(onTopic(question, [about])).toEqual([about])
+    // A chapter on something else, though the file holds the term in another chapter.
+    const joined = `# 循环神经网络\n\n${'循环神经网络，'.repeat(6)}\n\n${chapter('卷积神经网络')}`
+    expect(onTopic(question, [hit(joined)])).toEqual([])
+    // Without the chapter, one shared term is not enough.
+    expect(onTopic(question, [{ chunk: { text: analysis } }])).toEqual([])
   })
 
   it('ranks the Chinese prose on a term above code that writes a generic word of the question', async () => {
