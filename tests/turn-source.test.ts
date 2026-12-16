@@ -175,7 +175,7 @@ describe('on one machine', () => {
     it('does not guess when nobody knows who wrote the words', async () => {
       const space = await newSpace()
       const thread = await scopedThread(space)
-      const turn = await say(thread)
+      const turn = await say(thread, undefined, { text: '位置编码不能省略' })
       expect((await offered(space, thread, turn.id))?.wordsBy).toBe('unrecorded')
     })
 

@@ -72,7 +72,7 @@ describe('exporting and importing a graph', () => {
       })
       const asked = await call<{ thread: string; turn: string }>('/scene/workbench/ask', {
         space: space.id,
-        question: '位置编码有什么用',
+        question: '位置编码告诉模型词的顺序',
       })
       const offered = await call<{ suggestions: readonly { id: string }[] }>(
         '/scene/workbench/candidates/turn',
