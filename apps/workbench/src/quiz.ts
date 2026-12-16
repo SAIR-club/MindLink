@@ -226,8 +226,9 @@ export function quizRoutes(options: QuizOptions): readonly SceneRoute[] {
       const nodes = stillHeld(heldNodes(view, space.id))
       return { standings: [...standingsIn(view, space.id, nodes).values()] }
     }),
-    // What the person confirmed here, as Anki cards: their own items only, each tagged with how it stands.
-    route('GET', '/understanding/anki', ({ view, writes, query }) => {
+    // What the person confirmed here, as Anki cards: their own items only, each tagged with how it stands. An item
+    // that quotes nothing gets the passage its quiz question is cut from, so a card is never only its front.
+    route('GET', '/understanding/anki', async ({ view, writes, query }) => {
       const space = spaceOf(view, required(query, 'space'))
       const nodes = stillHeld(heldNodes(view, space.id)).filter(
         (node) => node.author === writes.actor && node.adoptedFrom === undefined,
@@ -236,16 +237,18 @@ export function quizRoutes(options: QuizOptions): readonly SceneRoute[] {
       return buildAnkiExport({
         spaceName: space.name,
         onlyShaky: query.get('only') === 'shaky',
-        items: nodes.map((node) => {
-          const quotes = quotesOf(view, node)
-          const cloze = clozeIn(node.label, quotes)
-          return {
-            label: node.label,
-            quotes,
-            status: standings.get(node.nodeId)?.status ?? 'untested',
-            ...(cloze === undefined ? {} : { cloze }),
-          }
-        }),
+        items: await Promise.all(
+          nodes.map(async (node) => {
+            const quotes = await groundOf(view, writes, space.id, node)
+            const cloze = clozeIn(node.label, quotes)
+            return {
+              label: node.label,
+              quotes,
+              status: standings.get(node.nodeId)?.status ?? 'untested',
+              ...(cloze === undefined ? {} : { cloze }),
+            }
+          }),
+        ),
       })
     }),
     // A round of questions on what the person confirmed: all of it, a selection, one part of the material, or only
