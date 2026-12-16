@@ -64,6 +64,11 @@ export interface QuizStanding {
   /** Judged answers that count. */
   readonly answered: number
   readonly lastAt?: number
+  /**
+   * When it was last practised: the latest answer of any kind, also one the person disputed or nobody judged. Sets the
+   * order of a round only; it is no schedule and nothing reminds anyone of it.
+   */
+  readonly practicedAt?: number
 }
 
 /** A choice or a blank is checked; a free answer has the model's estimate, or nothing when it gave none. */
@@ -83,25 +88,31 @@ export function standingOf(
   attempts: readonly QuizAttempt[],
   disputed: ReadonlySet<string> = new Set(),
 ): QuizStanding {
-  const judged = attempts
-    .filter((attempt) => attempt.node === node && !disputed.has(attempt.id))
-    .filter((attempt) => outcomeOf(attempt) !== undefined)
+  const answered = attempts
+    .filter((attempt) => attempt.node === node && attempt.answeredAt !== undefined)
     .sort((left, right) => (left.answeredAt ?? 0) - (right.answeredAt ?? 0))
+  const practicedAt = answered.at(-1)?.answeredAt
+  const practiced = practicedAt === undefined ? {} : { practicedAt }
+  const judged = answered
+    .filter((attempt) => !disputed.has(attempt.id))
+    .filter((attempt) => outcomeOf(attempt) !== undefined)
   const latest = judged.at(-1)
-  if (latest === undefined) return { node, status: 'untested', answered: 0 }
+  if (latest === undefined) return { node, status: 'untested', answered: 0, ...practiced }
   return {
     node,
     status: outcomeOf(latest) === 'correct' ? 'steady' : 'shaky',
     answered: judged.length,
     ...(latest.answeredAt === undefined ? {} : { lastAt: latest.answeredAt }),
+    ...practiced,
   }
 }
 
 const RANK: Readonly<Record<QuizStatus, number>> = { shaky: 0, untested: 1, steady: 2 }
 
 /**
- * Shaky first, then never tested, then the rest. Within each, the one answered longest ago first; untested ones keep
- * the order they came in.
+ * Shaky first, then never tested, then the rest. Within each, the one practised longest ago first, so the steady items
+ * not seen for longest come before the ones just answered; ones never answered keep the order they came in. Only an order:
+ * nothing is scheduled and nobody is reminded.
  */
 export function quizOrder<T extends { readonly nodeId: string }>(
   nodes: readonly T[],
@@ -114,7 +125,8 @@ export function quizOrder<T extends { readonly nodeId: string }>(
     .sort(
       (left, right) =>
         RANK[left.standing.status] - RANK[right.standing.status] ||
-        (left.standing.lastAt ?? 0) - (right.standing.lastAt ?? 0) ||
+        (left.standing.practicedAt ?? left.standing.lastAt ?? 0) -
+          (right.standing.practicedAt ?? right.standing.lastAt ?? 0) ||
         left.index - right.index,
     )
     .map(({ node }) => node)

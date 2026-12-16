@@ -279,3 +279,62 @@ export function sharedWords(
   }
   return { found: Math.min(found, wanted.size), of: wanted.size }
 }
+
+/** A glossary term written in a text: where, as the text spells it, and every spelling the term has. */
+export interface GlossaryMatch {
+  readonly text: string
+  readonly at: number
+  readonly spellings: readonly string[]
+}
+
+const spellingsOfTerm = (term: Term): readonly string[] => [...term.english, ...term.chinese]
+
+/**
+ * The glossary terms a text writes, in either language, in order. Where two overlap, the longer one stands
+ * (`缩放点积注意力`, not the `注意力` inside it), so each place in the text is one term.
+ */
+export function glossaryIn(text: string): readonly GlossaryMatch[] {
+  const plain = text.toLowerCase()
+  const found: { readonly at: number; readonly end: number; readonly term: Term }[] = []
+  for (const term of ALL) {
+    for (const form of term.chinese) {
+      for (let at = plain.indexOf(form); at !== -1; at = plain.indexOf(form, at + form.length)) {
+        found.push({ at, end: at + form.length, term })
+      }
+    }
+    for (const pattern of term.patterns) {
+      for (const match of plain.matchAll(new RegExp(pattern.source, 'gu'))) {
+        found.push({ at: match.index, end: match.index + match[0].length, term })
+      }
+    }
+  }
+  const kept: typeof found = []
+  for (const match of found.sort((left, right) => right.end - right.at - (left.end - left.at))) {
+    if (kept.some((held) => match.at < held.end && held.at < match.end)) continue
+    kept.push(match)
+  }
+  return kept
+    .sort((left, right) => left.at - right.at)
+    .map(({ at, end, term }) => ({
+      text: text.slice(at, end),
+      at,
+      spellings: spellingsOfTerm(term),
+    }))
+}
+
+/**
+ * Every spelling, in both languages, of the glossary terms a word is one spelling of: `注意力` gives `attention`
+ * too. Empty for a word the glossary does not hold.
+ */
+export function spellingsOf(word: string): readonly string[] {
+  const plain = normalized(word).trim()
+  if (plain === '') return []
+  const spellings = new Set<string>()
+  for (const term of ALL) {
+    const spelt =
+      term.chinese.includes(plain) ||
+      term.patterns.some((pattern) => new RegExp(`^(?:${pattern.source})$`, 'u').test(plain))
+    if (spelt) for (const form of spellingsOfTerm(term)) spellings.add(form)
+  }
+  return [...spellings]
+}
