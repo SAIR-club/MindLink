@@ -1,4 +1,11 @@
-import { tokenize, type ModelClient, type ModelMessage, type ModelReply } from '@mindlink/workbench'
+import {
+  stoppedFailure,
+  tokenize,
+  type CompletionOptions,
+  type ModelClient,
+  type ModelMessage,
+  type ModelReply,
+} from '@mindlink/workbench'
 
 /** Models that think aloud put it in these tags. It is not the answer. */
 const SENTENCE = /[^。！？.!?\n]+[。！？.!?]?/g
@@ -12,8 +19,50 @@ const SENTENCE = /[^。！？.!?\n]+[。！？.!?]?/g
 export class SimulatedModel implements ModelClient {
   readonly name = 'simulated'
   readonly simulated = true
+  /** How many calls were cancelled through their signal while still writing. */
+  aborts = 0
 
-  complete(messages: readonly ModelMessage[]): Promise<ModelReply> {
+  /**
+   * `chunkMs` writes the reply a few characters at a time, like a slow real model, and honours the call's signal.
+   * `rewrite` changes the reply before it is written, for a reply that cites a passage it was never offered.
+   */
+  constructor(
+    private readonly pace: {
+      readonly chunkMs?: number
+      readonly rewrite?: (reply: string) => string
+    } = {},
+  ) {}
+
+  async complete(
+    messages: readonly ModelMessage[],
+    options?: CompletionOptions,
+  ): Promise<ModelReply> {
+    const text = (this.pace.rewrite ?? ((reply: string) => reply))(this.reply(messages))
+    const chunkMs = this.pace.chunkMs
+    if (chunkMs === undefined) return { text }
+    const signal = options?.signal
+    let soFar = ''
+    for (const chunk of text.match(/[\s\S]{1,3}/gu) ?? []) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          signal?.removeEventListener('abort', abort)
+          resolve()
+        }, chunkMs)
+        const abort = (): void => {
+          clearTimeout(timer)
+          this.aborts += 1
+          reject(stoppedFailure())
+        }
+        if (signal?.aborted === true) abort()
+        else signal?.addEventListener('abort', abort, { once: true })
+      })
+      soFar += chunk
+      options?.onText?.(soFar)
+    }
+    return { text }
+  }
+
+  private reply(messages: readonly ModelMessage[]): string {
     const last = messages.at(-1)?.content ?? ''
     const question = /<question>([\s\S]*?)<\/question>/.exec(last)?.[1] ?? ''
     const wanted = new Set(tokenize(question))
@@ -28,11 +77,11 @@ export class SimulatedModel implements ModelClient {
       }
       if (best.hits > 0) picks.push({ n: match[1] ?? '', ...best })
     }
-    if (picks.length === 0) return Promise.resolve({ text: '[证据不足]' })
+    if (picks.length === 0) return '[证据不足]'
     const lines = picks
       .sort((left, right) => right.hits - left.hits)
       .slice(0, 2)
       .map(({ n, sentence }) => `${sentence}[${n}]`)
-    return Promise.resolve({ text: lines.join('\n') })
+    return lines.join('\n')
   }
 }

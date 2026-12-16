@@ -316,6 +316,8 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
   const now = options.now ?? Date.now
   const organizer = organizerRoutes({ model, now })
   const controls = new Map<string, LiveControl>()
+  /** Answers still being written, by stream id, so the person can stop one. */
+  const stops = new Map<string, AbortController>()
   const library = options.library ?? BUILT_IN_LIBRARY
   const problems = libraryProblems(library)
   if (problems.length > 0) throw new Error(`Invalid learning library: ${problems.join('; ')}`)
@@ -365,6 +367,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     onTool?: (label: string) => void,
     onToolUpdate?: (label: string, detail: string) => void,
     controlId?: string,
+    signal?: AbortSignal,
   ) {
     const space = openSpaceOf(view, text(body, 'space'))
     const asked = text(body, 'question', MAX_QUESTION).trim()
@@ -518,6 +521,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
               },
             }),
         sessionId: threadId,
+        ...(signal === undefined ? {} : { signal }),
       })
       // Pointed to after the answer is made, so the model never reads another space.
       const elsewhere = elsewhereFor(view, space.id, question)
@@ -937,20 +941,36 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       '/ask/stream',
       (context) => {
         const id = randomUUID().replaceAll('-', '').slice(0, 32)
-        return sseResponse(async (sink) => {
-          sink.send('open', { id })
-          const result = await ask(
-            context,
-            (text) => sink.send('text', { text }),
-            (tool) => sink.send('tool', { tool }),
-            (tool, detail) => sink.send('tool', { tool, detail }),
-            id,
-          )
-          sink.send('done', result)
+        return sseResponse(async (sink, gone) => {
+          // Stopped by the person, or the page went away: either way the model call is cancelled and nothing saved.
+          const stop = new AbortController()
+          stops.set(id, stop)
+          gone.addEventListener('abort', () => stop.abort(), { once: true })
+          try {
+            sink.send('open', { id })
+            const result = await ask(
+              context,
+              (text) => sink.send('text', { text }),
+              (tool) => sink.send('tool', { tool }),
+              (tool, detail) => sink.send('tool', { tool, detail }),
+              id,
+              stop.signal,
+            )
+            sink.send('done', result)
+          } finally {
+            stops.delete(id)
+          }
         })
       },
       IMAGE_BODY,
     ),
+    // The person's: stops an answer still being written. One that already finished stands as it is.
+    route('POST', '/ask/stop', ({ body }) => {
+      const stop = stops.get(text(body, 'id'))
+      if (stop === undefined) return { stopped: false }
+      stop.abort()
+      return { stopped: true }
+    }),
     route('POST', '/ask/steer', async ({ body }) => {
       const control = controls.get(text(body, 'id'))
       if (control === undefined) refuse('not_running', '这次回答已经结束。')

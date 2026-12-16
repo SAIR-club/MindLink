@@ -1,0 +1,281 @@
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { startService, type EpistemeService } from '@episteme/service'
+import {
+  ModelFailure,
+  remoteModel,
+  workbenchProfile,
+  type Answer,
+  type Space,
+} from '@mindlink/workbench'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { rest as restOf } from './rest.js'
+import { SimulatedModel } from './simulated-model.js'
+
+/**
+ * A slow model, as the page meets it: the answer arrives as it is written, the person can stop it, and a timeout or a
+ * dropped connection reads plainly. Citations are still checked on the whole reply before anything is kept.
+ */
+
+let directory: string
+let service: EpistemeService
+const scene = '/scene/workbench'
+const NOTE = '# 位置\n\n位置编码把序列的顺序告诉模型。注意力本身不知道词的先后。\n'
+const QUESTION = '位置编码有什么用'
+
+interface Asked {
+  readonly thread: string
+  readonly turn: string
+  readonly reply?: string
+  readonly answer?: Answer
+  readonly failure?: {
+    readonly code: string
+    readonly message: string
+    readonly retryable: boolean
+  }
+}
+
+const call = <T = Record<string, unknown>>(path: string, body?: unknown) =>
+  restOf<T & { readonly code?: string }>(service.apiUrl, path, body, service.humanToken)
+
+async function startWith(model: SimulatedModel): Promise<Space> {
+  service = await startService({
+    graph: join(directory, 'graph.db'),
+    port: 0,
+    profile: workbenchProfile({ model }),
+  })
+  const space = (await call<{ space: Space }>(`${scene}/spaces`, { name: '机器学习' })).body.space
+  await call(`${scene}/materials`, {
+    space: space.id,
+    fileName: '编码笔记.md',
+    contentBase64: Buffer.from(NOTE).toString('base64'),
+  })
+  return space
+}
+
+/** Opens `/ask/stream` and hands each event over as it arrives, the way the page reads it. */
+async function stream(
+  body: Record<string, unknown>,
+  onEvent: (event: string, data: Record<string, unknown>) => void = () => undefined,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(`${service.apiUrl}${scene}/ask/stream`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${service.humanToken ?? ''}`,
+    },
+    body: JSON.stringify(body),
+    ...(signal === undefined ? {} : { signal }),
+  })
+  expect(response.status).toBe(200)
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return
+    buffer += decoder.decode(value, { stream: true })
+    for (let split = buffer.indexOf('\n\n'); split >= 0; split = buffer.indexOf('\n\n')) {
+      const block = buffer.slice(0, split)
+      buffer = buffer.slice(split + 2)
+      const event = /^event: (.*)$/m.exec(block)?.[1] ?? 'message'
+      const data = /^data: (.*)$/m.exec(block)?.[1]
+      if (data !== undefined) onEvent(event, JSON.parse(data) as Record<string, unknown>)
+    }
+  }
+}
+
+const turnsOf = async (thread: string): Promise<readonly { readonly speaker: string }[]> =>
+  (await call<{ turns: { speaker: string }[] }>(`${scene}/session?thread=${thread}`)).body.turns
+
+async function until(check: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 200 && !check(); tries += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
+describe('a slow answer on the page', () => {
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'mindlink-streaming-'))
+  })
+
+  afterEach(async () => {
+    await service.close()
+    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  })
+
+  it('arrives in order as it is written, and ends as the plain answer', async () => {
+    const model = new SimulatedModel({ chunkMs: 2 })
+    const space = await startWith(model)
+    const plain = (await call<Asked>(`${scene}/ask`, { space: space.id, question: QUESTION })).body
+    expect(plain.answer?.status).toBe('answered')
+
+    const texts: string[] = []
+    let done: Asked | undefined
+    await stream({ space: space.id, question: QUESTION }, (event, data) => {
+      if (event === 'text') texts.push(data['text'] as string)
+      if (event === 'done') done = data as unknown as Asked
+    })
+    expect(texts.length).toBeGreaterThan(3)
+    texts.slice(1).forEach((text, at) => expect(text.startsWith(texts[at] ?? '')).toBe(true))
+    // The preview holds no citation marks: those show only once checked, with the final answer.
+    expect(texts.at(-1)).not.toMatch(/\[\d+\]/)
+    expect(done?.answer).toEqual(plain.answer)
+    expect(texts.at(-1)).toBe(done?.answer?.segments.map((segment) => segment.text).join('\n'))
+  })
+
+  it('stops when the person says so: the model call is cancelled, nothing is kept, and it can be asked again', async () => {
+    const model = new SimulatedModel({ chunkMs: 40 })
+    const space = await startWith(model)
+    let done: Asked | undefined
+    await stream({ space: space.id, question: QUESTION }, (event, data) => {
+      if (event === 'open') {
+        setTimeout(() => void call(`${scene}/ask/stop`, { id: data['id'] }), 100)
+      }
+      if (event === 'done') done = data as unknown as Asked
+    })
+    expect(model.aborts).toBe(1)
+    expect(done?.answer).toBeUndefined()
+    expect(done?.failure).toMatchObject({ code: 'stopped', retryable: true })
+    const kept = await turnsOf(done?.thread ?? '')
+    expect(kept.map((turn) => turn.speaker)).toEqual(['learner'])
+
+    // Asking again answers the same question, without writing it twice.
+    const again = await call<Asked>(`${scene}/ask`, {
+      space: space.id,
+      question: QUESTION,
+      thread: done?.thread,
+      retry: true,
+    })
+    expect(again.body.answer?.status).toBe('answered')
+    expect((await turnsOf(done?.thread ?? '')).map((turn) => turn.speaker)).toEqual([
+      'learner',
+      'agent',
+    ])
+    // An answer that already finished has nothing to stop.
+    expect((await call(`${scene}/ask/stop`, { id: 'gone' })).body).toMatchObject({
+      stopped: false,
+    })
+  })
+
+  it('cancels the model call when the page goes away, and keeps nothing', async () => {
+    const model = new SimulatedModel({ chunkMs: 40 })
+    const space = await startWith(model)
+    const leave = new AbortController()
+    await stream(
+      { space: space.id, question: QUESTION },
+      (event) => {
+        if (event === 'text') leave.abort()
+      },
+      leave.signal,
+    ).catch(() => undefined)
+    await until(() => model.aborts > 0)
+    expect(model.aborts).toBe(1)
+    const sessions = (
+      await call<{ sessions: { id: string }[] }>(`${scene}/sessions?space=${space.id}`)
+    ).body.sessions
+    expect(sessions).toHaveLength(1)
+    expect((await turnsOf(sessions[0]?.id ?? '')).map((turn) => turn.speaker)).toEqual(['learner'])
+  })
+
+  it('checks citations on the whole reply, as before, when one names a passage never offered', async () => {
+    const model = new SimulatedModel({ chunkMs: 1, rewrite: (reply) => `${reply}[9]` })
+    const space = await startWith(model)
+    const plain = (await call<Asked>(`${scene}/ask`, { space: space.id, question: QUESTION })).body
+    expect(plain.answer?.invalidCitations).toEqual([9])
+    let done: Asked | undefined
+    const texts: string[] = []
+    await stream({ space: space.id, question: QUESTION }, (event, data) => {
+      if (event === 'text') texts.push(data['text'] as string)
+      if (event === 'done') done = data as unknown as Asked
+    })
+    expect(texts.some((text) => text.includes('[9]'))).toBe(false)
+    expect(done?.answer).toEqual(plain.answer)
+  })
+})
+
+describe('a slow OpenAI-compatible service', () => {
+  let provider: Server
+  let url: string
+  let closedEarly: boolean
+  let firstChunkMs: number
+
+  beforeEach(async () => {
+    closedEarly = false
+    firstChunkMs = 0
+    provider = createServer((request, response) => {
+      request.resume()
+      request.on('end', () => {
+        const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
+          `data: ${JSON.stringify({
+            id: 'c',
+            object: 'chat.completion.chunk',
+            created: 0,
+            model: 'slow',
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          })}\n\n`
+        response.writeHead(200, { 'content-type': 'text/event-stream' })
+        response.write(chunk({ role: 'assistant' }))
+        const parts = ['位置', '编码', '告诉', '模型', '顺序。']
+        let sent = 0
+        const next = (): void => {
+          if (response.destroyed) return
+          if (sent === parts.length) {
+            response.write(chunk({}, 'stop'))
+            response.end('data: [DONE]\n\n')
+            return
+          }
+          response.write(chunk({ content: parts[sent] }))
+          sent += 1
+          setTimeout(next, 30)
+        }
+        setTimeout(next, firstChunkMs)
+      })
+      response.on('close', () => {
+        if (!response.writableEnded) closedEarly = true
+      })
+    })
+    await new Promise<void>((resolve) => provider.listen(0, '127.0.0.1', resolve))
+    url = `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`
+  })
+
+  afterEach(async () => {
+    await new Promise<void>((resolve) => provider.close(() => resolve()))
+  })
+
+  const ask = [{ role: 'user' as const, content: '位置编码有什么用' }]
+
+  it('hands the text over in order as it streams', async () => {
+    const seen: string[] = []
+    const reply = await remoteModel({ baseUrl: url, model: 'slow' }).complete(ask, {
+      onText: (soFar) => seen.push(soFar),
+    })
+    expect(seen).toEqual(['位置', '位置编码', '位置编码告诉', '位置编码告诉模型', reply.text])
+    expect(reply.text).toBe('位置编码告诉模型顺序。')
+  })
+
+  it('cancels the request to the service when stopped', async () => {
+    const stop = new AbortController()
+    const call = remoteModel({ baseUrl: url, model: 'slow' }).complete(ask, {
+      onText: () => stop.abort(),
+      signal: stop.signal,
+    })
+    await expect(call).rejects.toMatchObject({ code: 'stopped' })
+    await until(() => closedEarly)
+    expect(closedEarly).toBe(true)
+  })
+
+  it('says plainly when the service is too slow', async () => {
+    firstChunkMs = 1000
+    const call = remoteModel({ baseUrl: url, model: 'slow', timeoutMs: 100 }).complete(ask)
+    await expect(call).rejects.toBeInstanceOf(ModelFailure)
+    await expect(call).rejects.toMatchObject({
+      code: 'timeout',
+      message: '模型超时没有回应。可以重试，或换一个更快的模型。',
+    })
+  })
+})
