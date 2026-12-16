@@ -473,10 +473,11 @@ const ASKING =
   /为什么|为何|怎么|怎样|如何|什么|哪|是否|是不是|有没有|能不能|会不会|要不要|多少|[吗呢么][。.!！~～]*$|^(why|how|what|when|where|which|who|whom|whose|is|are|was|were|do|does|did|can|could|should|would|will)\b/iu
 /**
  * Words that say something back: a sentence holding one of these states a view, or says where the person stands
- * ("如何判断过拟合是我接下来想弄懂的事"), whatever else it asks. Without a question mark, a doubt is not a question.
+ * ("如何判断过拟合是我接下来想弄懂的事"), whatever else it asks. Without a question mark, a doubt is not a question, and
+ * neither is a question word inside a word that does not ask (`哪怕`, `没什么`, `或多或少`).
  */
 const CLAIMING =
-  /因为|所以|因此|我|意思是|也就是|就是说|是指|指的是|等于|\b(because|so|therefore|i|means)\b/iu
+  /因为|所以|因此|我|意思是|也就是|就是说|是指|指的是|等于|哪怕|无论|不管|即使|没什么|不怎么|或多或少|多多少少|\b(because|so|therefore|i|means)\b/iu
 
 /**
  * A question is something the person wants to know, which is not yet something they understand. Words are a bare

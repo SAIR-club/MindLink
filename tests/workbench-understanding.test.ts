@@ -248,6 +248,10 @@ describe('candidates', () => {
     for (const claim of [
       '位置编码是加权平均之外的顺序信息。那为什么要缩放？',
       '我还想了解正则化怎么约束参数',
+      // A question word inside a word that does not ask: "even if", "no difference", "more or less".
+      '哪怕学习率很小，梯度爆炸时也会发散',
+      '层归一化和批归一化在推理时没什么区别',
+      '残差连接或多或少缓解了梯度消失',
     ]) {
       expect((await offer(claim)).body.suggestions, claim).toHaveLength(1)
     }
