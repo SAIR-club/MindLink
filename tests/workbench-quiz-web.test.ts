@@ -67,7 +67,8 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
     expect(errors).toEqual([])
   }, HOOK_TIMEOUT)
 
-  it('marks an item answered wrong, and asks only the marked ones next', async () => {
+  /** One confirmed item from the notes, and the page that lists it. */
+  const understandingWithOneItem = async () => {
     const { space } = (await call<{ space: Space }>(`${scene}/spaces`, { name: '期末复习' })).body
     await call(`${scene}/materials`, {
       space: space.id,
@@ -94,6 +95,11 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
     // Another address in the same page, without loading it again.
     await page.goto(`${page.url().replace(/#.*$/, '')}#/spaces/${space.id}/understanding`)
     await main.getByText(LABEL).first().waitFor()
+    return main
+  }
+
+  it('marks an item answered wrong, and asks only the marked ones next', async () => {
+    const main = await understandingWithOneItem()
     const mark = main.getByRole('img', { name: '练习时没答对' })
     expect(await mark.count()).toBe(0)
 
@@ -117,5 +123,26 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
     await mark.waitFor()
     await main.getByRole('button', { name: '只考不稳的', exact: true }).click()
     await main.getByLabel('你的答案').waitFor()
+  }, 60_000)
+
+  it('answers and moves on from the keyboard alone', async () => {
+    const main = await understandingWithOneItem()
+
+    await main.getByRole('button', { name: '考考我', exact: true }).click()
+    const answer = main.getByLabel('你的答案')
+    // The cursor is already in the answer: typing and Enter send it, without a click.
+    await expect.poll(() => answer.evaluate((field) => field === document.activeElement)).toBe(true)
+    await page.keyboard.type('完全不对的词')
+    await page.keyboard.press('Enter')
+    await main
+      .getByText(/没答对/)
+      .first()
+      .waitFor()
+    const onward = main.getByRole('button', { name: '结束', exact: true })
+    await expect
+      .poll(() => onward.evaluate((button) => button === document.activeElement))
+      .toBe(true)
+    await page.keyboard.press('Enter')
+    await main.getByRole('button', { name: '只考不稳的', exact: true }).waitFor()
   }, 60_000)
 })

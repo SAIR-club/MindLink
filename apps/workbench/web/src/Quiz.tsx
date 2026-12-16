@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { api, type Citation, type QuizResult, type QuizRound } from './api.js'
+import { useEffect, useRef, useState } from 'react'
+import { api, type Citation, type PublicQuestion, type QuizResult, type QuizRound } from './api.js'
 import { QuestionForm } from './Learning.js'
 import { locationOf, MarkdownPreview } from './Turns.js'
 import { messageOf } from './turnLinks.js'
@@ -25,6 +25,11 @@ export function QuizPanel(props: {
   const [disputed, setDisputed] = useState(false)
   const [working, setWorking] = useState(false)
   const [note, setNote] = useState<string>()
+  // Once an answer is judged, Enter or Space on the focused button moves on: no reaching for the mouse.
+  const onward = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (result !== undefined) onward.current?.focus()
+  }, [result])
 
   const start = (only?: 'shaky'): void => {
     setWorking(true)
@@ -92,6 +97,7 @@ export function QuizPanel(props: {
           question={current.question}
           working={working}
           skipLabel="跳过这题"
+          focusOnShow
           onSkip={next}
           onAnswer={(response) => {
             setWorking(true)
@@ -149,15 +155,24 @@ export function QuizPanel(props: {
             </p>
           )}
           <p className="decisions">
-            <button type="button" onClick={next}>
+            <button ref={onward} type="button" onClick={next}>
               {index + 1 < round.questions.length ? '下一题' : '结束'}
             </button>
           </p>
         </div>
       )}
       {note !== undefined && <p className="hint">{note}</p>}
+      <p className="hint quiz-keys">{keysFor(current.question, result !== undefined)}</p>
     </section>
   )
+}
+
+/** The keys that work right now, shown only where there is a keyboard and a mouse (see style.css). */
+const keysFor = (question: PublicQuestion, answered: boolean): string => {
+  if (answered) return 'Enter 继续'
+  const count = Math.min(question.options?.length ?? 0, 9)
+  if (count > 0) return `1–${count} 或 A–${'ABCDEFGHI'.charAt(count - 1)} 选择 · Enter 提交`
+  return question.kind === 'short' ? 'Enter 提交 · Shift+Enter 换行' : 'Enter 提交'
 }
 
 const judged = (result: QuizResult): boolean =>
