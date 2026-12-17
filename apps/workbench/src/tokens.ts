@@ -26,13 +26,25 @@ const GREEK =
   'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega'.split(
     ' ',
   )
+/** Where a lowercase Greek letter stands in `GREEK`; `ς` sits between `ρ` and `σ`. */
+function greekIndex(letter: string): number {
+  const code = letter.codePointAt(0) ?? 0
+  return code - 0x3b1 - (code > 0x3c2 ? 1 : 0)
+}
+
 /** `β` and `\\beta` both read as `beta`; any other TeX command (`\\mathbf`, `\\frac`) is markup, not a word. */
 function plainMath(text: string): string {
   return text
+    .replace(
+      /(?:\\([a-z]+)|([α-ω]))_(?:\{([0-9])\}|([0-9])(?![0-9]))/gu,
+      (whole, command?: string, letter?: string, braced?: string, bare?: string) => {
+        // `\\beta_1` and `β_1` also read as `beta1`, as code and English prose write the name.
+        const name = command ?? GREEK[greekIndex(letter ?? '')] ?? ''
+        return GREEK.includes(name) ? ` ${name} ${name}${braced ?? bare ?? ''} ` : whole
+      },
+    )
     .replace(/[α-ω]/gu, (letter) => {
-      // `ς` sits between `ρ` and `σ`.
-      const code = letter.codePointAt(0) ?? 0
-      return ` ${GREEK[code - 0x3b1 - (code > 0x3c2 ? 1 : 0)] ?? ''} `
+      return ` ${GREEK[greekIndex(letter)] ?? ''} `
     })
     .replace(/\\([a-z]+)/gu, (_command, name: string) => (GREEK.includes(name) ? ` ${name} ` : ' '))
 }
@@ -88,6 +100,11 @@ const GENERIC_WORDS: ReadonlySet<string> = new Set(
     '上面 文中 书中 这里 讲了 说了 意义 用法 作者 知识 主题 话题'
   ).split(' '),
 )
+
+/** Whether a word is one of the generic words that name no one idea (`model`, `方法`, `use`). */
+export function isGeneric(word: string): boolean {
+  return GENERIC_WORDS.has(word)
+}
 
 /**
  * The words of a question that say what it is about: what the segmenter finds, less stop words and generic words.

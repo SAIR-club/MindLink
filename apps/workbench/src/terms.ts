@@ -16,6 +16,12 @@ const TERMS: readonly string[] = [
   'attention head|注意力头',
   'attention weight|attention weights|注意力权重',
   'attention score|attention scores|注意力分数|注意力评分',
+  'attention scoring function|注意力评分函数',
+  'scoring function|评分函数',
+  'intra-attention|intra attention|内部注意力',
+  'multi-head self-attention|multihead self-attention|多头自注意力',
+  'representation subspace|子空间表示',
+  'linear projection|线性投影',
   'scaled dot-product attention|scaled dot product attention|缩放点积注意力',
   'dot product|dot-product|点积',
   'additive attention|加性注意力',
@@ -28,6 +34,8 @@ const TERMS: readonly string[] = [
   'encoder|编码器',
   'decoder|解码器',
   'encoder-decoder|编码器-解码器|编码器－解码器',
+  'encoder-decoder attention|编码器－解码器注意力|编码器-解码器注意力',
+  'add & norm|add&norm|addnorm|加法和规范化',
   'feed-forward network|feed forward network|feedforward|ffn|前馈网络',
   'positionwise|position-wise|基于位置',
   'residual connection|residual|skip connection|残差连接|残差',
@@ -39,7 +47,8 @@ const TERMS: readonly string[] = [
   'cross-attention|cross attention|交叉注意力',
   'context vector|上下文变量|上下文向量',
   // Language models and text.
-  'language model|language modeling|语言模型',
+  'language model|language modeling|语言模型|语言建模',
+  'character-level language model|字符级语言模型',
   'perplexity|困惑度',
   'token|tokens|词元',
   'tokenizer|tokenization|tokenize|分词器|词元化|分词',
@@ -53,6 +62,7 @@ const TERMS: readonly string[] = [
   'trigram|三元语法',
   'markov assumption|markov property|马尔可夫假设|马尔可夫性质',
   'markov model|马尔可夫模型',
+  'first-order|first order|一阶',
   'laplace smoothing|additive smoothing|拉普拉斯平滑',
   'smoothing|平滑',
   "zipf's law|zipf law|zipf|齐普夫定律|齐普夫",
@@ -65,7 +75,8 @@ const TERMS: readonly string[] = [
   'beam search|束搜索',
   'greedy search|贪心搜索',
   'sequence to sequence|seq2seq|序列到序列',
-  'autoregressive|自回归',
+  'beginning-of-sequence|bos|序列开始词元',
+  'autoregressive|auto-regressive|自回归',
   'teacher forcing|强制教学',
   'pretraining|pre-training|预训练',
   'fine-tuning|fine tuning|finetuning|微调',
@@ -78,10 +89,14 @@ const TERMS: readonly string[] = [
   'hidden state|hidden states|隐状态|隐藏状态',
   'hidden layer|隐藏层',
   'hidden unit|hidden units|隐藏单元',
+  'hidden variable|隐藏变量',
+  'recurrent layer|循环层',
   'time step|timestep|时间步',
   'backpropagation through time|bptt|通过时间反向传播',
   'truncated|truncation|截断',
   'randomized truncation|random truncation|随机截断',
+  'regular truncation|常规截断|规则截断',
+  'detach|detaching|detached|分离梯度',
   'backpropagation|back propagation|反向传播',
   'forward propagation|前向传播',
   'computational graph|计算图',
@@ -146,6 +161,8 @@ const TERMS: readonly string[] = [
   'maximum path length|最大路径长度',
   'dimension|dimensions|维度',
   'square root|平方根',
+  'sine|正弦',
+  'cosine|余弦',
   'scaling|rescale|缩放',
   'parallel computation|parallelism|并行计算|并行',
   'generalization|泛化',
@@ -179,7 +196,8 @@ interface Term {
 
 function patternOf(form: string): RegExp {
   const words = form.split(/[\s-]+/u).map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
-  return new RegExp(`(?<![a-z0-9])${words.join('[\\s_-]*')}(?![a-z0-9])`, 'u')
+  // A plural (`attention heads`, `transformers`) is the same term.
+  return new RegExp(`(?<![a-z0-9])${words.join('[\\s_-]*')}(?:e?s)?(?![a-z0-9])`, 'u')
 }
 
 const ALL: readonly Term[] = TERMS.map((line) => {
@@ -240,7 +258,7 @@ export function counterparts(question: string): readonly Counterpart[] {
   const spellings = ALL.flatMap((term) =>
     term.english.map((form, index) => ({ term, form, pattern: term.patterns[index] as RegExp })),
   ).sort((left, right) => right.form.length - left.form.length)
-  for (const { term, form, pattern } of spellings) {
+  for (const { term, pattern } of spellings) {
     if (found.some((kept) => kept.term === term)) continue
     const match = pattern.exec(rest)
     if (match === null) continue
@@ -248,7 +266,7 @@ export function counterparts(question: string): readonly Counterpart[] {
     rest = `${rest.slice(0, match.index)}${' '.repeat(match[0].length)}${rest.slice(match.index + match[0].length)}`
     if (term.chinese.length === 0 || term.chinese.some((chinese) => whole.includes(chinese)))
       continue
-    found.push({ at: match.index, term, form })
+    found.push({ at: match.index, term, form: match[0] })
   }
   return found
     .sort((left, right) => left.at - right.at)
@@ -259,9 +277,10 @@ export function counterparts(question: string): readonly Counterpart[] {
 /**
  * How many of the question's distinct words a passage holds, and out of how many.
  *
- * An English term of the question that the passage lacks still counts once when the passage writes it in Chinese.
- * Once, however many spellings the passage holds, so a term's other spellings cannot make a passage look more on
- * topic than the question's own words would.
+ * An English term of the question that the passage lacks is still found when the passage writes it in Chinese: each
+ * of its words the passage lacks counts once, so `randomized truncation` met by `随机截断` is the two words the
+ * question wrote, not one of them. Never more than that, however many spellings the passage holds, so a term's other
+ * spellings cannot make a passage look more on topic than the question's own words would.
  */
 export function sharedWords(
   question: string,
@@ -273,9 +292,14 @@ export function sharedWords(
   let found = 0
   for (const word of wanted) if (present.has(word)) found += 1
   const plain = normalized(text)
+  const credited = new Set<string>()
   for (const { found: form, chinese } of counterparts(question)) {
-    if (tokenize(form).some((word) => present.has(word))) continue
-    if (chinese.some((spelling) => plain.includes(spelling))) found += 1
+    if (!chinese.some((spelling) => plain.includes(spelling))) continue
+    for (const word of tokenize(form)) {
+      if (!wanted.has(word) || present.has(word) || credited.has(word)) continue
+      credited.add(word)
+      found += 1
+    }
   }
   return { found: Math.min(found, wanted.size), of: wanted.size }
 }
@@ -290,13 +314,21 @@ function writesTerm(term: string, plain: string, present: ReadonlySet<string>): 
  * passage, a Chinese one written whole. Character pairs do not count here, so `积` and `大小` (from `点积` and
  * `批量大小`) are not two words of `卷积核大小怎么选`, and a passage on `卷积` does not hold `卷积核`. A glossary term
  * the passage writes only in another spelling (`perplexity` as `困惑度`, `马尔可夫假设` as `马尔可夫性质`) counts once.
+ * A glossary term the question writes in English is one term, not its words: `language modeling` met by `语言模型`
+ * is one, not also `language` from a label in the passage, and `vanishing gradients` met by `梯度消失` is one too.
  */
 export function sharedTerms(question: string, text: string): number {
   const plain = normalized(text)
   const writes = (spelling: string): boolean =>
     LATIN.test(spelling) ? patternOf(spelling).test(plain) : plain.includes(spelling)
   const present = new Set(tokenize(text))
-  let found = 0
+  const english = glossaryIn(question).filter((term) => LATIN.test(term.text.toLowerCase()))
+  let found = english.filter((term) => term.spellings.some(writes)).length
+  let rest = question
+  for (const term of english) {
+    rest = `${rest.slice(0, term.at)}${' '.repeat(term.text.length)}${rest.slice(term.at + term.text.length)}`
+  }
+  question = rest
   for (const term of questionTerms(question)) {
     if (writesTerm(term, plain, present)) found += 1
     else {

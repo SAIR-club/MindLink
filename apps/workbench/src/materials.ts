@@ -4,7 +4,7 @@ import type { SceneLog } from '@episteme/application'
 import { chunkText, proseOf, type Chunk, type PageSpan } from './chunk.js'
 import type { MaterialKind, ParsedMaterial } from './parse.js'
 import { counterparts, glossaryWords, sharedWords, TERM_PREFIX } from './terms.js'
-import { tokenize } from './tokens.js'
+import { isGeneric, tokenize } from './tokens.js'
 
 /**
  * The material of each person's spaces, kept in the graph's own file.
@@ -46,8 +46,18 @@ const SCHEMA_VERSION = 1
 const MAX_HITS_PER_MATERIAL = 3
 /** The share of a space's passages a word may appear in and still be rare enough to carry a question alone. */
 const RARE_SHARE = 0.15
-/** The Chinese spelling of an English term of the question weighs half as much as the question's own words. */
-const COUNTERPART_WEIGHT = 0.5
+/**
+ * The Chinese spelling of an English term of the question weighs more than the question's own words. In a course
+ * written in Chinese the English words of a term meet mostly code and labels (`sec_bptt`, `use_bias`), while its
+ * Chinese spelling is where the prose explains it. On 30 English questions over eight chapters of a Chinese
+ * textbook, 1.25 to 2 answered 26 and 0.5 or 1 answered 24 or 25; Chinese questions scored the same throughout.
+ */
+const COUNTERPART_WEIGHT = 1.5
+/**
+ * A generic word of the question (`use`, `values`, `问题`; see `isGeneric`) weighs half as much as the rest. In a
+ * Chinese course an English one is rare, written only in code, so it would otherwise count as a telling word.
+ */
+const GENERIC_WEIGHT = 0.5
 /** The share of its score a passage keeps for a question in prose when it holds the question's words only in code. */
 const CODE_PENALTY = 0.5
 /** How many times the asked-for number of passages are weighed for code before the rest. */
@@ -297,7 +307,12 @@ export class MaterialStore {
               },
             ],
           },
-      { combineWith: 'OR', fuzzy, boost: { title: 0.5 } },
+      {
+        combineWith: 'OR',
+        fuzzy,
+        boost: { title: 0.5 },
+        boostTerm: (term: string) => (isGeneric(term) ? GENERIC_WEIGHT : 1),
+      },
     )
     // A question in prose is seldom answered by code, though code may write its words many times over (`bias` in
     // `v_bias_corr`, `bias=False`). A passage that holds some of the question's words only in its code keeps less of
