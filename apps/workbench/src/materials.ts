@@ -63,6 +63,21 @@ const RARE_SHARE = 0.15
  */
 const COUNTERPART_WEIGHT = 1.5
 /**
+ * The Chinese spelling of a shorter term inside an English term of the question (`偏差` for the `bias` of
+ * `bias correction`) weighs half as much as the whole term's, as it says only part of what the question asks. Without
+ * it the Adam chapter's `初始偏差` stayed out of the six for `why does Adam need bias correction`; at 0.75 to 1.5 it
+ * came in, and no question on eight chapters of a Chinese textbook (as eight files, one and two) lost its passage.
+ */
+const PART_WEIGHT = 0.75
+/**
+ * A material counts as one the question matched, and so keeps a place in the answer, when its best passage scores at
+ * least this share of the best passage's. A material that matched only a generic word or a name in code (`need`,
+ * `bias` in `use_bias`) took a place from the one the question is about: over eight chapters every chapter matched
+ * `why does Adam need bias correction`, leaving the Adam chapter three passages and its explanation fourth. At 0.1 to
+ * 0.2 no question lost its passage; at 0.3 one did.
+ */
+const MATCHED_SHARE = 0.2
+/**
  * A generic word of the question (`use`, `values`, `问题`; see `isGeneric`) weighs half as much as the rest. In a
  * Chinese course an English one is rare, written only in code, so it would otherwise count as a telling word.
  */
@@ -328,9 +343,17 @@ export class MaterialStore {
   search(owner: string, space: string, query: string, limit = 6): readonly SearchHit[] {
     const index = this.#indexOf(owner, space)
     const fuzzy = (term: string): number | false => (/^[a-z]{5,}$/.test(term) ? 0.2 : false)
-    const others = counterparts(query).flatMap((counterpart) =>
-      counterpart.chinese.map((spelling) => `${TERM_PREFIX}${spelling}`),
-    )
+    const found = counterparts(query)
+    const spelt = (part: boolean): string[] =>
+      found
+        .filter((counterpart) => (counterpart.part === true) === part)
+        .flatMap((counterpart) =>
+          counterpart.chinese.map((spelling) => `${TERM_PREFIX}${spelling}`),
+        )
+    const others = [
+      { words: spelt(false), weight: COUNTERPART_WEIGHT },
+      { words: spelt(true), weight: PART_WEIGHT },
+    ].filter(({ words, weight }) => words.length > 0 && weight > 0)
     const results = index.search(
       others.length === 0
         ? query
@@ -338,13 +361,13 @@ export class MaterialStore {
             combineWith: 'OR',
             queries: [
               query,
-              {
-                queries: others,
+              ...others.map(({ words, weight }) => ({
+                queries: words,
                 // Each is one word of `terms` already, as `glossaryWords` wrote it.
                 tokenize: (word: string) => [word],
                 fields: ['terms'],
-                boost: { terms: COUNTERPART_WEIGHT },
-              },
+                boost: { terms: weight },
+              })),
             ],
           },
       {
@@ -412,9 +435,14 @@ export class MaterialStore {
       ...results.slice(0, weighed).sort((left, right) => scored(right) - scored(left)),
       ...results.slice(weighed),
     ]
-    // Each other material that matched keeps a place, so one or two big files can fill the rest; with many, three
-    // apiece keeps the answer from leaning on one file.
-    const matched = new Set(results.map((result) => result['material'] as string)).size
+    // Each other material that matched (see `MATCHED_SHARE`) keeps a place, so one or two big files can fill the rest;
+    // with many, three apiece keeps the answer from leaning on one file.
+    const best = ranked[0] === undefined ? 0 : scored(ranked[0])
+    const matched = new Set(
+      ranked
+        .filter((result) => scored(result) >= best * MATCHED_SHARE)
+        .map((result) => result['material'] as string),
+    ).size
     const perMaterialLimit = Math.max(MAX_HITS_PER_MATERIAL, limit - (matched - 1))
     const perMaterial = new Map<string, number>()
     const hits: SearchHit[] = []

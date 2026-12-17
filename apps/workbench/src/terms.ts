@@ -12,7 +12,8 @@ const TERMS: readonly string[] = [
   // Attention and the Transformer.
   'attention|注意力',
   'self-attention|self attention|自注意力',
-  'multi-head attention|multihead attention|多头注意力',
+  'multi-head attention|multihead attention|multiple attention heads|multiple heads|多头注意力',
+  'multi-head|multihead|多头',
   'attention head|注意力头',
   'attention weight|attention weights|注意力权重',
   'attention score|attention scores|注意力分数|注意力评分',
@@ -69,8 +70,8 @@ const TERMS: readonly string[] = [
   'stop word|stop words|停用词',
   'corpus|语料库|语料',
   'subsequence|子序列',
-  'random sampling|随机采样',
-  'sequential partitioning|顺序分区',
+  'random sampling|随机采样|随机抽样',
+  'sequential partitioning|sequential sampling|顺序分区',
   'minibatch|mini-batch|小批量',
   'beam search|束搜索',
   'greedy search|贪心搜索',
@@ -121,6 +122,8 @@ const TERMS: readonly string[] = [
   'warmup|warm-up|预热',
   'momentum|动量',
   'bias correction|bias-corrected|偏差校正|偏差修正|偏置校正',
+  // The bias of an estimate is `偏差`, the bias of a layer `偏置`; English writes both `bias`.
+  'bias|偏差|偏置',
   'first moment|一阶矩',
   'second moment|二阶矩|二次矩',
   'moving average|exponential moving average|exponentially weighted|指数加权|移动平均|滑动平均',
@@ -200,6 +203,25 @@ function patternOf(form: string): RegExp {
   return new RegExp(`(?<![a-z0-9])${words.join('[\\s_-]*')}(?:e?s)?(?![a-z0-9])`, 'u')
 }
 
+/**
+ * Whether the words a pattern matched at `at` to `end` are part of a longer name in code (`bias` in `v_bias_corr`,
+ * `mask` in `attn_mask`), which names something of its own rather than the term.
+ */
+function inName(text: string, at: number, end: number): boolean {
+  return (
+    /[a-z0-9]_$/u.test(text.slice(Math.max(0, at - 2), at)) ||
+    /^_[a-z0-9]/u.test(text.slice(end, end + 2))
+  )
+}
+
+/** The first place a term's pattern matches `text` outside a name in code. */
+function firstMatch(pattern: RegExp, text: string): RegExpExecArray | undefined {
+  for (const match of text.matchAll(new RegExp(pattern.source, 'gu'))) {
+    if (!inName(text, match.index, match.index + match[0].length)) return match
+  }
+  return undefined
+}
+
 const ALL: readonly Term[] = TERMS.map((line) => {
   const forms = line.split('|')
   const english = forms.filter((form) => LATIN.test(form))
@@ -209,6 +231,42 @@ const ALL: readonly Term[] = TERMS.map((line) => {
     patterns: english.map(patternOf),
   }
 })
+
+/** Every English spelling of every term, longest first, so a longer term is found before one inside it. */
+const SPELLINGS = ALL.flatMap((term) =>
+  term.english.map((form, index) => ({ term, form, pattern: term.patterns[index] as RegExp })),
+).sort((left, right) => right.form.length - left.form.length)
+
+/** Blanks what `match` covers, so a shorter term cannot match across the gap. */
+function blanked(text: string, match: RegExpExecArray): string {
+  const at = match.index
+  return `${text.slice(0, at)}${' '.repeat(match[0].length)}${text.slice(at + match[0].length)}`
+}
+
+/**
+ * The shorter glossary terms written inside an English term of several words whose Chinese the term's own Chinese
+ * is built on: `bias` (`偏差`) in `bias correction` (`偏差校正`). A passage that never writes the whole term may still
+ * write such a part, as the Adam chapter writes `初始偏差` and never `偏差校正`. A part the Chinese term is not built on
+ * names something else: `attention head` (`注意力头`) inside `multiple attention heads` (`多头注意力`) is one head.
+ */
+function partsOf(
+  form: string,
+  chinese: readonly string[],
+): readonly { readonly term: Term; readonly form: string }[] {
+  let rest = form
+  const parts: { readonly term: Term; readonly form: string }[] = []
+  for (const { term, pattern } of SPELLINGS) {
+    if (parts.some((part) => part.term === term)) continue
+    const match = firstMatch(pattern, rest)
+    if (match === undefined || match[0].length === form.length) continue
+    rest = blanked(rest, match)
+    if (
+      term.chinese.some((part) => chinese.some((whole) => whole !== part && whole.includes(part)))
+    )
+      parts.push({ term, form: match[0] })
+  }
+  return parts
+}
 
 const CHINESE_FORMS: readonly string[] = [...new Set(ALL.flatMap((term) => term.chinese))]
 
@@ -241,6 +299,8 @@ export interface Counterpart {
   /** The spelling the question used. */
   readonly found: string
   readonly chinese: readonly string[]
+  /** Set for a shorter term inside one the question names (`bias` in `bias correction`), which says less. */
+  readonly part?: true
 }
 
 /**
@@ -255,23 +315,43 @@ export function counterparts(question: string): readonly Counterpart[] {
   const whole = normalized(question)
   let rest = whole
   const found: { readonly at: number; readonly term: Term; readonly form: string }[] = []
-  const spellings = ALL.flatMap((term) =>
-    term.english.map((form, index) => ({ term, form, pattern: term.patterns[index] as RegExp })),
-  ).sort((left, right) => right.form.length - left.form.length)
-  for (const { term, pattern } of spellings) {
+  for (const { term, pattern } of SPELLINGS) {
     if (found.some((kept) => kept.term === term)) continue
-    const match = pattern.exec(rest)
-    if (match === null) continue
+    const match = firstMatch(pattern, rest)
+    if (match === undefined) continue
     // Blanked rather than cut, so a shorter term cannot match across the gap.
-    rest = `${rest.slice(0, match.index)}${' '.repeat(match[0].length)}${rest.slice(match.index + match[0].length)}`
+    rest = blanked(rest, match)
     if (term.chinese.length === 0 || term.chinese.some((chinese) => whole.includes(chinese)))
       continue
     found.push({ at: match.index, term, form: match[0] })
   }
-  return found
-    .sort((left, right) => left.at - right.at)
-    .slice(0, MAX_TERMS)
-    .map(({ term, form }) => ({ found: form, chinese: term.chinese.slice(0, MAX_COUNTERPARTS) }))
+  const named = found.sort((left, right) => left.at - right.at).slice(0, MAX_TERMS)
+  // A shorter term inside one named (`bias` in `bias correction`) comes after, marked as only part of it.
+  const parts: { readonly term: Term; readonly form: string }[] = []
+  for (const part of named.flatMap(({ term, form }) => partsOf(form, term.chinese))) {
+    if (
+      part.term.chinese.length === 0 ||
+      part.term.chinese.some((chinese) => whole.includes(chinese))
+    )
+      continue
+    if (
+      named.some((kept) => kept.term === part.term) ||
+      parts.some((kept) => kept.term === part.term)
+    )
+      continue
+    parts.push(part)
+  }
+  return [
+    ...named.map(({ term, form }) => ({
+      found: form,
+      chinese: term.chinese.slice(0, MAX_COUNTERPARTS),
+    })),
+    ...parts.map(({ term, form }) => ({
+      found: form,
+      chinese: term.chinese.slice(0, MAX_COUNTERPARTS),
+      part: true as const,
+    })),
+  ]
 }
 
 /**
@@ -316,6 +396,8 @@ function writesTerm(term: string, plain: string, present: ReadonlySet<string>): 
  * the passage writes only in another spelling (`perplexity` as `困惑度`, `马尔可夫假设` as `马尔可夫性质`) counts once.
  * A glossary term the question writes in English is one term, not its words: `language modeling` met by `语言模型`
  * is one, not also `language` from a label in the passage, and `vanishing gradients` met by `梯度消失` is one too.
+ * Such a term the passage never writes whole still counts once when it writes a shorter term inside it: `bias
+ * correction` met by `初始偏差`.
  */
 export function sharedTerms(question: string, text: string): number {
   const plain = normalized(text)
@@ -323,7 +405,15 @@ export function sharedTerms(question: string, text: string): number {
     LATIN.test(spelling) ? patternOf(spelling).test(plain) : plain.includes(spelling)
   const present = new Set(tokenize(text))
   const english = glossaryIn(question).filter((term) => LATIN.test(term.text.toLowerCase()))
-  let found = english.filter((term) => term.spellings.some(writes)).length
+  let found = english.filter(
+    (term) =>
+      term.spellings.some(writes) ||
+      // Not written whole, a term still counts once when the passage writes a shorter term inside it.
+      partsOf(
+        normalized(term.text),
+        term.spellings.filter((spelling) => !LATIN.test(spelling)),
+      ).some((part) => spellingsOfTerm(part.term).some(writes)),
+  ).length
   let rest = question
   for (const term of english) {
     rest = `${rest.slice(0, term.at)}${' '.repeat(term.text.length)}${rest.slice(term.at + term.text.length)}`
@@ -382,6 +472,32 @@ export function sharesStrongWord(
   )
 }
 
+/**
+ * How many times a chapter writes a term before the term counts as what the chapter is about. On eight chapters of a
+ * Chinese textbook, 3 to 10 answered the same questions and no question that should go unanswered.
+ */
+const SUBJECT_TIMES = 5
+
+/**
+ * Whether a glossary term of the question that a passage does not write is what the passage's chapter is about:
+ * written there `SUBJECT_TIMES` times or more, in any spelling. A chapter on recurrent networks explains their
+ * vanishing gradients in a passage that only says `梯度消失`, the chapter having said `循环神经网络` all along. The
+ * chapter (see `chapterAt`), not the whole file, so a book in one file is not about every term it holds.
+ */
+export function aboutTermOf(question: string, text: string, chapter: string): boolean {
+  const plain = normalized(text)
+  const whole = normalized(chapter)
+  const times = (spelling: string, within: string): number =>
+    LATIN.test(spelling)
+      ? [...within.matchAll(new RegExp(patternOf(spelling).source, 'gu'))].length
+      : within.split(spelling).length - 1
+  return glossaryIn(question).some(
+    (term) =>
+      term.spellings.every((spelling) => times(spelling, plain) === 0) &&
+      term.spellings.reduce((sum, spelling) => sum + times(spelling, whole), 0) >= SUBJECT_TIMES,
+  )
+}
+
 /** A glossary term written in a text: where, as the text spells it, and every spelling the term has. */
 export interface GlossaryMatch {
   readonly text: string
@@ -406,6 +522,7 @@ export function glossaryIn(text: string): readonly GlossaryMatch[] {
     }
     for (const pattern of term.patterns) {
       for (const match of plain.matchAll(new RegExp(pattern.source, 'gu'))) {
+        if (inName(plain, match.index, match.index + match[0].length)) continue
         found.push({ at: match.index, end: match.index + match[0].length, term })
       }
     }

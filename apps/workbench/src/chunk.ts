@@ -123,6 +123,24 @@ export function headingPaths(text: string): (at: number) => readonly string[] {
   }
 }
 
+/**
+ * The chapter a place in `text` falls in: from the last heading of the outermost level written before it to the next
+ * heading of that level or above, so a book joined into one file still reads as its chapters. All of `text` when no
+ * heading comes before the place.
+ */
+export function chapterAt(
+  text: string,
+  at: number,
+): { readonly start: number; readonly end: number } {
+  const headings = headingsOf(text)
+  const before = headings.filter((heading) => heading.at <= at)
+  if (before.length === 0) return { start: 0, end: text.length }
+  const level = Math.min(...before.map((heading) => heading.level))
+  const start = before.findLast((heading) => heading.level === level)?.at ?? 0
+  const next = headings.find((heading) => heading.at > at && heading.level <= level)
+  return { start, end: next?.at ?? text.length }
+}
+
 /** The 1-based line of `text` that `at` falls on, given where each line starts. */
 function lineAt(lineStarts: readonly number[], at: number): number {
   let low = 0

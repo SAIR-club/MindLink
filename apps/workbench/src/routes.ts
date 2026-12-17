@@ -63,7 +63,8 @@ import type { ModelSettings } from './model-settings.js'
 import { MAX_MATERIAL_BYTES, MaterialRefusal, parseMaterial } from './parse.js'
 import { sharingRoutes } from './sharing.js'
 import { sseResponse } from './sse.js'
-import { sharedTerms, sharesStrongWord } from './terms.js'
+import { chapterAt } from './chunk.js'
+import { aboutTermOf, sharedTerms, sharesStrongWord } from './terms.js'
 import { coverage, tokenize } from './tokens.js'
 import { quizRoutes } from './quiz.js'
 import { elsewhereFor, heldNodes, recalledFor, understandingRoutes } from './understanding.js'
@@ -144,19 +145,29 @@ ${OUTLINE_RULES}`
  * words, never character pairs, so `大小` and the `积` of `点积` are not two words of `卷积核大小`), or one strong
  * word: a glossary term in either language, or a word that could name an idea and that `rare` (the space's own
  * document frequencies, `MaterialStore.rarity`) says few passages write. A term the passage writes in the other
- * language (`困惑度` for `perplexity`) counts as one shared word. Without `rare`, only glossary terms are strong.
+ * language (`困惑度` for `perplexity`) counts as one shared word. Without `rare`, only glossary terms are strong. A
+ * passage that shares one term also counts when the other glossary term of the question it lacks is what its chapter
+ * is about (`aboutTermOf`): `why do RNNs suffer from vanishing gradients` is answered by `梯度消失` in the chapter on
+ * recurrent networks.
  */
-export function onTopic<T extends { readonly chunk: { readonly text: string } }>(
+export function onTopic<
+  T extends {
+    readonly chunk: { readonly text: string; readonly start?: number }
+    readonly material?: { readonly text: string }
+  },
+>(
   question: string,
   hits: readonly T[],
   rare: (word: string) => boolean = () => false,
 ): readonly T[] {
   if (tokenize(question).length === 0) return hits
-  return hits.filter(
-    (hit) =>
-      sharedTerms(question, hit.chunk.text) >= 2 ||
-      sharesStrongWord(question, hit.chunk.text, rare),
-  )
+  return hits.filter((hit) => {
+    const shared = sharedTerms(question, hit.chunk.text)
+    if (shared >= 2 || sharesStrongWord(question, hit.chunk.text, rare)) return true
+    if (shared !== 1 || hit.material === undefined || hit.chunk.start === undefined) return false
+    const { start, end } = chapterAt(hit.material.text, hit.chunk.start)
+    return aboutTermOf(question, hit.chunk.text, hit.material.text.slice(start, end))
+  })
 }
 
 function bytesOf(body: Readonly<Record<string, unknown>>): Uint8Array {
