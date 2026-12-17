@@ -13,7 +13,7 @@ import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { api, ApiError, type Citation, type Evidence, type MaterialText } from './api.js'
 import { materialsRevision as materialsSeen } from './materialsChange.js'
-import { sectionName } from './passagePlace.js'
+import { locationOf, sectionName } from './passagePlace.js'
 import {
   headingAt,
   linkOf,
@@ -193,7 +193,7 @@ export function SourceView({
     citation === undefined
       ? undefined
       : [
-          citation.page === undefined ? `第 ${citation.line} 行` : `第 ${citation.page} 页`,
+          locationOf(citation),
           citation.section === undefined ? undefined : sectionName(citation.section),
         ]
           .filter((part) => part !== undefined)

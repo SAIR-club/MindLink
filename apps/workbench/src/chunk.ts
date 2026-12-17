@@ -6,6 +6,8 @@
  * passages cannot disagree.
  */
 
+import { slideTitle } from './excerpt.js'
+
 /** Where a page of a PDF lies in the material's text. */
 export interface PageSpan {
   readonly page: number
@@ -26,6 +28,11 @@ export interface Chunk {
   readonly page?: number
   /** The Markdown heading it falls under, when there is one. */
   readonly section?: string
+  /**
+   * The title of the slide it is on, for a page that opens with one, shown beside the page number. Not a section: a
+   * lecture's generic titles (`模型`, `训练`) repeat across lectures and would make poor topics.
+   */
+  readonly slide?: string
 }
 
 const CHUNK_SIZE = 800
@@ -197,6 +204,8 @@ export function chunkText(text: string, pages?: readonly PageSpan[]): readonly C
   }
   const chunks: Chunk[] = []
   for (const range of rangesOf(text, pages)) {
+    const slide =
+      range.page === undefined ? undefined : slideTitle(text.slice(range.start, range.end))
     let start = range.start
     while (start < range.end) {
       const limit = start + CHUNK_SIZE
@@ -225,6 +234,7 @@ export function chunkText(text: string, pages?: readonly PageSpan[]): readonly C
           line: lineAt(lineStarts, at),
           ...(range.page === undefined ? {} : { page: range.page }),
           ...(section === undefined ? {} : { section }),
+          ...(slide === undefined ? {} : { slide }),
         })
       }
       if (end >= range.end) break
@@ -243,7 +253,7 @@ export function placeAt(
   text: string,
   pages: readonly PageSpan[] | undefined,
   at: number,
-): Pick<Chunk, 'line' | 'page' | 'section'> {
+): Pick<Chunk, 'line' | 'page' | 'section' | 'slide'> {
   let line = 1
   for (
     let index = text.indexOf('\n');
@@ -252,11 +262,13 @@ export function placeAt(
   ) {
     line += 1
   }
-  const page = pages?.find((span) => span.start <= at && at < span.end)?.page
+  const span = pages?.find((candidate) => candidate.start <= at && at < candidate.end)
   const section = headingsOf(text).findLast((candidate) => candidate.at <= at)?.title
+  const slide = span === undefined ? undefined : slideTitle(text.slice(span.start, span.end))
   return {
     line,
-    ...(page === undefined ? {} : { page }),
+    ...(span === undefined ? {} : { page: span.page }),
     ...(section === undefined ? {} : { section }),
+    ...(slide === undefined ? {} : { slide }),
   }
 }

@@ -5,6 +5,7 @@ import { startService, type EpistemeService } from '@episteme/service'
 import { ModelSettings, workbenchProfile } from '@mindlink/workbench'
 import { type Page } from 'playwright-core'
 import { installedBrowser } from './browser.js'
+import { pdfOf } from './pdf.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { builtWorkbenchPage } from './workbench-page.js'
 
@@ -65,14 +66,14 @@ describe.skipIf(browser === undefined)('asking without a model in a browser', ()
     expect(errors).toEqual([])
   }, HOOK_TIMEOUT)
 
-  const askAbout = async (fileName: string, text: string, question: string) => {
+  const askAbout = async (fileName: string, text: string | Uint8Array, question: string) => {
     await page.getByLabel('新空间的名字').fill('机器学习')
     await page.getByRole('button', { name: '新建', exact: true }).click()
     await page.getByRole('heading', { name: '机器学习' }).waitFor()
     await page.getByRole('button', { name: /^材料 / }).click()
     await page.locator('.upload input').setInputFiles({
       name: fileName,
-      mimeType: 'text/plain',
+      mimeType: typeof text === 'string' ? 'text/plain' : 'application/pdf',
       buffer: Buffer.from(text),
     })
     await page
@@ -114,6 +115,24 @@ describe.skipIf(browser === undefined)('asking without a model in a browser', ()
       .first()
       .waitFor()
     expect(await main.locator('.answer-block').count()).toBe(0)
+  }, 60_000)
+
+  it('names a passage of a deck by its page and its slide, and keeps the agenda behind the slides', async () => {
+    const deck = pdfOf([
+      'Lecture 2 Language models',
+      'Outline\n- Perplexity\n- Attention',
+      'Perplexity\n- Perplexity is the exponential of the average cross-entropy.',
+    ])
+    await askAbout('lecture02.pdf', deck, 'What is perplexity?')
+    const main = page.getByRole('main')
+    const passages = main.getByRole('list', { name: '材料里相关的原文（不是回答）', exact: true })
+    const first = passages.getByRole('listitem').first()
+    await first.getByText('《lecture02.pdf》第 3 页 · Perplexity', { exact: true }).waitFor()
+    await first.getByRole('button', { name: '打开原文', exact: true }).click()
+    await page
+      .getByRole('complementary', { name: '原文', exact: true })
+      .getByText('第 3 页 · Perplexity', { exact: true })
+      .waitFor()
   }, 60_000)
 
   it('keeps the question, shows the passages as not an answer, and leads to the model page', async () => {

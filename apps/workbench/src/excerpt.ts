@@ -65,13 +65,34 @@ const CAPTION = /^\s*(?:图|表|Fig\.?|Figure|Table)\s*\d+(?:[.\-－]\d+)*(?=[\s
  * clause, then the page's points, a caption or a formula. It names the slide and says nothing itself, and run on into
  * the caption below it, it would read as one sentence (`多头注意力图 2 多头注意力：…`).
  */
-function opensWithTitle(lines: readonly { readonly text: string }[]): boolean {
+function titleOf(lines: readonly { readonly text: string }[]): string | undefined {
   const title = lines[0]?.text.trim() ?? ''
   const next = lines.slice(1).find((line) => line.text.trim() !== '')?.text ?? ''
-  if (title === '' || title.length > 40 || /[，,。；;：:！!？?、.]/u.test(title)) return false
+  if (title === '' || title.length > 40 || /[，,。；;：:！!？?、.]/u.test(title)) return undefined
   if (LIST_MARK.test(title) || HEADING.test(title) || title.startsWith('$') || CAPTION.test(title))
-    return false
+    return undefined
   return LIST_MARK.test(next) || CAPTION.test(next) || next.trim().startsWith('$$')
+    ? title
+    : undefined
+}
+
+/**
+ * The title a page of slides opens with, for naming the slide where its page is shown (`第 29 页 · 困惑度（Perplexity）`).
+ * A page with none (a title page, a part divider, prose) has no name.
+ */
+export function slideTitle(page: string): string | undefined {
+  return titleOf(
+    page
+      .trimStart()
+      .split('\n', 40)
+      .map((text) => ({ text })),
+  )
+}
+
+/** Where a passage of a PDF is, as a reader names it: `第 29 页 · 困惑度（Perplexity）` on a slide, else `第 29 页`. */
+export function pageName(page: number, slide?: string): string {
+  const name = slide === undefined ? '' : plainMarkup(slide).trim()
+  return name === '' ? `第 ${page} 页` : `第 ${page} 页 · ${name}`
 }
 
 /** The units of a passage, in order. A quote that starts inside a code block (its first fence closes) starts as code. */
@@ -97,7 +118,7 @@ function unitsOf(quote: string): Unit[] {
     prose = undefined
     paragraph += 1
   }
-  const titled = block === undefined && opensWithTitle(lines)
+  const titled = block === undefined && titleOf(lines) !== undefined
   for (const [index, line] of lines.entries()) {
     const text = line.text.trim()
     if (index === 0 && titled) {

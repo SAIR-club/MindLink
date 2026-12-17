@@ -5,7 +5,7 @@ import { startService, type EpistemeService } from '@episteme/service'
 import { ModelSettings, workbenchProfile, type Space } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Citation, QuizResult, QuizRound } from '../apps/workbench/web/src/api.js'
-import { placeOf, sectionName } from '../apps/workbench/web/src/passagePlace.js'
+import { locationOf, placeOf, sectionName } from '../apps/workbench/web/src/passagePlace.js'
 import { pageBody } from './rest.js'
 
 /**
@@ -111,5 +111,15 @@ describe('a wrong answer read back through the API', () => {
     expect(result.source).toBeDefined()
     const line = notes.split('\n').findIndex((text) => text.startsWith('在估计')) + 1
     expect(placeOf(result.source!, result.focus?.start)).toEqual({ line, section: '小结' })
+  })
+})
+
+describe('the place a citation names', () => {
+  it('is a line of a text, a page of a PDF, and a page of slides with its title', () => {
+    expect(locationOf({ line: 318 })).toBe('第 318 行')
+    expect(locationOf({ line: 4, page: 520 })).toBe('第 520 页')
+    expect(locationOf({ line: 4, page: 29, slide: '困惑度（**Perplexity**）' })).toBe(
+      '第 29 页 · 困惑度（Perplexity）',
+    )
   })
 })

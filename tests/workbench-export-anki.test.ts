@@ -69,6 +69,14 @@ it('writes one note per item with the header, sources, standing tags and a shaky
   ])
   expect(lines[5]).toBe('&#35;损失<br>反向传播\t（这条理解没有引用材料原文）\t机器_学习 steady')
 
+  // A slide's title follows its page.
+  const onSlide = { ...quote('困惑度是平均交叉熵的指数。', 29), slide: '困惑度（Perplexity）' }
+  const slides = buildAnkiExport({
+    spaceName: '期末',
+    items: [{ label: '困惑度', quotes: [onSlide], status: 'shaky' as const }],
+  })
+  expect(slides.text).toContain('—— 《讲义 &lt;一&gt;》 第 29 页 · 困惑度（Perplexity）')
+
   const shaky = buildAnkiExport({ spaceName: '机器 学习', items, onlyShaky: true })
   expect(shaky.count).toBe(1)
   expect(shaky.text).toContain('注意力')

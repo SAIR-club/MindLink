@@ -8,7 +8,7 @@ import MiniSearch, { type Options } from 'minisearch'
 import type { SceneLog, SceneWrites } from '@episteme/application'
 import { chunkText, headingPaths, proseOf, type Chunk, type PageSpan } from './chunk.js'
 import type { MaterialKind, NoteLink, ParsedMaterial } from './parse.js'
-import { asksFor, sectionKind, type SectionKind } from './sections.js'
+import { asksFor, pageKind, sectionKind, type SectionKind } from './sections.js'
 import { counterparts, glossaryWords, sharedWords, TERM_PREFIX } from './terms.js'
 import { isGeneric, tokenize } from './tokens.js'
 
@@ -103,6 +103,7 @@ const SECTION_WEIGHT: Readonly<Record<SectionKind, number>> = {
   exercises: 0.7,
   summary: 0.8,
   references: 0.3,
+  outline: 0.3,
 }
 /** How many times the asked-for number of passages are weighed for code and section before the rest. */
 const RERANKED = 8
@@ -485,7 +486,8 @@ export class MaterialStore {
     }
     // A passage in a chapter's exercises, summary or references keeps less of its score, unless the question asks for
     // that section. One that runs on into the next section keeps what that section would; into a chapter's prose, all
-    // of it. A slide has no Markdown heading; its title is its first line.
+    // of it. A slide has no Markdown heading; its title is its first line, and a page that only finds the way (an
+    // agenda, a title page, a part's divider) is weighed as an outline.
     const weightOf = (kind: SectionKind | undefined): number =>
       kind === undefined || asksFor(query, kind) ? 1 : SECTION_WEIGHT[kind]
     const sectionWeight = ({ material, chunk }: { material: Material; chunk: Chunk }): number => {
@@ -499,9 +501,7 @@ export class MaterialStore {
           .map(sectionKind)
           .findLast((kind) => kind !== undefined)
       if (paths(chunk.start).length === 0) {
-        return chunk.page === undefined
-          ? 1
-          : weightOf(sectionKind(chunk.text.split('\n', 1)[0] ?? ''))
+        return chunk.page === undefined ? 1 : weightOf(pageKind(chunk.text))
       }
       return Math.max(weightOf(kindAt(chunk.start)), weightOf(kindAt(chunk.end - 1)))
     }

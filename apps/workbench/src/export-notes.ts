@@ -1,6 +1,6 @@
 import { EDGE } from '@episteme/domain-learn'
 import type { Citation } from './answer.js'
-import { plainMarkup } from './excerpt.js'
+import { pageName, plainMarkup } from './excerpt.js'
 import { sectionKind } from './sections.js'
 import type { HeldNode, Topic } from './understanding.js'
 
@@ -230,7 +230,7 @@ export function buildExportNotes(input: ExportInput): NotesExport {
             ? ''
             : picked.page === undefined
               ? `第 ${picked.line} 行`
-              : `第 ${picked.page} 页`
+              : pageName(picked.page, picked.slide)
         return `材料《${paragraph(name)}》${where}`
       }),
     ]

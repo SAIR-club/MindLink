@@ -28,6 +28,8 @@ export interface Citation {
   readonly line: number
   readonly page?: number
   readonly section?: string
+  /** The title of the slide the passage is on (`Chunk.slide`). */
+  readonly slide?: string
   readonly quote: string
 }
 
@@ -125,6 +127,7 @@ export function citationsOf(hits: readonly SearchHit[]): readonly Citation[] {
     line: chunk.line,
     ...(chunk.page === undefined ? {} : { page: chunk.page }),
     ...(chunk.section === undefined ? {} : { section: chunk.section }),
+    ...(chunk.slide === undefined ? {} : { slide: chunk.slide }),
     // All of what the model read: a cut quote can leave out the very sentence the answer rests on.
     quote: chunk.text,
   }))
