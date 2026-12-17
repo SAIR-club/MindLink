@@ -230,7 +230,8 @@ export function buildExportNotes(input: ExportInput): NotesExport {
             ? ''
             : picked.page === undefined
               ? `第 ${picked.line} 行`
-              : pageName(picked.page, picked.slide)
+              : // A slide's title is the PDF's own text: kept literal, like every other name here.
+                paragraph(pageName(picked.page, picked.slide))
         return `材料《${paragraph(name)}》${where}`
       }),
     ]
