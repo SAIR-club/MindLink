@@ -614,10 +614,14 @@ export interface NoteLink extends Span {
   readonly heading?: string
 }
 
-/** A material a wikilink can lead to: one of the space's, by its title (a path inside the imported folder). */
+/**
+ * A material a wikilink can lead to: one of the space's, by its file's name (a path inside the imported folder). One
+ * kept before titles were read has no `fileName`; its title is that path.
+ */
 export interface LinkCandidate {
   readonly id: string
   readonly title: string
+  readonly fileName?: string
 }
 
 /** A wikilink with what it leads to: a material of the space, or nothing there by that name. */
@@ -645,17 +649,16 @@ export function resolveNote(
 ): LinkCandidate | undefined {
   const wanted = notePath(note)
   if (wanted === '') return candidates.find((candidate) => candidate.id === self)
-  const depth = (title: string): number => title.split('/').length
+  const file = (candidate: LinkCandidate): string => candidate.fileName ?? candidate.title
+  const depth = (candidate: LinkCandidate): number => file(candidate).split('/').length
   return candidates
     .filter((candidate) => {
-      const path = notePath(candidate.title)
+      const path = notePath(file(candidate))
       return path === wanted || path.endsWith(`/${wanted}`)
     })
     .sort(
       (a, b) =>
-        depth(a.title) - depth(b.title) ||
-        a.title.length - b.title.length ||
-        a.title.localeCompare(b.title),
+        depth(a) - depth(b) || file(a).length - file(b).length || file(a).localeCompare(file(b)),
     )[0]
 }
 

@@ -95,6 +95,8 @@ export function MaterialsPage(props: {
   // Whether the last upload here added something new: only then is the way on worth a line.
   const [added, setAdded] = useState(false)
   const [armedDelete, setArmedDelete] = useState<string>()
+  // The material being retitled, and the words in its box.
+  const [renaming, setRenaming] = useState<{ id: string; title: string }>()
   const [sourceMode, setSourceMode] = useState<'agent' | 'paste'>(() =>
     me.mode === 'local' ? 'agent' : 'paste',
   )
@@ -250,16 +252,65 @@ export function MaterialsPage(props: {
         <ul className="material-list">
           {materials.map((material) => (
             <li key={material.id} data-open={props.open === material.id}>
-              <button
-                type="button"
-                className="material-title"
-                onClick={() => props.onOpen(material)}
-              >
-                {material.title}
-              </button>
+              {renaming?.id === material.id ? (
+                <form
+                  className="inline-form material-rename"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    const title = renaming.title.trim()
+                    if (title === '' || title === material.title) {
+                      setRenaming(undefined)
+                      return
+                    }
+                    guard(async () => {
+                      await api.renameMaterial(material.id, title)
+                      setRenaming(undefined)
+                      await props.onChanged()
+                    })
+                  }}
+                >
+                  <input
+                    aria-label="材料标题"
+                    value={renaming.title}
+                    maxLength={80}
+                    autoFocus
+                    onChange={(event) =>
+                      setRenaming({ id: material.id, title: event.target.value })
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape') setRenaming(undefined)
+                    }}
+                  />
+                  <button type="submit" className="link" disabled={renaming.title.trim() === ''}>
+                    保存
+                  </button>
+                  <button type="button" className="link" onClick={() => setRenaming(undefined)}>
+                    取消
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className="material-title"
+                  onClick={() => props.onOpen(material)}
+                >
+                  {material.title}
+                </button>
+              )}
+              {material.fileName !== undefined && material.fileName !== material.title && (
+                <span className="material-file">{material.fileName}</span>
+              )}
               <p className="hint">{materialSizeSummary(material)}</p>
               {!space.archived && (
                 <p className="quiet-actions">
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={`改 ${material.title} 的标题`}
+                    onClick={() => setRenaming({ id: material.id, title: material.title })}
+                  >
+                    改标题
+                  </button>
                   {props.onAsk !== undefined && (
                     <button
                       type="button"

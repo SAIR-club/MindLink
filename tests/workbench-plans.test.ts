@@ -364,7 +364,7 @@ describe('a speedrun', () => {
     expect(answered.question).toBeUndefined()
     const { turns } = await read(plan)
     expect(turns.map((turn) => turn.text)).toContain('答对了。')
-    expect(turns.at(-1)?.answer?.citations[0]?.title).toBe('笔记.md')
+    expect(turns.at(-1)?.answer?.citations[0]?.title).toBe('Transformer 笔记')
     // A mechanical check, so it says no model judged it.
     expect(turns.at(-1)?.by).toBe('workbench')
   })

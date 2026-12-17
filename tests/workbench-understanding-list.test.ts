@@ -145,8 +145,8 @@ describe('a long list from the REST API', () => {
     expect(nodes).toHaveLength(12)
     const [optimisation, probability] = materials
     expect(materialGroups(nodes)).toEqual([
-      { key: optimisation!.id, title: '优化.md', count: 8 },
-      { key: probability!.id, title: '概率.md', count: 4 },
+      { key: optimisation!.id, title: '优化', count: 8 },
+      { key: probability!.id, title: '概率', count: 4 },
     ])
     const picked = filterNodes(nodes, { ...NO_FILTER, material: probability!.id }, new Set())
     expect(picked).toHaveLength(4)

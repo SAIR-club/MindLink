@@ -63,10 +63,7 @@ describe.skipIf(browser === undefined)('picking several files at once', () => {
     await page.locator('.upload-refusals').getByText('扫描.pdf').waitFor()
     expect(await steps.count()).toBe(5)
     expect(await page.locator('.upload-steps li[data-state="duplicate"]').count()).toBe(1)
-    await page
-      .locator('.material-list')
-      .getByRole('button', { name: '分词.md', exact: true })
-      .click()
+    await page.locator('.material-list').getByRole('button', { name: '分词', exact: true }).click()
     await page.locator('.side').getByText('见 词表的大小。').waitFor()
     expect(errors).toEqual([])
     await page.context().close()
@@ -92,7 +89,7 @@ describe.skipIf(browser === undefined)('picking several files at once', () => {
     expect(await page.locator('.upload-steps').count()).toBe(0)
     await page
       .locator('.material-list')
-      .getByRole('button', { name: '第1讲.md', exact: true })
+      .getByRole('button', { name: '第1讲', exact: true })
       .waitFor()
     expect(errors).toEqual([])
     await page.context().close()

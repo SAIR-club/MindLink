@@ -179,6 +179,16 @@ describe('in a shared deployment', () => {
     expect(replaced.status).toBe(403)
     expect(await held(on, space)).toEqual([material])
 
+    const retitled = await post(
+      on,
+      scene('/materials/rename'),
+      { id: material, title: '代理起的名字' },
+      alice.agent,
+    )
+    expect(retitled.status).toBe(403)
+    const named = await get(on, scene(`/materials?space=${space}`), alice.human)
+    expect(named.body['materials']).toMatchObject([{ id: material, title: 'm' }])
+
     // Asking is recorded as the person's own turn, so an agent cannot put a question in their mouth.
     const asked = await post(on, scene('/ask'), { space, question: '为什么？' }, alice.agent)
     expect(asked.status).toBe(403)

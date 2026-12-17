@@ -196,7 +196,7 @@ it('exports reviewed notes and explicit citations from the selected space over H
     expect(result.fileName).toBe('注意力-我的理解.zip')
     const files = new Map(result.files.map(({ path, text }) => [path, text]))
     expect(files.get('理解/位置编码可以把顺序告诉模型.md')).toMatch(
-      /confirmed: \d{4}-\d{2}-\d{2}T[^\n]+\ntopics: \["位置编码"\]\nsource: \["笔记\.md"\]/u,
+      /confirmed: \d{4}-\d{2}-\d{2}T[^\n]+\ntopics: \["位置编码"\]\nsource: \["位置编码"\]/u,
     )
     expect(files.get('主题/位置编码.md')).toContain('[[位置编码可以把顺序告诉模型]]')
     expect(files.get('理解/读者主动引用的理解.md')).toContain('from: "林"')

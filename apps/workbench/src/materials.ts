@@ -24,7 +24,13 @@ export interface Material {
   readonly id: string
   readonly owner: string
   readonly space: string
+  /** The name a person reads: the file's own title, or one they gave it. */
   readonly title: string
+  /**
+   * The file it was read from (`lecture02.pdf`, `第3章/注意力.md`): a note's links and a lecture's number go by it. A
+   * material kept before titles were read has none; its title is its file name.
+   */
+  readonly fileName?: string
   readonly kind: MaterialKind
   readonly text: string
   readonly pages?: readonly PageSpan[]
@@ -34,6 +40,11 @@ export interface Material {
   /** 1, then one more each time its content is replaced. */
   readonly version: number
   readonly addedAt: number
+}
+
+/** The file a material was read from; one kept before titles were read is titled by it. */
+export function fileNameOf(material: Pick<Material, 'title' | 'fileName'>): string {
+  return material.fileName ?? material.title
 }
 
 /** What a list shows: everything but the text. */
@@ -294,11 +305,13 @@ export class MaterialStore {
     return material?.owner === owner ? material : undefined
   }
 
-  /** Finds one of this person's materials by the title a person might type in a question. */
+  /** Finds one of this person's materials by the title or the file name a person might type in a question. */
   findByTitle(owner: string, title: string): Material | undefined {
     const wanted = title.replace(/^@/u, '').trim().toLowerCase()
     return [...this.#materials.values()].find(
-      (material) => material.owner === owner && material.title.toLowerCase() === wanted,
+      (material) =>
+        material.owner === owner &&
+        (material.title.toLowerCase() === wanted || fileNameOf(material).toLowerCase() === wanted),
     )
   }
 
@@ -307,6 +320,8 @@ export class MaterialStore {
     readonly owner: string
     readonly space: string
     readonly title: string
+    /** The file it came from, when the title is not that file's name. */
+    readonly fileName?: string
     readonly parsed: ParsedMaterial
     readonly at: number
   }): Promise<{ readonly material: Material; readonly duplicate: boolean }> {
@@ -319,6 +334,7 @@ export class MaterialStore {
         owner: input.owner,
         space: input.space,
         title: input.title,
+        ...(input.fileName === undefined ? {} : { fileName: input.fileName }),
         kind: input.parsed.kind,
         text: input.parsed.text,
         ...(input.parsed.pages === undefined ? {} : { pages: input.parsed.pages }),
@@ -352,6 +368,27 @@ export class MaterialStore {
       await this.#rewrite(new Map(this.#materials).set(id, material))
       this.#drop(this.#spaceKey(material))
       await this.#forgetKept(this.#spaceKey(material))
+      return material
+    })
+  }
+
+  /**
+   * Gives a material of this person's another title. Its text, version and file name stay, and so does its index: a
+   * search weighs the file's name, as it did before titles were read.
+   */
+  rename(owner: string, id: string, title: string): Promise<Material | undefined> {
+    return this.#exclusive(async () => {
+      const kept = this.get(owner, id)
+      if (kept === undefined) return undefined
+      if (kept.title === title) return kept
+      const material: Material = {
+        ...kept,
+        title,
+        // One kept before titles were read is named by its file, which its links and lecture number still go by.
+        ...(kept.fileName === undefined ? { fileName: kept.title } : {}),
+      }
+      // A search reads the file's name, as it did before titles were read, so the index stays as it is.
+      await this.#rewrite(new Map(this.#materials).set(id, material))
       return material
     })
   }
@@ -544,7 +581,7 @@ export class MaterialStore {
       if (passage === undefined) continue
       const { material, chunk } = passage
       perMaterial.set(materialId, used + Math.min(1, chunk.text.length / FULL_PASSAGE))
-      const { found, of } = sharedWords(query, `${material.title}\n${chunk.text}`)
+      const { found, of } = sharedWords(query, `${fileNameOf(material)}\n${chunk.text}`)
       hits.push({ material, chunk, score: scored(result), coverage: of === 0 ? 0 : found / of })
       if (hits.length >= limit) break
     }
@@ -616,7 +653,7 @@ export class MaterialStore {
       id: `${material.id}:${chunk.index}`,
       text: chunk.text,
       terms: chunk.text,
-      title: material.title,
+      title: fileNameOf(material),
       material: material.id,
       chunk: chunk.index,
     }))
@@ -798,7 +835,7 @@ export class MaterialStore {
       material.id,
       material.version,
       material.digest,
-      material.title,
+      fileNameOf(material),
       this.#chunkCount(material),
     ])
   }
@@ -825,7 +862,7 @@ export class MaterialStore {
         material?.id === id &&
         material.version === version &&
         material.digest === digest &&
-        material.title === title
+        fileNameOf(material) === title
       )
     })
     return same ? { json: body.slice(end + 1), header } : undefined

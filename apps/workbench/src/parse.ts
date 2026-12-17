@@ -1,7 +1,7 @@
 import { canonicalText } from '@episteme/distillation'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { extractText, getDocumentProxy } from 'unpdf'
+import { extractText, getDocumentProxy, getMeta } from 'unpdf'
 import type { PageSpan } from './chunk.js'
 import { cleanPdfPages } from './pdf-clean.js'
 
@@ -25,6 +25,11 @@ export interface ParsedMaterial {
   readonly pages?: readonly PageSpan[]
   /** The wikilinks of a Markdown note, where their shown words stand in the text. */
   readonly links?: readonly NoteLink[]
+  /**
+   * The name the file gives itself, when it gives one a person would read: a PDF's title, else its title page's first
+   * line; a note's front matter `title`, else its first top heading. {@link materialTitle} falls back to the file name.
+   */
+  readonly title?: string
 }
 
 /**
@@ -94,6 +99,7 @@ async function readPdf(bytes: Uint8Array): Promise<ParsedMaterial> {
     throw new MaterialRefusal('pdf_unreadable', '这个文件不是有效的 PDF。')
   }
   let pageTexts: readonly string[]
+  let named: string | undefined
   try {
     const document = await getDocumentProxy(new Uint8Array(bytes), {
       ...pdfDataDirectories(),
@@ -102,6 +108,10 @@ async function readPdf(bytes: Uint8Array): Promise<ParsedMaterial> {
     })
     const { text } = await extractText(document, { mergePages: false })
     pageTexts = text
+    named = await getMeta(document).then(
+      ({ info }) => (typeof info.Title === 'string' ? info.Title : undefined),
+      () => undefined,
+    )
   } catch (error) {
     if ((error as Error).name === 'PasswordException') {
       throw new MaterialRefusal('pdf_encrypted', '这个 PDF 有密码保护。请解除密码后再上传。')
@@ -130,7 +140,100 @@ async function readPdf(bytes: Uint8Array): Promise<ParsedMaterial> {
       '这个 PDF 里几乎没有可提取的文字，可能是扫描件。目前只支持文本 PDF，请先做 OCR。',
     )
   }
-  return { kind: 'pdf', text: text.trimEnd(), pages }
+  const title = shownTitle(named) ?? titlePageLine(text, pages)
+  return { kind: 'pdf', text: text.trimEnd(), pages, ...(title === undefined ? {} : { title }) }
+}
+
+/** The longest title kept; a longer line is a sentence, not a name. */
+const MAX_TITLE = 80
+
+/**
+ * A title written into a file that names nothing: what an editor fills in when nobody named the file
+ * (`untitled`, `PowerPoint Presentation`, `Slide 1`, `Microsoft Word - notes.docx`), or a file name of its own.
+ */
+const PLACEHOLDER_TITLE =
+  /^(?:untitled(?:[ -]?\d+)?|无标题|未命名|title|slide ?\d*|presentation\d*|(?:microsoft )?powerpoint presentation|document\d*|microsoft (?:word|powerpoint|excel) - .*|.*\.(?:pptx?|docx?|key|tex|dvi|ps|indd|pdf|md|txt|odp|odt))$/iu
+
+/** A title as a person reads it, or nothing when it names nothing a person would read. */
+function shownTitle(raw: string | undefined): string | undefined {
+  // Control characters and the replacement mark are what a title read from a damaged file is left with.
+  const title = [...(raw ?? '')]
+    .map((char) => {
+      const code = char.codePointAt(0) ?? 0
+      return code < 0x20 || code === 0x7f || code === 0xfffd ? ' ' : char
+    })
+    .join('')
+    .replace(/\s+/gu, ' ')
+    .trim()
+  if (title === '' || title.length > MAX_TITLE || !/\p{L}/u.test(title)) return undefined
+  return PLACEHOLDER_TITLE.test(title) ? undefined : title
+}
+
+/** At most this many lines on a first page for it to be a title page rather than the first page of the text. */
+const TITLE_PAGE_LINES = 6
+
+/**
+ * The first line of a title page: a first page of a few short lines (`第 1 讲 语言模型` over the lecturer's name). A
+ * first page that is already the text, or a first line that is a sentence, names nothing.
+ */
+function titlePageLine(text: string, pages: readonly PageSpan[]): string | undefined {
+  const first = pages[0]
+  if (first === undefined || first.page > 2) return undefined
+  const lines = text
+    .slice(first.start, first.end)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+  if (lines.length > TITLE_PAGE_LINES) return undefined
+  const line = lines[0] ?? ''
+  if (/[。！？；.!?;：:，,]$/u.test(line) || /^[•·\-*\d\s.]+$/u.test(line)) return undefined
+  return shownTitle(line)
+}
+
+/**
+ * A note's own name: its front matter `title`, else its top heading (`# 分词`, or a line underlined `===`) when it
+ * has only one. A note with several top headings uses them for its sections, and none of them names the note.
+ */
+function noteTitle(markdown: string, text: string): string | undefined {
+  const frontMatter =
+    /^---[ \t]*\n([\s\S]*?\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/u.exec(markdown)?.[1] ?? ''
+  const fromFrontMatter = /^title[ \t]*:[ \t]*(.+)$/imu
+    .exec(frontMatter)?.[1]
+    ?.trim()
+    .replace(/^(['"])(.*)\1$/u, '$2')
+  const named = shownTitle(fromFrontMatter)
+  if (named !== undefined) return named
+  let fence: string | undefined
+  const headings: string[] = []
+  const lines = text.split('\n')
+  for (const [index, line] of lines.entries()) {
+    const marker = FENCE.exec(line)?.[1]
+    if (fence !== undefined) {
+      if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length)
+        fence = undefined
+      continue
+    }
+    if (marker !== undefined) {
+      fence = marker
+      continue
+    }
+    const heading =
+      /^ {0,3}#[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/u.exec(line)?.[1] ??
+      (line.trim() !== '' && /^ {0,3}=+[ \t]*$/u.test(lines[index + 1] ?? '') ? line : undefined)
+    if (heading !== undefined) headings.push(heading)
+  }
+  return headings.length === 1 ? shownTitle(headings[0]?.replace(/[*_`]/gu, '')) : undefined
+}
+
+/**
+ * The title a material keeps: the one the file gives itself ({@link ParsedMaterial.title}), else its file name without
+ * the folder it was picked from or its extension (`第3章/注意力.md` is `注意力`).
+ */
+export function materialTitle(fileName: string, parsed: ParsedMaterial): string {
+  if (parsed.title !== undefined) return parsed.title
+  const base = fileName.split(/[\\/]/u).pop() ?? fileName
+  const stem = base.replace(/\.[A-Za-z0-9]{1,8}$/u, '')
+  return stem.trim() === '' ? fileName : stem
 }
 
 /**
@@ -166,7 +269,13 @@ export async function parseMaterial(fileName: string, bytes: Uint8Array): Promis
   }
   const { text, links } = readObsidianNote(decoded)
   if (text.trim() === '') throw new MaterialRefusal('empty', '这个文件没有内容。')
-  return { kind, text, ...(links.length > 0 ? { links } : {}) }
+  const title = noteTitle(decoded, text)
+  return {
+    kind,
+    text,
+    ...(links.length > 0 ? { links } : {}),
+    ...(title === undefined ? {} : { title }),
+  }
 }
 
 /** Files an embed shows as a picture, a player or a viewer: in text they are nothing to read. */

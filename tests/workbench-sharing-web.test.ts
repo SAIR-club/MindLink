@@ -61,7 +61,7 @@ describe.skipIf(browser === undefined)('sharing in a browser', () => {
     })
     await page
       .locator('.material-list')
-      .getByRole('button', { name: '编码笔记.md', exact: true })
+      .getByRole('button', { name: '位置编码', exact: true })
       .waitFor()
     await page.getByRole('button', { name: '学习', exact: true }).click()
     await page.getByLabel('你的问题').fill('位置编码有什么用')

@@ -46,7 +46,11 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
       mimeType: 'text/plain',
       buffer: Buffer.from(NOTES),
     })
-    await page.locator('.material-list').getByRole('button', { name, exact: true }).waitFor()
+    // Notes with several top headings are titled by their file's name.
+    await page
+      .locator('.material-list')
+      .getByRole('button', { name: name.replace(/\.md$/u, ''), exact: true })
+      .waitFor()
     await page.getByRole('button', { name: '学习', exact: true }).click()
   }
 

@@ -125,7 +125,7 @@ it('keeps words about a picked passage as the person’s own, resting on that pa
   expect(node.wordsBy).toBe('person')
   expect(node.origin?.passage).toMatchObject({
     materialId: material.id,
-    title: '优化.md',
+    title: '优化算法',
     materialVersion: 1,
     start: at,
     end: at + PICKED.length,
@@ -133,7 +133,7 @@ it('keeps words about a picked passage as the person’s own, resting on that pa
     section: 'Adam',
     quote: PICKED,
   })
-  expect(node.topics).toEqual([{ materialId: material.id, title: '优化.md', section: 'Adam' }])
+  expect(node.topics).toEqual([{ materialId: material.id, title: '优化算法', section: 'Adam' }])
 
   // Practised from the passage it rests on, a blank needing no model.
   const round = await call<{
@@ -171,7 +171,7 @@ it('keeps words about a picked passage as the person’s own, resting on that pa
   const note = notes.files.find((file) => file.path.startsWith('理解/'))
   expect(note?.text).toContain(WORDS)
   expect(note?.text).toContain(`> ${PICKED}`)
-  expect(note?.text).toContain('材料《优化.md》第 10 行')
+  expect(note?.text).toContain('材料《优化算法》第 10 行')
   expect(note?.text).toContain('topics: ["Adam"]')
   expect(notes.files.some((file) => file.path === '主题/Adam.md')).toBe(true)
 
@@ -179,7 +179,7 @@ it('keeps words about a picked passage as the person’s own, resting on that pa
   expect(anki.count).toBe(1)
   expect(anki.text).toContain(WORDS)
   expect(anki.text).toContain(PICKED)
-  expect(anki.text).toContain('《优化.md》')
+  expect(anki.text).toContain('《优化算法》')
   expect(anki.text).toMatch(/\tshaky|_shaky| shaky/u)
 })
 
@@ -252,11 +252,11 @@ it('exports words typed in directly with when they were saved and the passage th
   expect(Date.parse(confirmed!)).toBe(savedAt)
   expect(savedAt).toBeGreaterThanOrEqual(before)
   expect(note).toContain('topics: ["Adam"]')
-  expect(note).toContain('source: ["优化.md"]')
+  expect(note).toContain('source: ["优化算法"]')
   // The sentences its card shows, not the whole passage searched, and the line they start on.
   expect(note).toMatch(new RegExp(`^> .*${PICKED}$`, 'mu'))
   expect(note).not.toContain('# 优化算法')
-  expect(note).toContain('材料《优化.md》第 9 行')
+  expect(note).toContain('材料《优化算法》第 9 行')
 
   // The same passage as its Anki card.
   const anki = await call<AnkiExport>(`${scene}/understanding/anki?space=${space.id}`)

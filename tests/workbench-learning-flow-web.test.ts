@@ -101,7 +101,10 @@ describe.skipIf(browser === undefined)('learning flow panel in classic PlanView'
     await page.getByRole('heading', { name: '关键概念' }).waitFor()
     await page.locator('.flow-chips').getByText('位置编码告诉模型词的顺序').waitFor()
     await page.getByRole('heading', { name: '快速参考资料' }).waitFor()
-    await page.locator('.flow-materials').getByRole('button', { name: '编码笔记.md' }).click()
+    await page
+      .locator('.flow-materials')
+      .getByRole('button', { name: '编码笔记', exact: true })
+      .click()
     await page.locator('.side').getByText('位置编码把序列的顺序告诉模型').waitFor()
 
     const answer = '注意力机制按查询和键的相似度加权每个词元'

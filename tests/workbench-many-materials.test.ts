@@ -147,12 +147,12 @@ describe('many materials in a row', () => {
       }
       const listed = async () =>
         (
-          await call<{ materials: readonly { title: string }[] }>(
+          await call<{ materials: readonly { title: string; fileName?: string }[] }>(
             `/scene/workbench/materials?space=${space.id}`,
           )
         ).materials
       const before = await listed()
-      expect(before.map((material) => material.title)).toEqual(titles)
+      expect(before.map((material) => material.fileName)).toEqual(titles)
       const asked = await call<Record<string, unknown>>('/scene/workbench/ask', {
         space: space.id,
         question: '位置编码有什么用',

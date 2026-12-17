@@ -80,7 +80,7 @@ it('says what works without a model, and returns the passages found for the ques
     expect(message).toContain(works)
   }
   expect(asked.passages).toHaveLength(1)
-  expect(asked.passages![0]!.title).toBe('笔记.md')
+  expect(asked.passages![0]!.title).toBe('优化')
   expect(asked.passages![0]!.quote).toContain('偏差校正')
   expect(asked.passages![0]!.focus?.text).toBe(
     '在估计动量和二次矩时，Adam算法使用偏差校正来调整缓慢的启动速度。',
@@ -100,7 +100,7 @@ it('returns the passages nearest first, each with the sentences that bear on the
   const passages = asked.passages ?? []
   expect(passages).toHaveLength(5)
   expect(passages.map((passage) => passage.n)).toEqual(passages.map((_, index) => index + 1))
-  expect(passages[0]!.title).toBe('位置编码.md')
+  expect(passages[0]!.title).toBe('位置编码')
   for (const passage of passages) {
     // The material's own sentences, shorter than the passage they come from.
     expect(passage.focus?.text).toContain('位置编码')
