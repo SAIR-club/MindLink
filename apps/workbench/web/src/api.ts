@@ -936,8 +936,10 @@ export const api = {
     scene(`/quiz/standing?space=${encoded(space)}`) as Promise<{
       standings: readonly QuizStanding[]
     }>,
-  startQuiz: (space: string, choice: { only?: 'shaky'; kinds: readonly string[] }) =>
-    scene('/quiz/start', { space, ...choice }) as Promise<QuizRound>,
+  startQuiz: (
+    space: string,
+    choice: { only?: 'shaky'; nodes?: readonly string[]; kinds: readonly string[] },
+  ) => scene('/quiz/start', { space, ...choice }) as Promise<QuizRound>,
   answerQuiz: (attempt: string, response: string) =>
     scene('/quiz/answer', { attempt, response }) as Promise<QuizResult>,
   disputeQuiz: (attempt: string, disputed: boolean) =>

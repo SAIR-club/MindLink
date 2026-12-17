@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { memo, useCallback, useContext, useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   api,
   type Challenge,
@@ -14,6 +14,17 @@ import { KnowledgeGraph } from './KnowledgeGraph.js'
 import { QuizPanel } from './Quiz.js'
 import { InlineMarkdown } from './Markdown.js'
 import { Links, messageOf } from './turnLinks.js'
+import {
+  countLine,
+  filterNodes,
+  inMaterial,
+  isFiltered,
+  materialGroups,
+  NO_FILTER,
+  NO_SOURCE,
+  PAGE,
+  type ListFilter,
+} from './understandingList.js'
 import { pendingId, shownFor } from './UnderstandingView.js'
 
 /** What a person holds: every item with where it came from, what happened to it, and what they can do about it. */
@@ -80,27 +91,73 @@ export function UnderstandingPanel(props: PanelProps) {
       .catch(() => setShaky(new Set()))
   }, [space])
   useEffect(readShaky, [readShaky, understanding])
+  // What narrows the list lives here, so it is still set when the person comes back from an item.
+  const [filter, setFilter] = useState<ListFilter>(NO_FILTER)
+  const [drawn, setDrawn] = useState(PAGE)
+  const narrow = (change: Partial<ListFilter>): void => {
+    setFilter((was) => ({ ...was, ...change }))
+    setDrawn(PAGE)
+  }
+  const current = useMemo(() => understanding.nodes.filter(isHeld), [understanding])
+  const past = useMemo(() => understanding.nodes.filter((held) => !isHeld(held)), [understanding])
+  const groups = useMemo(() => materialGroups(current), [current])
+  // Nothing narrows a list short enough to show no filters, and a material no longer among the groups, say after
+  // its last item was withdrawn, narrows nothing.
+  const filterable = current.length > FILTER_FROM
+  const material =
+    filterable && groups.some((group) => group.key === filter.material)
+      ? filter.material
+      : undefined
+  const active = useMemo(
+    () => (filterable ? { ...filter, material } : NO_FILTER),
+    [filterable, filter, material],
+  )
+  const shown = useMemo(() => filterNodes(current, active, shaky), [current, active, shaky])
+  const shownPast = useMemo(
+    () => (active.shakyOnly ? [] : filterNodes(past, active, shaky)),
+    [past, active, shaky],
+  )
+  const graphed = useMemo(
+    () => ({ ...understanding, nodes: [...shown, ...shownPast] }),
+    [understanding, shown, shownPast],
+  )
   const node = understanding.nodes.find((candidate) => candidate.nodeId === selected)
   if (node !== undefined) return <NodeDetail {...props} node={node} />
   if (understanding.nodes.length === 0) {
     return <p className="hint">这里只放你亲自确认过的内容。还没有。</p>
   }
-  const current = understanding.nodes.filter((held) => isHeld(held))
-  const past = understanding.nodes.filter((held) => !isHeld(held))
+  const shakyCount = current.filter((held) => shaky.has(held.nodeId)).length
+  const filtered = isFiltered(active)
+  const inScope =
+    material === undefined ? current : current.filter((held) => inMaterial(held, material))
+  const scopeTitle = groups.find((group) => group.key === material)?.title
+  const which = material === NO_SOURCE ? '无出处的' : `《${scopeTitle ?? ''}》里的`
   return (
     <>
-      <SpaceGraph understanding={understanding} onSelect={props.onSelect} />
+      <SpaceGraph understanding={graphed} onSelect={props.onSelect} />
       {current.length > 0 && (
         <QuizPanel
           space={space}
           simulated={props.simulated}
-          shaky={current.filter((held) => shaky.has(held.nodeId)).length}
+          shaky={inScope.filter((held) => shaky.has(held.nodeId)).length}
           onAnswered={readShaky}
+          {...(material === undefined || scopeTitle === undefined
+            ? {}
+            : { scope: { which, nodes: inScope.map((held) => held.nodeId) } })}
           {...(props.onCite === undefined ? {} : { onCite: props.onCite })}
         />
       )}
+      {filterable && (
+        <ListFilters
+          filter={active}
+          groups={groups}
+          shaky={shakyCount}
+          count={countLine(current.length, shakyCount, shown.length, filtered)}
+          onChange={narrow}
+        />
+      )}
       <ul className="understood">
-        {current.map((held) => (
+        {shown.slice(0, drawn).map((held) => (
           <NodeRow
             key={held.nodeId}
             node={held}
@@ -109,12 +166,23 @@ export function UnderstandingPanel(props: PanelProps) {
           />
         ))}
       </ul>
+      {shown.length > drawn && (
+        <p>
+          <button type="button" className="link" onClick={() => setDrawn((at) => at + PAGE)}>
+            再显示 {Math.min(PAGE, shown.length - drawn)} 条
+          </button>{' '}
+          <span className="hint">
+            已显示 {drawn} 条，共 {shown.length} 条
+          </span>
+        </p>
+      )}
       {current.length === 0 && <p className="hint">你现在没有持有的理解了，它们都被修正或撤回。</p>}
-      {past.length > 0 && (
+      {current.length > 0 && shown.length === 0 && <p className="hint">没有符合条件的理解。</p>}
+      {shownPast.length > 0 && (
         <details className="past">
-          <summary>已修正或撤回（{past.length}）</summary>
+          <summary>已修正或撤回（{shownPast.length}）</summary>
           <ul className="understood">
-            {past.map((held) => (
+            {shownPast.map((held) => (
               <NodeRow key={held.nodeId} node={held} shaky={false} onSelect={props.onSelect} />
             ))}
           </ul>
@@ -124,9 +192,72 @@ export function UnderstandingPanel(props: PanelProps) {
   )
 }
 
+/** Below this many items the whole list fits in view, and nothing to narrow it is shown. */
+const FILTER_FROM = 10
+
+function ListFilters(props: {
+  filter: ListFilter
+  groups: readonly { key: string; title: string; count: number }[]
+  shaky: number
+  count: string
+  onChange: (change: Partial<ListFilter>) => void
+}) {
+  const { filter, groups } = props
+  return (
+    <>
+      <div className="filters conversation-filters list-filters">
+        <input
+          type="search"
+          aria-label="按你写的话找"
+          placeholder="按你写的话找"
+          value={filter.text}
+          onChange={(event) => props.onChange({ text: event.target.value })}
+        />
+        {groups.length > 1 && (
+          <select
+            aria-label="按材料筛选"
+            value={filter.material ?? ALL}
+            onChange={(event) =>
+              props.onChange({
+                material: event.target.value === ALL ? undefined : event.target.value,
+              })
+            }
+          >
+            <option value={ALL}>全部材料</option>
+            {groups.map((group) => (
+              <option key={group.key} value={group.key}>
+                {`${group.title}（${group.count}）`}
+              </option>
+            ))}
+          </select>
+        )}
+        {(props.shaky > 0 || filter.shakyOnly) && (
+          <label className="hint">
+            <input
+              type="checkbox"
+              checked={filter.shakyOnly}
+              onChange={(event) => props.onChange({ shakyOnly: event.target.checked })}
+            />
+            只看不稳的
+          </label>
+        )}
+      </div>
+      <p className="hint" role="status">
+        {props.count}
+      </p>
+    </>
+  )
+}
+
+/** The material select's value for every material: no material id is empty, and `NO_SOURCE` is. */
+const ALL = '*'
+
 const isHeld = (node: HeldNode): boolean => node.revisedTo === undefined && !node.withdrawn
 
-/** The whole space as a graph, above the list that says the same in words. */
+/** Above this many items the graph is drawn only when asked for. */
+const GRAPH_FROM = 120
+
+/** The items the list shows as a graph, above the list that says the same in words. */
 function SpaceGraph(props: {
   understanding: Understanding
   onSelect: (node: string | undefined) => void
@@ -140,7 +271,19 @@ function SpaceGraph(props: {
       edges: all.edges.filter((edge) => edge.type !== 'pending'),
     }
   }, [understanding])
+  const [asked, setAsked] = useState(false)
   if (understanding.nodes.length < 2) return null
+  // Laid out before it is drawn: a few hundred items take a noticeable moment and draw too dense to read, so a
+  // drawing that large waits for the person to ask for it.
+  if (understanding.nodes.length > GRAPH_FROM && !asked) {
+    return (
+      <p>
+        <button type="button" className="link" onClick={() => setAsked(true)}>
+          画出关系图（{understanding.nodes.length} 条）
+        </button>
+      </p>
+    )
+  }
   return (
     <KnowledgeGraph
       items={shown.items}
@@ -151,7 +294,8 @@ function SpaceGraph(props: {
   )
 }
 
-function NodeRow({
+/** One row. Its words are Markdown and maybe formulas, so a row is drawn again only when what it shows changes. */
+const NodeRow = memo(function NodeRow({
   node,
   shaky,
   onSelect,
@@ -171,7 +315,7 @@ function NodeRow({
       <Marks node={node} />
     </li>
   )
-}
+})
 
 function Marks({ node }: { node: HeldNode }) {
   const links = useContext(Links)

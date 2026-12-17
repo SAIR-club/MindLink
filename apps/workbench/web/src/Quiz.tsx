@@ -14,6 +14,8 @@ export function QuizPanel(props: {
   /** Without a model only blanks can be asked, and they are checked against the quote. */
   simulated: boolean
   shaky: number
+  /** The items of the one material the list is narrowed to, and which they are, as `《笔记.md》里的`. */
+  scope?: { readonly which: string; readonly nodes: readonly string[] }
   /** An answer, or the person setting one aside, changed where an item stands. */
   onAnswered: () => void
   /** Opens the material beside the page at a passage. */
@@ -43,6 +45,7 @@ export function QuizPanel(props: {
     api
       .startQuiz(props.space, {
         ...(only === undefined ? {} : { only }),
+        ...(props.scope === undefined ? {} : { nodes: props.scope.nodes }),
         kinds: props.simulated ? ['cloze'] : ['choice', 'cloze', 'short'],
       })
       .then((started) => {
@@ -96,6 +99,7 @@ export function QuizPanel(props: {
             </button>
           )}
         </p>
+        {props.scope !== undefined && <p className="hint">只考{props.scope.which}理解。</p>}
         {note !== undefined && <p className="hint">{note}</p>}
       </div>
     )
