@@ -923,6 +923,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
           duplicate,
           // Named only when the file was converted, so the page can say how it was read.
           ...(parsed.encoding === undefined ? {} : { encoding: parsed.encoding }),
+          ...(parsed.replaced === undefined ? {} : { replaced: parsed.replaced }),
           materials: store.list(writes.actor, space.id),
         }
       },
@@ -941,6 +942,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
           id: material.id,
           version: material.version,
           ...(parsed.encoding === undefined ? {} : { encoding: parsed.encoding }),
+          ...(parsed.replaced === undefined ? {} : { replaced: parsed.replaced }),
         }
       },
       MAX_UPLOAD_BODY,

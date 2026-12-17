@@ -141,6 +141,46 @@ describe('text files in the encodings of Chinese Windows', () => {
     )
   })
 
+  it('reads a UTF-8 note with a damaged or cut-off character as UTF-8, and says how many places were replaced', async () => {
+    const sentence = Buffer.from('注意力的分数除以维度的平方根。')
+    // One byte lost from the last character: these bytes also read cleanly as GB18030, as nonsense.
+    const lost = new Uint8Array([...sentence.subarray(0, 43), ...sentence.subarray(44)])
+    expect(new TextDecoder('gb18030', { fatal: true }).decode(lost)).toContain('鍒嗘暟')
+    expect(await parseMaterial('a.txt', lost)).toEqual({
+      kind: 'text',
+      text: '注意力的分数除以维度的平方根\uFFFD',
+      replaced: 1,
+    })
+    // Cut off in the middle of its last character, as a copy that stopped short leaves it.
+    const cut = new Uint8Array(Buffer.from('点积随维度变大').subarray(0, 20))
+    expect(await parseMaterial('a.txt', cut)).toEqual({
+      kind: 'text',
+      text: '点积随维度变\uFFFD',
+      replaced: 1,
+    })
+    // One byte overwritten in a longer note.
+    const longer = Buffer.from(note.join('\n'))
+    longer[3] = 0xff
+    const damaged = await parseMaterial('注意力.md', longer)
+    expect(damaged.replaced).toBe(1)
+    expect(damaged.encoding).toBeUndefined()
+    expect(damaged.text).toContain('注意力的分数除以 维度 的平方根')
+    expect(convertedLine(undefined, 3)).toBe('有 3 处无法识别的字节已替换')
+  })
+
+  it('refuses bytes that read as GB18030 but not as everyday Chinese, such as Shift-JIS', async () => {
+    const shiftJis = [
+      [0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea, 0x82, 0xcc, 0x83, 0x65, 0x83, 0x58, 0x83, 0x67], // 日本語のテスト
+      [0x82, 0xb1, 0x82, 0xf1, 0x82, 0xc9, 0x82, 0xbf, 0x82, 0xcd], // こんにちは
+      [0x82, 0xa0, 0x82, 0xe8, 0x82, 0xaa, 0x82, 0xc6, 0x82, 0xa4], // ありがとう
+    ]
+    for (const bytes of shiftJis) {
+      const sample = new Uint8Array([...Buffer.from('# note\n'), ...bytes, 0x0a])
+      expect(new TextDecoder('gb18030', { fatal: true }).decode(sample)).toBeTruthy()
+      expect(await refusalOf(parseMaterial('a.md', sample))).toBe('not_utf8')
+    }
+  })
+
   it('says plainly how a converted file was read', () => {
     expect(convertedLine('GB18030')).toBe('已按 GBK 读取')
     expect(convertedLine('UTF-16LE')).toBe('已按 UTF-16 读取')
