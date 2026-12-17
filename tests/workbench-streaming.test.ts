@@ -211,6 +211,74 @@ describe('a slow answer on the page', () => {
     expect(model.aborts).toBe(0)
   })
 
+  it('on a shared service, lets only the person steer or follow up their own answer', async () => {
+    const users = join(directory, 'users.json')
+    const lin = await addToken(users, await addPerson(users, 'Lin'), 'human', 'workspace')
+    const wei = await addToken(users, await addPerson(users, 'Wei'), 'human', 'workspace')
+    const model = new SimulatedModel({ chunkMs: 40 })
+    service = await startService({
+      graph: join(directory, 'graph.db'),
+      port: 0,
+      mode: 'shared',
+      users,
+      publicOrigin: 'http://127.0.0.1',
+      profile: workbenchProfile({ model }),
+    })
+    const as = <T = Record<string, unknown>>(token: string, path: string, body?: unknown) =>
+      restOf<T & { readonly code?: string }>(service.apiUrl, path, body, token)
+    const space = (await as<{ space: Space }>(lin, `${scene}/spaces`, { name: '机器学习' })).body
+      .space
+    await as(lin, `${scene}/materials`, {
+      space: space.id,
+      fileName: '编码笔记.md',
+      contentBase64: Buffer.from(NOTE).toString('base64'),
+    })
+    let done: Asked | undefined
+    const replies: Record<string, { status: number; body: Record<string, unknown> }> = {}
+    await stream(
+      { space: space.id, question: QUESTION },
+      (event, data) => {
+        if (event === 'open') {
+          const id = data['id']
+          setTimeout(() => {
+            void (async () => {
+              replies['weiSteer'] = await as(wei, `${scene}/ask/steer`, { id, text: '别听她的' })
+              replies['weiFollowUp'] = await as(wei, `${scene}/ask/follow-up`, { id, text: '再说' })
+              replies['linSteer'] = await as(lin, `${scene}/ask/steer`, { id, text: '说短一点' })
+              replies['linFollowUp'] = await as(lin, `${scene}/ask/follow-up`, {
+                id,
+                text: '举个例子',
+              })
+            })()
+          }, 100)
+        }
+        if (event === 'done') done = data as unknown as Asked
+      },
+      undefined,
+      lin,
+    )
+    await until(() => replies['linFollowUp'] !== undefined)
+    // Another person's answer reads as one that already finished, the same as an unknown id.
+    const finished = await as(wei, `${scene}/ask/steer`, { id: 'gone', text: '在吗' })
+    expect(replies['weiSteer']).toEqual(finished)
+    expect(replies['weiFollowUp']).toEqual(finished)
+    expect(finished.body).toMatchObject({ code: 'not_running' })
+    expect(replies['linSteer']?.body).toMatchObject({ ok: true })
+    expect(replies['linFollowUp']?.body).toMatchObject({ ok: true })
+    expect(model.heard).toEqual(['说短一点', '举个例子'])
+    expect(done?.answer?.status).toBe('answered')
+    expect(model.aborts).toBe(0)
+    const turns = (
+      await as<{ turns: { speaker: string; text: string }[] }>(
+        lin,
+        `${scene}/session?thread=${done?.thread ?? ''}`,
+      )
+    ).body.turns
+    expect(turns.map((turn) => turn.text)).not.toContain('别听她的')
+    expect(turns.map((turn) => turn.text)).not.toContain('再说')
+    expect(turns.map((turn) => turn.text)).toEqual(expect.arrayContaining(['说短一点', '举个例子']))
+  })
+
   it('cancels the model call when the page goes away, and keeps nothing', async () => {
     const model = new SimulatedModel({ chunkMs: 40 })
     const space = await startWith(model)

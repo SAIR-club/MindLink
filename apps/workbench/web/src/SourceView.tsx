@@ -22,9 +22,9 @@ import {
   pageParts,
   quoteIn,
   readingPieces,
+  linkMaterials,
   resolveLinks,
   sourceOffsets,
-  type LinkCandidate,
   type ResolvedLink,
   type Span,
 } from './materialReading.js'
@@ -57,15 +57,23 @@ function showHeading(root: HTMLElement | null, text: string, heading: string): v
   shown?.scrollIntoView?.({ block: 'start' })
 }
 
+/** The space's materials for its notes' links, kept for the session: opening a linked note again reads nothing. */
+const forLinks = linkMaterials((space) =>
+  api.materials(space).then((reply) => reply.materials.filter((one) => one.space === space)),
+)
+
 export function SourceView({
   request,
   space,
+  materialsRevision = 0,
   onOpen,
   onKept,
 }: {
   request: SourceRequest
   /** The space the material is in. Without it the passage can be read, not written about. */
   space?: string
+  /** Counts the page's changes to materials, so a link finds a note added, renamed or removed since. */
+  materialsRevision?: number
   /** Opens another material of the space in this column, as a citation does; without it a wikilink reads as words. */
   onOpen?: (materialId: string) => void
   /** After the person kept words of their own about a passage. */
@@ -148,24 +156,26 @@ export function SourceView({
     }
   }, [material])
 
-  // The space's materials, which a note's wikilinks can open; read again with each note, so a new one is found.
-  const [materials, setMaterials] = useState<readonly LinkCandidate[]>()
+  // The space's materials, which a note's wikilinks can open: read once, and again after the materials changed.
   const following = onOpen !== undefined && space !== undefined
+  // A read that lands shows on the next render, from the held list.
+  const [, setLanded] = useState(0)
+  const materials =
+    following && space !== undefined ? forLinks.peek(space, materialsRevision) : undefined
   useEffect(() => {
     if (!following || space === undefined || material?.links === undefined) return undefined
+    if (forLinks.peek(space, materialsRevision) !== undefined) return undefined
     let current = true
-    api
-      .materials(space)
-      .then((reply) => {
-        if (current) setMaterials(reply.materials.filter((candidate) => candidate.space === space))
+    forLinks
+      .read(space, materialsRevision)
+      .then(() => {
+        if (current) setLanded((count) => count + 1)
       })
-      .catch(() => {
-        if (current) setMaterials(undefined)
-      })
+      .catch(() => undefined)
     return () => {
       current = false
     }
-  }, [following, space, material])
+  }, [following, space, material, materialsRevision])
   const links = useMemo(
     () =>
       material?.links === undefined || materials === undefined
