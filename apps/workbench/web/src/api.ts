@@ -7,6 +7,7 @@ import type {
   Challenge,
   Citation,
   ConversationSummary,
+  FoundPassage,
   HeldNode,
   LaunchPlan,
   MaterialSummary,
@@ -32,6 +33,7 @@ export type {
   Challenge,
   Citation,
   Evidence,
+  FoundPassage,
   HeldNode,
   LaunchPlan,
   MaterialSummary,
@@ -145,7 +147,7 @@ export interface Asked {
   readonly answer?: Answer
   readonly failure?: Failure
   /** With no model set: what the material says near the question, to read. Never an answer. */
-  readonly passages?: readonly Citation[]
+  readonly passages?: readonly FoundPassage[]
 }
 
 export type SummaryBlock =

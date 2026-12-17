@@ -25,6 +25,7 @@ import {
   type Citation,
   type Evidence,
   type Failure,
+  type FoundPassage,
   type LayerInfo,
   type MaterialSummary,
   type Me,
@@ -2402,7 +2403,7 @@ function branchOf(sessions: readonly Session[], thread: string | undefined): Bra
 }
 
 /** A question that went unanswered, kept for a retry, with the passages found when no model was set. */
-type Failed = { question: string; failure: Failure; passages?: readonly Citation[] }
+type Failed = { question: string; failure: Failure; passages?: readonly FoundPassage[] }
 
 function Conversation(props: {
   space: Space | undefined

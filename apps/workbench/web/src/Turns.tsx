@@ -2,7 +2,7 @@ import { useContext, useState } from 'react'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
-import type { Answer, Citation, Evidence, Turn } from './api.js'
+import type { Answer, Citation, Evidence, FoundPassage, Turn } from './api.js'
 import { ForkIcon } from './BranchIcon.js'
 import { useMath } from './math.js'
 import { texDelimiters } from './texDelimiters.js'
@@ -411,22 +411,37 @@ export function ReadAgain(props: {
   onCite?: (citation: Citation) => void
   /** Words before the material's name. */
   lead?: string
+  /** With a focus, a button that shows the whole passage in place. */
+  expandable?: boolean
 }) {
-  const { source, focus, onCite, lead = '回去看：' } = props
+  const { source, focus, onCite, lead = '回去看：', expandable = false } = props
+  const [whole, setWhole] = useState(false)
+  const before = focus !== undefined && source.quote.slice(0, focus.start).trim() !== ''
+  const after = focus !== undefined && source.quote.slice(focus.end).trim() !== ''
   // Starting at the sentence that matters, not at the passage's heading.
   const quote =
-    focus === undefined
+    focus === undefined || whole
       ? source.quote.trim()
-      : `${source.quote.slice(0, focus.start).trim() === '' ? '' : '…'}${focus.text}${source.quote.slice(focus.end).trim() === '' ? '' : '…'}`
+      : `${before ? '…' : ''}${focus.text}${after ? '…' : ''}`
   return (
     <div className="quiz-source">
       <p className="hint">
         {lead}《{source.title}》{locationOf(source)}
         {source.section === undefined ? '' : ` · ${source.section}`}
       </p>
-      <blockquote className="pending-excerpt">
-        {quote.length > SHOWN_QUOTE ? `${quote.slice(0, SHOWN_QUOTE)}…` : quote}
+      <blockquote className="pending-excerpt" data-whole={whole}>
+        {whole || quote.length <= SHOWN_QUOTE ? quote : `${quote.slice(0, SHOWN_QUOTE)}…`}
       </blockquote>
+      {expandable && (before || after) && (
+        <button
+          type="button"
+          className="link"
+          aria-expanded={whole}
+          onClick={() => setWhole((shown) => !shown)}
+        >
+          {whole ? '收起' : '展开'}
+        </button>
+      )}
       {onCite !== undefined && (
         <button type="button" className="link" onClick={() => onCite(source)}>
           打开原文
@@ -436,19 +451,42 @@ export function ReadAgain(props: {
   )
 }
 
-/** Passages found for a question no model answered: the material's own words, labelled as not an answer. */
+/** Passages shown at first for a question no model answered; the rest wait behind one button. */
+const FIRST_PASSAGES = 3
+
+/**
+ * Passages found for a question no model answered: the material's own words, labelled as not an answer, nearest the
+ * question first. Each shows the sentences that bear on the question, the whole passage a press away.
+ */
 export function Passages(props: {
-  passages: readonly Citation[]
+  passages: readonly FoundPassage[]
   onCite: (citation: Citation) => void
 }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? props.passages : props.passages.slice(0, FIRST_PASSAGES)
+  const rest = props.passages.length - shown.length
   return (
-    <ul className="no-model-passages" aria-label="材料里相关的原文（不是回答）">
-      {props.passages.map((source) => (
-        <li key={`${source.materialId}-${source.start}`}>
-          <ReadAgain source={source} onCite={props.onCite} lead="" />
-        </li>
-      ))}
-    </ul>
+    <div className="no-model-found">
+      <p className="hint">这些是你的材料里的原文，不是回答，最接近问题的在前。</p>
+      <ul className="no-model-passages" aria-label="材料里相关的原文（不是回答）">
+        {shown.map((source) => (
+          <li key={`${source.materialId}-${source.start}`}>
+            <ReadAgain
+              source={source}
+              {...(source.focus === undefined ? {} : { focus: source.focus })}
+              onCite={props.onCite}
+              lead=""
+              expandable
+            />
+          </li>
+        ))}
+      </ul>
+      {rest > 0 && (
+        <button type="button" className="link" onClick={() => setAll(true)}>
+          再看 {rest} 段
+        </button>
+      )}
+    </div>
   )
 }
 
