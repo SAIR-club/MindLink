@@ -12,6 +12,7 @@ import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { api, ApiError, type Citation, type Evidence, type MaterialText } from './api.js'
+import { materialsRevision as materialsSeen } from './materialsChange.js'
 import {
   headingAt,
   linkOf,
@@ -58,8 +59,10 @@ function showHeading(root: HTMLElement | null, text: string, heading: string): v
 }
 
 /** The space's materials for its notes' links, kept for the session: opening a linked note again reads nothing. */
-const forLinks = linkMaterials((space) =>
-  api.materials(space).then((reply) => reply.materials.filter((one) => one.space === space)),
+const forLinks = linkMaterials(
+  (space) =>
+    api.materials(space).then((reply) => reply.materials.filter((one) => one.space === space)),
+  materialsSeen,
 )
 
 export function SourceView({
@@ -72,7 +75,7 @@ export function SourceView({
   request: SourceRequest
   /** The space the material is in. Without it the passage can be read, not written about. */
   space?: string
-  /** Counts the page's changes to materials, so a link finds a note added, renamed or removed since. */
+  /** Changes when the page changed the materials (`materialsChanged`), so an open note reads its links again. */
   materialsRevision?: number
   /** Opens another material of the space in this column, as a citation does; without it a wikilink reads as words. */
   onOpen?: (materialId: string) => void
@@ -160,14 +163,13 @@ export function SourceView({
   const following = onOpen !== undefined && space !== undefined
   // A read that lands shows on the next render, from the held list.
   const [, setLanded] = useState(0)
-  const materials =
-    following && space !== undefined ? forLinks.peek(space, materialsRevision) : undefined
+  const materials = following && space !== undefined ? forLinks.peek(space) : undefined
   useEffect(() => {
     if (!following || space === undefined || material?.links === undefined) return undefined
-    if (forLinks.peek(space, materialsRevision) !== undefined) return undefined
+    if (forLinks.peek(space) !== undefined) return undefined
     let current = true
     forLinks
-      .read(space, materialsRevision)
+      .read(space)
       .then(() => {
         if (current) setLanded((count) => count + 1)
       })

@@ -64,6 +64,7 @@ import { Links, messageOf } from './turnLinks.js'
 import { keep, kept } from './storage.js'
 import { storedZip } from './zip.js'
 import type { SourceRequest } from './SourceView.js'
+import { materialsChanged, materialsRevision as materialsSeen } from './materialsChange.js'
 
 /**
  * Each page's code loads when the page is first opened, so the first page a person sees does not wait for the
@@ -711,10 +712,11 @@ function Desk({
     return () => window.removeEventListener('focus', reread)
   }, [spaceId])
 
-  // Counts changes to materials made on this page, so the 原文 column reads its link list again.
-  const [materialsRevision, setMaterialsRevision] = useState(0)
+  // Changes to materials made on this page, so the 原文 column reads its link list again. The count itself is kept for
+  // the whole page load (materialsChange.ts), so this component mounting again does not start it over.
+  const [materialsRevision, setMaterialsRevision] = useState(materialsSeen)
   const refreshMaterials = async (): Promise<void> => {
-    setMaterialsRevision((count) => count + 1)
+    setMaterialsRevision(materialsChanged())
     if (spaceId !== undefined) setMaterials((await api.materials(spaceId)).materials)
   }
 

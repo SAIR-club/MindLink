@@ -661,18 +661,19 @@ export function resolveNote(
 
 /** The materials a space's wikilinks can lead to, read once a session and again only after the materials changed. */
 export interface LinkMaterials {
-  /** The list already in hand for this space and change, so a note opens with its links at once. */
-  peek(space: string, revision: number): readonly LinkCandidate[] | undefined
-  /** The list, read only when none is in hand for this space and change. A failed read is tried again next time. */
-  read(space: string, revision: number): Promise<readonly LinkCandidate[]>
+  /** The list already in hand for this space since the latest change, so a note opens with its links at once. */
+  peek(space: string): readonly LinkCandidate[] | undefined
+  /** The list, read only when none is in hand for this space since the latest change. A failed read is tried again. */
+  read(space: string): Promise<readonly LinkCandidate[]>
 }
 
 /**
- * Holds what `fetch` gave per space. `revision` counts the page's changes to materials (an upload, a replacement, a
- * removal): a list read before the latest change is read again.
+ * Holds what `fetch` gave per space, each with the count of changes to materials it was read at. `revision` gives the
+ * count now (`materialsChange.ts`): a list read before the latest change is read again.
  */
 export function linkMaterials(
   fetch: (space: string) => Promise<readonly LinkCandidate[]>,
+  revision: () => number,
 ): LinkMaterials {
   interface Held {
     readonly revision: number
@@ -681,15 +682,15 @@ export function linkMaterials(
   }
   const held = new Map<string, Held>()
   return {
-    peek: (space, revision) => {
+    peek: (space) => {
       const kept = held.get(space)
-      return kept?.revision === revision ? kept.done : undefined
+      return kept?.revision === revision() ? kept.done : undefined
     },
-    read: (space, revision) => {
+    read: (space) => {
       const kept = held.get(space)
-      if (kept?.revision === revision) return kept.list
+      if (kept?.revision === revision()) return kept.list
       const list = fetch(space)
-      const entry: Held = { revision, list }
+      const entry: Held = { revision: revision(), list }
       held.set(space, entry)
       list.then(
         (done) => {

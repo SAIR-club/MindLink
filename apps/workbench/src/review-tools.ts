@@ -2,8 +2,18 @@ import type { SceneView } from '@episteme/application'
 import type { SceneTool } from '@episteme/service'
 import type { Citation } from './answer.js'
 import { placeAt } from './chunk.js'
+import { ATTEMPT_PREFIX } from './learning.js'
 import type { Material, MaterialAccess, MaterialStore } from './materials.js'
-import { outcomeOf, quizOrder, attemptsIn, disputedIn, latestJudged, standingsIn } from './quiz.js'
+import { blanked, type Attempt, type Question } from './practice.js'
+import {
+  outcomeOf,
+  quizOrder,
+  attemptsIn,
+  disputedIn,
+  latestJudged,
+  standingsIn,
+  type QuizAttempt,
+} from './quiz.js'
 import { refuse, SPACE_PREFIX, spaceOf, text, type Space } from './requests.js'
 import { foundPassages, passagesFor } from './routes.js'
 import { heldNodes, stillHeld } from './understanding.js'
@@ -82,6 +92,52 @@ function passageOf(citation: Citation) {
   }
 }
 
+/** The person's questions still waiting for an answer: quiz questions in this space, and practice questions. */
+function openQuestions(
+  view: SceneView,
+  attempts: readonly QuizAttempt[],
+): readonly { readonly node?: string; readonly question: Question }[] {
+  const practice = view.records
+    .list(ATTEMPT_PREFIX)
+    .map((record) => record.value as Attempt)
+    .filter((attempt) => attempt.answeredAt === undefined)
+    .map((attempt) => ({ question: attempt.question }))
+  const quiz = attempts
+    .filter((attempt) => attempt.answeredAt === undefined)
+    .map((attempt) => ({ node: attempt.node, question: attempt.question }))
+  return [...quiz, ...practice]
+}
+
+const overlaps = (left: Citation, right: Citation): boolean =>
+  left.materialId === right.materialId && left.start < right.end && right.start < left.end
+
+/**
+ * The source of a shaky item as an agent may see it while the person has a question open on it, or on words of the
+ * same passage: an agent that relays the passage would give the answer away. A blank's words are masked where the
+ * passage writes them; any other open question hides the passage, because its answer is somewhere in it.
+ */
+function sourceShown(
+  citation: Citation,
+  node: string,
+  open: readonly { readonly node?: string; readonly question: Question }[],
+):
+  | { readonly source: ReturnType<typeof passageOf>; readonly source_masked?: 'quiz_open' }
+  | { readonly source_hidden: 'quiz_open' } {
+  const pending = open.filter(
+    (each) => each.node === node || overlaps(each.question.citation, citation),
+  )
+  if (pending.length === 0) return { source: passageOf(citation) }
+  const blanks = pending.map(({ question }) =>
+    question.kind === 'cloze' && typeof question.answer === 'string' && question.answer !== ''
+      ? question.answer
+      : undefined,
+  )
+  if (blanks.some((blank) => blank === undefined)) return { source_hidden: 'quiz_open' }
+  let quote = citation.quote
+  for (const blank of blanks) quote = blanked(quote, blank ?? '')
+  return { source: { ...passageOf(citation), quote }, source_masked: 'quiz_open' }
+}
+
 /** The person's material in this space, or a refusal that says nothing of anyone else's. */
 function materialIn(store: MaterialStore, owner: string, space: Space, id: string): Material {
   const material = store.get(owner, id)
@@ -132,7 +188,7 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
       name: 'review_standing',
       title: 'Read what went wrong in practice',
       description:
-        'The person’s confirmed items in one space whose latest judged quiz answer was wrong or partly right, the longest unpractised first, each with that answer, the question it answered and the passage the question came from; and how many items are shaky, untested and steady. Use it to go back to the source with the person. It schedules nothing: do not nag about it, and do not decide for the person that they do or do not understand something. Quiz answers and their judgement stay the person’s, through the workbench page.',
+        'The person’s confirmed items in one space whose latest judged quiz answer was wrong or partly right, the longest unpractised first, each with that answer, the question it answered and the passage the question came from (while the person has a quiz question open on that item or passage, the words of a blank are masked in it (source_masked) or the passage is left out (source_hidden): do not go looking for it, so as not to give the answer away); and how many items are shaky, untested and steady. Use it to go back to the source with the person. It schedules nothing: do not nag about it, and do not decide for the person that they do or do not understand something. Quiz answers and their judgement stay the person’s, through the workbench page.',
       readOnly: true,
       inputSchema: {
         type: 'object',
@@ -146,6 +202,7 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
         const standings = standingsIn(view, space.id, nodes)
         const attempts = attemptsIn(view, space.id)
         const disputed = disputedIn(view)
+        const open = openQuestions(view, attempts)
         const counts = { shaky: 0, untested: 0, steady: 0 }
         for (const standing of standings.values()) counts[standing.status] += 1
         const shaky = quizOrder(nodes, standings)
@@ -167,7 +224,7 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
                   outcome,
                   ...(latest.answeredAt === undefined ? {} : { answeredAt: latest.answeredAt }),
                 },
-                source: passageOf(citation),
+                ...sourceShown(citation, node.nodeId, open),
               },
             ]
           })
@@ -179,7 +236,7 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
                   `${counts.shaky} shaky, ${counts.untested} untested, ${counts.steady} steady.`,
                   ...shaky.map(
                     (item) =>
-                      `- ${item.label} (${item.nodeId}): answered "${item.latest.response}" to "${item.latest.question.prompt}" (${item.latest.outcome}); source ${item.source.title}, ${where(item.source)}`,
+                      `- ${item.label} (${item.nodeId}): answered "${item.latest.response}" to "${item.latest.question.prompt}" (${item.latest.outcome}); ${'source' in item ? `source ${item.source.title}, ${where(item.source)}${item.source_masked === undefined ? '' : ', with the open quiz blank masked'}` : 'source hidden while a quiz question on it is open'}`,
                   ),
                 ].join('\n'),
           structured: { space: space.id, counts, shaky },
@@ -215,7 +272,30 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
             refuse('invalid_request', 'Give either "page" or "start" and "end", not both.')
           }
           const page = args['page']
+          if (typeof page !== 'number' || !Number.isInteger(page) || page < 1) {
+            refuse('invalid_request', '"page" must be a page number, 1 or more')
+          }
           const span = material.pages?.find((candidate) => candidate.page === page)
+          const last = Math.max(0, ...(material.pages ?? []).map((candidate) => candidate.page))
+          // A page with no text, such as a figure or a blank page: kept with nothing in it, or not kept at all when
+          // pages after it were. It is there, and empty, rather than a stretch that ends before it starts.
+          if (
+            (span === undefined && page < last) ||
+            (span !== undefined && span.end <= span.start)
+          ) {
+            return {
+              text: `${material.title}, page ${page} has no text.`,
+              structured: {
+                materialId: material.id,
+                title: material.title,
+                materialVersion: material.version,
+                length,
+                page,
+                text: '',
+                empty_page: true,
+              },
+            }
+          }
           if (span === undefined) refuse('unknown_page', 'This material has no such page.')
           from = span.start
           to = span.end
