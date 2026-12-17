@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -465,7 +465,10 @@ export class MaterialStore {
     const prose = !/[`_=]|[a-z]\.[a-z]|\w\(/iu.test(query)
     const passageOf = (result: (typeof results)[number]) => {
       const material = this.#materials.get(result['material'] as string)
-      if (material === undefined) return undefined
+      // Only this space's: an index read back from disk names its passages by id, and is no proof of whose they are.
+      if (material === undefined || material.owner !== owner || material.space !== space) {
+        return undefined
+      }
       const chunk = this.#chunksOf(material)[result['chunk'] as number]
       return chunk === undefined ? undefined : { material, chunk }
     }
@@ -892,11 +895,18 @@ export class MaterialStore {
       return
     }
     const header: KeptHeader = { madeBy: made, materials: this.#keptMaterials(owner, space) }
-    await mkdir(this.#keptIn).catch((error: unknown) => {
+    // Only its owner reads it, as only they read the graph: it holds the words of their material.
+    await mkdir(this.#keptIn, { mode: 0o700 }).catch((error: unknown) => {
       if ((error as { code?: unknown }).code !== 'EEXIST') throw error
     })
+    await chmod(this.#keptIn, 0o700).catch(() => undefined)
     const partial = `${file}.partial`
-    await writeFile(partial, `${JSON.stringify(header)}\n${JSON.stringify(index)}`, 'utf8')
+    // A partial file left by an earlier run keeps its mode when written over, so it goes first.
+    await rm(partial, { force: true })
+    await writeFile(partial, `${JSON.stringify(header)}\n${JSON.stringify(index)}`, {
+      encoding: 'utf8',
+      mode: 0o600,
+    })
     await rename(partial, file)
   }
 
