@@ -221,3 +221,38 @@ it('exports reviewed notes and explicit citations from the selected space over H
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+it('names a topic after a material in a folder without its extension, keeping the folder readable and safe', () => {
+  const whole = (materialId: string, title: string) => ({ materialId, title })
+  const result = buildExportNotes({
+    spaceName: 'd2l',
+    exportedAt: at(5),
+    actor: 'mine',
+    nodes: [
+      node('a', '多头注意力', { topics: [whole('m1', 'd2l/multihead-attention.md')] }),
+      node('b', '另一份同名材料', { topics: [whole('m2', 'd2l\\multihead-attention.md')] }),
+      node('c', '往上走的路径', { topics: [whole('m3', '../../etc/passwd.txt')] }),
+      node('d', '扫描版', { topics: [whole('m4', '讲义/第一章.PDF')] }),
+    ],
+    confirmedAt: new Map<string, number | true>([
+      ['a', at(1)],
+      ['b', true],
+    ]),
+    threadTitle: () => undefined,
+    authorName: () => undefined,
+  })
+  const files = new Map(result.files.map(({ path, text }) => [path, text]))
+  expect([...files.keys()].filter((path) => path.startsWith('主题/'))).toEqual([
+    '主题/d2l-multihead-attention.md',
+    '主题/d2l-multihead-attention (2).md',
+    '主题/etc-passwd.md',
+    '主题/讲义-第一章.md',
+  ])
+  for (const path of files.keys()) expect(path).not.toMatch(/\.\.|\.md\.md$|^\/|\\/u)
+  // The hub still shows the material's own name.
+  expect(files.get('主题/d2l-multihead-attention.md')).toContain('# d2l/multihead-attention.md')
+  // Confirmed with a time, confirmed with none recorded, and nothing known: never null.
+  expect(files.get('理解/多头注意力.md')).toContain('confirmed: 2026-01-01T00:00:00.000Z')
+  expect(files.get('理解/另一份同名材料.md')).toContain('confirmed: true')
+  expect(files.get('理解/往上走的路径.md')).not.toMatch(/confirmed|null/u)
+})

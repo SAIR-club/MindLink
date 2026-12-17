@@ -20,6 +20,7 @@ import {
 } from '@episteme/service'
 import { Agents, localAgentEnvironment } from './agents.js'
 import { BUILT_IN_LIBRARY, libraryProblems, type Library, type Workflow } from './blocks.js'
+import { MaterialAccess } from './materials.js'
 import { closeMcpClients } from './mcp-client.js'
 import { modelFromEnvironment } from './model.js'
 import { serviceModel } from './model-settings.js'
@@ -28,6 +29,8 @@ import { WORKBENCH_SCENE, workbenchProfile } from './profile.js'
 /** Starts the workbench: the service, its routes, and the page, on one graph file. */
 
 const BUILD = '@mindlink/workbench 0.0.0'
+/** How long stopping waits for search indexes still to be written. Past it the next start builds them again. */
+const INDEX_FLUSH_MS = 2_000
 
 const { values, positionals } = parseArgs({
   options: {
@@ -200,6 +203,8 @@ const agents =
   computer === undefined
     ? undefined
     : await Agents.open(join(dirname(graph), 'agents.json'), computer, () => mcpUrl)
+// Beside the graph, so a large library is read back after a restart rather than indexed again.
+const materials = new MaterialAccess({ indexes: `${graph}.search` })
 try {
   const service = await startService({
     graph,
@@ -211,8 +216,7 @@ try {
       ...(modelSettings === undefined ? {} : { modelSettings }),
       ...(agents === undefined ? {} : { agents }),
       ...(computer === undefined ? {} : { agentEnvironment: computer }),
-      // Beside the graph, so a large library is read back after a restart rather than indexed again.
-      materialIndexes: `${graph}.search`,
+      materials,
     }),
     ...(agents === undefined ? {} : { onMcpActivity: (activity) => agents.note(activity) }),
     workspace: page,
@@ -248,8 +252,12 @@ try {
     stopping = true
     void agents?.flush().catch(() => undefined)
     void closeMcpClients().catch(() => undefined)
-    service
-      .close()
+    // An index written within the last moments of an import would otherwise be lost and built again on the next
+    // start. Bounded: a write still under way after that is left, and stopping never waits on it.
+    materials
+      .flush(INDEX_FLUSH_MS)
+      .catch(() => false)
+      .then(() => service.close())
       .then(() => process.exit(0))
       .catch(() => process.exit(1))
   }

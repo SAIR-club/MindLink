@@ -230,7 +230,14 @@ export class MaterialStore {
   readonly #keptIn: string | undefined
   readonly #keepAfterMs: number
   /** Each space's pending write of its index to `#keptIn`. */
-  readonly #keeping = new Map<string, ReturnType<typeof setTimeout>>()
+  readonly #keeping = new Map<
+    string,
+    {
+      readonly owner: string
+      readonly space: string
+      readonly timer: ReturnType<typeof setTimeout>
+    }
+  >()
   /** How many passages each material has, counted once: a list of hundreds would cut every file again each time. */
   readonly #chunkCounts = new WeakMap<Material, number>()
   /**
@@ -839,13 +846,31 @@ export class MaterialStore {
   #keepLater(owner: string, space: string): void {
     const key = this.#spaceKey({ owner, space })
     if (this.#keptFile(key) === undefined || madeBy() === undefined) return
-    clearTimeout(this.#keeping.get(key))
+    clearTimeout(this.#keeping.get(key)?.timer)
     const timer = setTimeout(() => {
       this.#keeping.delete(key)
       void this.#exclusive(() => this.#keep(owner, space)).catch(() => undefined)
     }, this.#keepAfterMs)
     timer.unref()
-    this.#keeping.set(key, timer)
+    this.#keeping.set(key, { owner, space, timer })
+  }
+
+  /**
+   * Writes now every index still waiting for its space to go quiet, for a service that is stopping. Waits at most
+   * `withinMs`: a write still under way then is left, and the next start reads the index it finds or builds it again.
+   * True when every write finished in time.
+   */
+  async flush(withinMs = KEEP_AFTER_MS): Promise<boolean> {
+    const pending = [...this.#keeping.values()]
+    this.#keeping.clear()
+    if (pending.length === 0) return true
+    for (const { timer } of pending) clearTimeout(timer)
+    const writes = Promise.all(
+      pending.map(({ owner, space }) =>
+        this.#exclusive(() => this.#keep(owner, space)).catch(() => undefined),
+      ),
+    ).then(() => true)
+    return withinTime(writes, withinMs)
   }
 
   /**
@@ -877,7 +902,7 @@ export class MaterialStore {
 
   /** Deletes a space's kept index, and any write of it still to come, once material of the space is gone. */
   async #forgetKept(key: string): Promise<void> {
-    clearTimeout(this.#keeping.get(key))
+    clearTimeout(this.#keeping.get(key)?.timer)
     this.#keeping.delete(key)
     const file = this.#keptFile(key)
     if (file === undefined) return
@@ -918,5 +943,34 @@ export class MaterialAccess {
   /** The store once a route opened it, else `undefined`. */
   opened(): Promise<MaterialStore> | undefined {
     return this.#opened
+  }
+
+  /** Writes the indexes still waiting to be kept, within `withinMs` in all, for a service that is stopping. */
+  async flush(withinMs = KEEP_AFTER_MS): Promise<boolean> {
+    const opened = this.#opened
+    if (opened === undefined) return true
+    const started = Date.now()
+    const store = await withinTime(
+      opened.catch(() => undefined),
+      withinMs,
+    )
+    if (store === false) return false
+    // A store that never opened has nothing waiting.
+    if (store === undefined) return true
+    return store.flush(Math.max(0, withinMs - (Date.now() - started)))
+  }
+}
+
+/** `work`'s result, or false once `ms` have passed without one. The timer never keeps the process alive. */
+async function withinTime<T>(work: Promise<T>, ms: number): Promise<T | false> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms)
+    timer.unref()
+  })
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
   }
 }

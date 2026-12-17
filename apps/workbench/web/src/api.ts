@@ -1016,10 +1016,13 @@ export const api = {
       proposal: { ...candidate.proposal, label },
     }),
   /** A person's own reusable understanding, written through the API's person-only node route. */
-  saveUnderstanding: (space: string, label: string) =>
-    request<{ node: { readonly nodeId: string; readonly label: string } }>('/nodes', {
-      label,
-      kind: 'claim',
-      scope: `workbench:${space}`,
-    }),
+  saveUnderstanding: async (space: string, label: string) => {
+    const saved = await request<{ node: { readonly nodeId: string; readonly label: string } }>(
+      '/nodes',
+      { label, kind: 'claim', scope: `workbench:${space}` },
+    )
+    // Saving is the confirmation; its time goes in the export. The words are kept even if this fails.
+    await scene('/understanding/saved', { space, node: saved.node.nodeId }).catch(() => undefined)
+    return saved
+  },
 }

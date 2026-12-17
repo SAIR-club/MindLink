@@ -221,3 +221,59 @@ it('refuses a passage it cannot keep as the person read it', async () => {
   expect(nodes).toHaveLength(0)
   expect(pending).toHaveLength(0)
 })
+
+it('exports words typed in directly with when they were saved and the passage their quiz is cut from', async () => {
+  const typed = 'Adam 用偏差校正来调整缓慢的启动速度。'
+  const before = Date.now()
+  const saved = await call<{ node: { nodeId: string } }>('/nodes', {
+    label: typed,
+    kind: 'claim',
+    scope: `workbench:${space.id}`,
+  })
+  // What the page does next: keep when it was saved, once.
+  const { savedAt } = await call<{ savedAt: number }>(`${scene}/understanding/saved`, {
+    space: space.id,
+    node: saved.node.nodeId,
+  })
+  expect(
+    (
+      await call<{ savedAt: number }>(`${scene}/understanding/saved`, {
+        space: space.id,
+        node: saved.node.nodeId,
+      })
+    ).savedAt,
+  ).toBe(savedAt)
+  const notes = await call<NotesExport>(`${scene}/understanding/export?space=${space.id}`)
+  const note = notes.files.find((file) => file.path.startsWith('理解/'))?.text ?? ''
+  expect(note).toContain(`id: ${JSON.stringify(saved.node.nodeId)}`)
+  expect(note).not.toContain('null')
+  const confirmed = /^confirmed: (.+)$/mu.exec(note)?.[1]
+  expect(confirmed).toBeDefined()
+  expect(Date.parse(confirmed!)).toBe(savedAt)
+  expect(savedAt).toBeGreaterThanOrEqual(before)
+  expect(note).toContain('topics: ["Adam"]')
+  expect(note).toContain('source: ["优化.md"]')
+  // The sentences its card shows, not the whole passage searched, and the line they start on.
+  expect(note).toMatch(new RegExp(`^> .*${PICKED}$`, 'mu'))
+  expect(note).not.toContain('# 优化算法')
+  expect(note).toContain('材料《优化.md》第 9 行')
+
+  // The same passage as its Anki card.
+  const anki = await call<AnkiExport>(`${scene}/understanding/anki?space=${space.id}`)
+  expect(anki.text).toContain(PICKED)
+})
+
+it('leaves out a source it cannot find, and still marks a save with no recorded time confirmed', async () => {
+  await call('/nodes', {
+    label: '完全无关的一句话：猫喜欢晒太阳。',
+    kind: 'claim',
+    scope: `workbench:${space.id}`,
+  })
+  const notes = await call<NotesExport>(`${scene}/understanding/export?space=${space.id}`)
+  const note = notes.files.find((file) => file.path.startsWith('理解/'))?.text ?? ''
+  expect(note).toMatch(/^confirmed: true$/mu)
+  expect(note).not.toMatch(/null|^source:|## 来源/mu)
+  // Only a node the person saved themselves in that space.
+  const refused = await raw(`${scene}/understanding/saved`, { space: space.id, node: 'claim_404' })
+  expect(refused.body.code).toBe('unknown_node')
+})

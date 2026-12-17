@@ -110,12 +110,19 @@ export function workbenchProfile(options: {
   readonly agentEnvironment?: AgentEnvironment
   /** A folder to keep the search index of each space in between starts. Without it each start indexes again. */
   readonly materialIndexes?: string
+  /**
+   * The service's material store, for one that has to write what it holds before it stops (`MaterialAccess.flush`).
+   * Given, it is used as is and `materialIndexes` is not read.
+   */
+  readonly materials?: MaterialAccess
 }): SceneProfile {
   const registry = options.registry ?? builtinRegistry
   // One store for the routes and the review tools: only a route can open it, and the tools read the same one.
-  const materials = new MaterialAccess(
-    options.materialIndexes === undefined ? {} : { indexes: options.materialIndexes },
-  )
+  const materials =
+    options.materials ??
+    new MaterialAccess(
+      options.materialIndexes === undefined ? {} : { indexes: options.materialIndexes },
+    )
   // The project feature (L1) cannot see the flow library (L2), so it is handed the flows instead.
   const workflows: WorkflowCatalog = async (ports) =>
     (await registry(ports))
