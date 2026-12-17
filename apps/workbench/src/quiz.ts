@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { SceneView, SceneWrites } from '@episteme/application'
 import type { SceneRoute } from '@episteme/service'
-import { checkReply, citationsOf, relevant, type Answer, type Citation } from './answer.js'
+import { checkReply, citationsOf, type Answer, type Citation } from './answer.js'
 import type { QuestionKind } from './blocks.js'
 import { buildAnkiExport } from './export-anki.js'
 import type { Excerpt } from './excerpt.js'
@@ -16,6 +16,7 @@ import {
 } from './model.js'
 import {
   checkAnswer,
+  clozeGround,
   clozeIn,
   DISPUTE_PREFIX,
   disputedAttempts,
@@ -306,7 +307,9 @@ export function quizRoutes(options: QuizOptions): readonly SceneRoute[] {
         ...around.map((citation, index) => ({ ...citation, n: quoted.length + index + 1 })),
       ]
     }
-    return citationsOf(relevant(store.search(writes.actor, space, node.label, 3)))
+    return clozeGround(node.label, (query, limit) =>
+      store.search(writes.actor, space, query, limit),
+    )
   }
 
   const attemptOf = (view: SceneView, id: string): QuizAttempt => {

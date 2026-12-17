@@ -1,14 +1,18 @@
 import {
+  asksAbout,
   checkAnswer,
+  clozeGround,
   clozeIn,
   glossaryIn,
   quizOrder,
   readAgain,
   spellingsOf,
   standingOf,
+  subjectOf,
   type Citation,
   type Question,
   type QuizAttempt,
+  type SearchHit,
 } from '@mindlink/workbench'
 import { describe, expect, it } from 'vitest'
 
@@ -274,5 +278,74 @@ describe('a blank on a slide', () => {
       '通过微调训练把模型的量化误差降到最小',
     ].join('\n')
     expect(clozeIn('量化训练', [citation(quote)])?.prompt).not.toContain('(____')
+  })
+})
+
+describe('a blank on words the person typed in', () => {
+  const p43 =
+    '困惑度（Perplexity）\n• 在这里，信息论可以派上用场了。\n• 如果想要压缩文本，我们可以根据当前词元集预测的下一个词元。'
+  const p46 =
+    '困惑度（Perplexity）\n• 在最好的情况下，模型总是完美地估计标签词元的概率为1。\n• 在这种情况下，模型的困惑度为1。'
+  const p48 =
+    '小结\n• 我们可以使用循环神经网络创建字符级语言模型。\n• 我们可以使用困惑度来评价语言模型的质量。'
+  const p40 = '字符级语言模型\n• 由于隐藏层中隐状态的循环计算，第3个时间步的输出由文本序列确定。'
+  const typed = '困惑度是下一个词元平均交叉熵的指数'
+
+  it('knows what the words are about', () => {
+    expect(subjectOf(typed)).toContain('困惑度')
+    expect(subjectOf('Perplexity is the exponential of the average cross-entropy')).toContain(
+      '困惑度',
+    )
+    expect(subjectOf('多头注意力把查询键值投影成h组，各自做注意力再拼接')).toContain('多头注意力')
+    expect(subjectOf('Adam结合了动量和RMSProp')).toEqual(['Adam'])
+    // The `注意力` inside is what it is a kind of, not what it is.
+    expect(subjectOf('Bahdanau注意力是加性注意力的应用')).not.toContain('注意力')
+    expect(subjectOf('键值对里键用来和查询比较')).toEqual([])
+  })
+
+  it('is asked from a sentence that names their subject, not one that shares more of their other words', () => {
+    // Before: `如果想要压缩____，我们可以根据当前词元集预测的下一个词元。`, which shares `下一个词元` and is off the point.
+    const question = clozeIn(typed, [citation(p43, 1), citation(p48, 2), citation(p40, 3)])
+    expect(question?.prompt).toBe('填空：我们可以使用困惑度来评价____的质量。')
+    expect(question?.answer).toBe('语言模型')
+  })
+
+  it('looks for the passages that name the subject when the nearest ones say nothing else about it', () => {
+    // The slides define it only in a formula: the pages nearest the words share `下一个词元`, not the subject.
+    const hit = (quote: string, start: number): SearchHit => ({
+      material: { id: 'mat_1', title: '第 1 讲', version: 1 } as SearchHit['material'],
+      chunk: { start, end: start + quote.length, line: 1, text: quote } as SearchHit['chunk'],
+      score: 1,
+      coverage: 1,
+    })
+    const asked: string[] = []
+    const search = (query: string): readonly SearchHit[] => {
+      asked.push(query)
+      return query === typed ? [hit(p43, 0), hit(p46, 100)] : [hit(p46, 100), hit(p48, 200)]
+    }
+    const ground = clozeGround(typed, search)
+    expect(asked).toEqual([typed, '困惑度'])
+    const question = clozeIn(typed, ground)
+    expect(question?.answer).toBe('语言模型')
+    expect(question !== undefined && asksAbout(typed, question)).toBe(true)
+  })
+
+  it('keeps the nearest passages when they already ask about the subject', () => {
+    const asked: string[] = []
+    const quote =
+      '多头注意力融合了来自多个注意力汇聚的不同知识，这些知识的不同来源于相同的查询、键和值的不同的子空间表示。'
+    const search = (query: string): readonly SearchHit[] => {
+      asked.push(query)
+      return [
+        {
+          material: { id: 'mat_1', title: 'd2l', version: 1 } as SearchHit['material'],
+          chunk: { start: 0, end: quote.length, line: 1, text: quote } as SearchHit['chunk'],
+          score: 1,
+          coverage: 1,
+        },
+      ]
+    }
+    expect(clozeGround('多头注意力可以让模型关注不同的子空间表示', search)).toHaveLength(1)
+    expect(asked).toHaveLength(1)
   })
 })

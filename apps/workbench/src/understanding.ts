@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import type { HostItem, Proposal, SceneView, SceneWrites, Turn } from '@episteme/application'
 import type { SceneRoute, SceneRouteContext } from '@episteme/service'
 import {
-  citationsOf,
   relevant,
   type Answer,
   type Citation,
@@ -14,7 +13,7 @@ import { clozeCues, excerptOf } from './excerpt.js'
 import { buildExportNotes } from './export-notes.js'
 import type { MaterialStore, SearchHit } from './materials.js'
 import { ModelFailure, type ModelClient } from './model.js'
-import { clozeIn } from './practice.js'
+import { clozeGround, clozeIn } from './practice.js'
 import {
   ANSWER_PREFIX,
   openSpaceOf,
@@ -328,7 +327,7 @@ export function groundOf(
 ): readonly Citation[] {
   const quoted = quotesOf(view, node)
   if (quoted.length > 0) return quoted
-  return citationsOf(relevant(store.search(actor, space, node.label, 3)))
+  return clozeGround(node.label, (query, limit) => store.search(actor, space, query, limit))
 }
 
 /**
