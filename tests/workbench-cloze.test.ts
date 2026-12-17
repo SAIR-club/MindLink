@@ -1,0 +1,171 @@
+import {
+  checkAnswer,
+  clozeIn,
+  glossaryIn,
+  quizOrder,
+  spellingsOf,
+  standingOf,
+  type Citation,
+  type Question,
+  type QuizAttempt,
+} from '@mindlink/workbench'
+import { describe, expect, it } from 'vitest'
+
+/**
+ * A fill-in question is only worth answering when its blank is a word of the material worth recalling: a term, not
+ * the grammar around it, and not a word the rest of the question already gives away.
+ */
+
+const citation = (quote: string, n = 1): Citation => ({
+  n,
+  materialId: 'mat_1',
+  title: '笔记',
+  materialVersion: 1,
+  start: 0,
+  end: quote.length,
+  line: 1,
+  quote,
+})
+
+const blankOf = (focus: string, ...quotes: string[]): string | undefined =>
+  clozeIn(
+    focus,
+    quotes.map((quote, index) => citation(quote, index + 1)),
+  )?.answer as string | undefined
+
+describe('the word a blank lands on', () => {
+  it('is a glossary term rather than the words around it', () => {
+    // Before: `____利用交叉熵损失…` blanked `然后`, and `我们可以____计算…` blanked `通过`.
+    expect(blankOf('训练循环', '然后利用交叉熵损失计算模型输出和标签之间的误差。')).toBe('交叉熵')
+    expect(blankOf('评估语言模型', '我们可以通过计算序列的似然概率来度量模型的质量。')).not.toBe(
+      '通过',
+    )
+    expect(blankOf('均匀猜测', '在这种情况下，困惑度等于词表中唯一词元的数量。')).toBe('困惑度')
+  })
+
+  it('is the longest term at a place, not a term inside it', () => {
+    expect(blankOf('打分', '缩放点积注意力直接用查询和键的内积打分，要求两者维度相同。')).toBe(
+      '缩放点积注意力',
+    )
+  })
+
+  it('is an English technical word or acronym a Chinese sentence names', () => {
+    expect(blankOf('并行', '和 RNN 比，它没有逐步依赖，所有位置可以并行计算。')).toBe('RNN')
+  })
+
+  it('never cuts into maths, code, links or reStructuredText roles', () => {
+    const blank = blankOf(
+      '值向量',
+      '值$\\mathbf{v} \\in \\mathbb{R}^{d_v}$由编码器给出，如 :numref:`sec_attention`中所述。',
+    )
+    expect(blank).toBe('编码器')
+    // A line that is only markup has nothing to ask.
+    expect(blankOf('讨论', '[Discussions](https://discuss.d2l.ai/t/5762)')).toBeUndefined()
+  })
+
+  it('leaves the words the focus writes to last, because the focus is shown beside the question', () => {
+    expect(blankOf('层规范化', 'Transformer 用层规范化而不是批量规范化。')).not.toBe('层规范化')
+  })
+
+  it('skips a term whose other spelling stays in the sentence and would answer it', () => {
+    // `嵌入（embedding）`: blanking either one leaves the other as the answer.
+    expect(
+      blankOf('输入表示', '源序列的嵌入（embedding）表示将加上位置编码，再输入到编码器。'),
+    ).toBe('位置编码')
+  })
+
+  it('prefers a word the quotes come back to over one they say once', () => {
+    expect(
+      blankOf(
+        '切分',
+        '分词器先把句子切成片段，再给每个片段编号。',
+        '切得太碎，片段太多，序列就长。',
+      ),
+    ).toBe('片段')
+  })
+
+  it('blanks every place the sentence writes the word, so the rest cannot give it away', () => {
+    const question = clozeIn('方差', [
+      citation('若各分量独立、均值为 0、方差为 1，那么 d 维向量的内积方差是 d。'),
+    ])
+    expect(question?.prompt).not.toContain(String(question?.answer))
+  })
+
+  it('is the same every time for the same quotes', () => {
+    const quotes = [
+      citation('注意力让每个位置按相关程度汇总其他位置的信息。查询和键的点积决定权重。'),
+    ]
+    expect(clozeIn('注意力', quotes)).toEqual(clozeIn('注意力', quotes))
+  })
+})
+
+describe('a typed answer to a blank', () => {
+  const blank = (answer: string): Question => ({
+    kind: 'cloze',
+    prompt: '填空：____',
+    answer,
+    citation: citation('x'),
+  })
+
+  it('is right in full-width or half-width, any case, with quotes or spaces around it', () => {
+    expect(checkAnswer(blank('RNN'), 'ｒｎｎ')).toBe(true)
+    expect(checkAnswer(blank('点积'), ' “点积” ')).toBe(true)
+    expect(checkAnswer(blank('点积'), '内积')).toBe(false)
+    expect(checkAnswer(blank('点积'), '')).toBe(false)
+  })
+
+  it('is right in the glossary’s other spellings of the same term, in either language', () => {
+    expect(checkAnswer(blank('注意力'), 'attention')).toBe(true)
+    expect(checkAnswer(blank('attention'), '注意力')).toBe(true)
+    expect(checkAnswer(blank('层规范化'), 'Layer Norm')).toBe(true)
+    expect(checkAnswer(blank('层规范化'), '层归一化')).toBe(true)
+    // Another term is still wrong, even a near one.
+    expect(checkAnswer(blank('层规范化'), '批量规范化')).toBe(false)
+    expect(checkAnswer(blank('自注意力'), '注意力')).toBe(false)
+  })
+
+  it('finds a term in a text once, the longest at each place', () => {
+    expect(glossaryIn('多头注意力和 self-attention').map((match) => match.text)).toEqual([
+      '多头注意力',
+      'self-attention',
+    ])
+    expect(spellingsOf('困惑度')).toContain('perplexity')
+    expect(spellingsOf('苹果')).toEqual([])
+  })
+})
+
+describe('the steady items of a round', () => {
+  const answered = (node: string, at: number, id: string, disputed = false): QuizAttempt => ({
+    id,
+    space: 'sp_1',
+    node,
+    label: node,
+    round: 'qr_1',
+    question: { kind: 'cloze', prompt: '填空：____', answer: '点积', citation: citation('点积') },
+    askedAt: at,
+    answeredAt: at,
+    response: '点积',
+    correct: !disputed,
+  })
+
+  it('come practised-longest-ago first, a disputed answer counting as practice', () => {
+    const attempts = [
+      answered('recent', 1, 'qz_1'),
+      answered('recent', 9, 'qz_2', true),
+      answered('middle', 5, 'qz_3'),
+      answered('oldest', 2, 'qz_4'),
+    ]
+    const disputed = new Set(['qz_2'])
+    const nodes = ['recent', 'middle', 'oldest']
+    const standings = new Map(
+      nodes.map((node) => [node, standingOf(node, attempts, disputed)] as const),
+    )
+    expect(standings.get('recent')).toMatchObject({ status: 'steady', lastAt: 1, practicedAt: 9 })
+    expect(
+      quizOrder(
+        nodes.map((nodeId) => ({ nodeId })),
+        standings,
+      ).map((node) => node.nodeId),
+    ).toEqual(['oldest', 'middle', 'recent'])
+  })
+})

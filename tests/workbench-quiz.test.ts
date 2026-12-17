@@ -159,7 +159,13 @@ describe('the shaky rule', () => {
       attempt('a', 1, { correct: true }),
       attempt('a', 2, { correct: true }),
     ]
-    expect(standingOf('a', history)).toEqual({ node: 'a', status: 'shaky', answered: 3, lastAt: 3 })
+    expect(standingOf('a', history)).toEqual({
+      node: 'a',
+      status: 'shaky',
+      answered: 3,
+      lastAt: 3,
+      practicedAt: 3,
+    })
     expect(standingOf('a', [...history, attempt('a', 4, { estimate: 'correct' })]).status).toBe(
       'steady',
     )
