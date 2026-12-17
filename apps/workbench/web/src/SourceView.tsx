@@ -14,6 +14,7 @@ import remarkMath from 'remark-math'
 import { api, ApiError, type Citation, type Evidence, type MaterialText } from './api.js'
 import {
   markQuote,
+  obsidianSyntax,
   offsetOf,
   pageParts,
   quoteIn,
@@ -112,6 +113,10 @@ export function SourceView({
   useEffect(() => {
     const target =
       body.current?.querySelector('mark') ?? body.current?.querySelector('.cited') ?? undefined
+    // A quote inside a folded callout opens it.
+    for (let at = target?.parentElement; at; at = at.parentElement) {
+      if (at instanceof HTMLDetailsElement) at.open = true
+    }
     target?.scrollIntoView?.({ block: 'center' })
   }, [material])
 
@@ -319,13 +324,22 @@ const Piece = memo(function Piece({
 })
 
 type Plugins = NonNullable<Options['rehypePlugins']>
-const REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkMath]
+const REMARK: NonNullable<Options['remarkPlugins']> = [remarkGfm, remarkMath, obsidianSyntax]
 const LINKS: Components = {
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noreferrer">
       {children}
     </a>
   ),
+  // A picture beside the note (`附件/图.png`) never came in with it: its caption stands in for it.
+  img: ({ src, alt }) =>
+    typeof src === 'string' && /^(?:https?:|data:image\/)/iu.test(src) ? (
+      <img src={src} alt={alt ?? ''} />
+    ) : (
+      <span className="picture-missing">
+        ［图：{alt?.trim() || src?.toString().split('/').at(-1) || '未导入'}］
+      </span>
+    ),
 }
 
 function PieceMarkdown({

@@ -169,6 +169,9 @@ function shownLink(inner: string): string {
     .join(' > ')
 }
 
+/** A block id (`^b1`, `^def-2`) at a line's end, or alone on its line under a list or a table: Obsidian hides it. */
+const BLOCK_ID = /(?:^|[ \t]+)\^(?![0-9]+[ \t]*$)[A-Za-z0-9-]+[ \t]*$/gmu
+
 function cleanProse(prose: string): string {
   return prose
     .replace(INLINE, (whole, code: string | undefined, bang: string, inner: string | undefined) => {
@@ -178,20 +181,74 @@ function cleanProse(prose: string): string {
       if (bang === '!' && EMBEDDED_FILE.test(target)) return ''
       return shownLink(inner)
     })
+    .replace(BLOCK_ID, '')
     .replace(/^[ \t]+$/gmu, '')
     .replace(/\n{3,}/gu, '\n\n')
 }
 
+/** A front matter list: `key: a`, `key: a, b`, `key: [a, b]`, or `- a` lines under `key:`. Quotes come off. */
+function frontMatterList(lines: readonly string[], keys: readonly string[]): string[] {
+  const values: string[] = []
+  for (const [index, line] of lines.entries()) {
+    const entry = /^([A-Za-z]+)[ \t]*:[ \t]*(.*)$/u.exec(line)
+    if (entry === null || !keys.includes(entry[1]?.toLowerCase() ?? '')) continue
+    const inline = (entry[2] ?? '').trim()
+    const items =
+      inline === ''
+        ? lines
+            .slice(index + 1)
+            .map((next) => /^[ \t]*-[ \t]+(.*)$/u.exec(next)?.[1])
+            .filter((_, at, all) => all.slice(0, at + 1).every((item) => item !== undefined))
+        : inline.replace(/^\[|\]$/gu, '').split(/,/u)
+    for (const item of items) {
+      const value = (item ?? '')
+        .trim()
+        .replace(/^(['"])(.*)\1$/u, '$2')
+        .trim()
+      if (value !== '' && !values.includes(value)) values.push(value)
+    }
+  }
+  return values
+}
+
 /**
- * The text of an Obsidian note as the note reads: no YAML front matter, a wikilink as the words it shows, an embedded
- * picture or PDF as nothing, comments (`%%…%%`) gone. Fenced code and code spans stay exactly as written; tags stay.
+ * The aliases and tags of a note's front matter as one line the note reads and is searched by
+ * (`别名：tokenization；标签：#nlp #基础`), or nothing when it names neither.
+ */
+function propertiesLine(frontMatter: string): string | undefined {
+  const lines = frontMatter.split('\n')
+  const aliases = frontMatterList(lines, ['aliases', 'alias'])
+  const tags = frontMatterList(lines, ['tags', 'tag']).flatMap((tag) =>
+    tag.split(/[ \t]+/u).filter((part) => part.replace(/^#/u, '') !== ''),
+  )
+  const parts = [
+    ...(aliases.length > 0 ? [`别名：${aliases.join('、')}`] : []),
+    ...(tags.length > 0
+      ? [`标签：${tags.map((tag) => `#${tag.replace(/^#/u, '')}`).join(' ')}`]
+      : []),
+  ]
+  return parts.length > 0 ? parts.join('；') : undefined
+}
+
+/**
+ * The text of an Obsidian note as the note reads: YAML front matter as a line of its aliases and tags (or nothing), a
+ * wikilink as the words it shows, an embedded picture or PDF as nothing, comments (`%%…%%`) and block ids (`^b1`)
+ * gone. Fenced code and code spans stay exactly as written; tags, callouts and highlights stay for the page to show.
  *
  * Material keeps this text, so every chunk and every quoted citation points at what the person reads in it.
  */
 export function cleanObsidianMarkdown(markdown: string): string {
   let body = markdown
   const frontMatter = /^---[ \t]*\n(?:[\s\S]*?\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/u.exec(body)
-  if (frontMatter !== null) body = body.slice(frontMatter[0].length).replace(/^\n+/u, '')
+  if (frontMatter !== null) {
+    body = body.slice(frontMatter[0].length).replace(/^\n+/u, '')
+    // Under the note's first heading when it opens with one, so its first passage still cites that heading.
+    const properties = propertiesLine(frontMatter[0])
+    if (properties !== undefined) {
+      const heading = /^#{1,6}[ \t][^\n]*(?:\n+|$)/u.exec(body)?.[0] ?? ''
+      body = `${heading.trimEnd()}${heading === '' ? '' : '\n\n'}${properties}\n\n${body.slice(heading.length)}`
+    }
+  }
   const segments: { code: boolean; lines: string[] }[] = []
   let fence: string | undefined
   for (const line of body.split('\n')) {

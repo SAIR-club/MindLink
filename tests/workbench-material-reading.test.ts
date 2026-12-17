@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   markQuote,
+  obsidianSyntax,
   offsetOf,
   pageParts,
   quoteIn,
@@ -366,5 +367,101 @@ describe('reading a selection back to the material', () => {
   it('is undefined outside the material', () => {
     const orphan: ReadingNode = { nodeType: 3, nodeValue: '别处', childNodes: [], parentNode: null }
     expect(offsetOf('材料', orphan, 0, 'start')).toBeUndefined()
+  })
+})
+
+describe('an Obsidian note on the page', () => {
+  const show = (source: string, quote?: Span): string =>
+    renderToStaticMarkup(
+      createElement(
+        ReactMarkdown,
+        {
+          remarkPlugins: [remarkGfm, remarkMath, obsidianSyntax],
+          rehypePlugins: [
+            sourceOffsets(0),
+            ...(quote === undefined ? [] : [markQuote(source, quote)]),
+          ],
+        },
+        source,
+      ),
+    )
+  /** Each element of `className`, with the words it shows and the source its offsets point at. */
+  const placed = (html: string, className: string) =>
+    [
+      ...html.matchAll(
+        new RegExp(
+          `<(\\w+) class="${className}" data-at="(\\d+)" data-end="(\\d+)">(.*?)</\\1>`,
+          'gu',
+        ),
+      ),
+    ].map(([, , at, end, inner]) => ({
+      shown: (inner ?? '').replace(/<[^>]+>/gu, ''),
+      at: Number(at),
+      end: Number(end),
+    }))
+
+  const note =
+    '> [!note] 自注意力的一句话\n> 每个位置按 ==相似度加权求和== 得到新的表示。\n\n' +
+    '> [!warning]- 易错点\n> 缩放因子是维度的平方根。\n\n> [!tip]+\n> 先算形状。\n\n' +
+    '> 普通引用 [!note] 不是标注。\n\n复习 #LLM 和 #llm/注意力，C# 与 #1 不是标签。\n\n`#不是 ==高亮==`\n'
+
+  it('shows a callout as a box headed by its title, folded where the note folds it', () => {
+    const html = show(note)
+    expect(html).toContain('<div class="callout callout-note"')
+    expect(html).toMatch(/<div class="callout-title"[^>]*>自注意力的一句话<\/div>/u)
+    expect(html).toMatch(
+      /<details class="callout callout-warning"[^>]*>\s*<summary class="callout-title"/u,
+    )
+    expect(html).toMatch(
+      /<details class="callout callout-tip" open=""[^>]*>\s*<summary[^>]*>提示<\/summary>/u,
+    )
+    expect(html).not.toContain('[!note] 自注意力')
+    expect(html).not.toContain('[!warning]')
+    expect(html).toContain('<blockquote')
+    expect(html).toContain('普通引用 [!note] 不是标注。')
+    for (const title of placed(html, 'callout-title').filter(({ shown }) => shown !== '提示'))
+      expect(note.slice(title.at, title.end)).toBe(title.shown)
+  })
+
+  it('shows highlights and tags as spans whose offsets point at their words, and leaves code alone', () => {
+    const html = show(note)
+    expect(placed(html, 'highlight').map(({ shown }) => shown)).toEqual(['相似度加权求和'])
+    expect(html).not.toMatch(/==相似度/u)
+    const tags = placed(html, 'tag')
+    expect(tags.map(({ shown }) => shown)).toEqual(['#LLM', '#llm/注意力'])
+    for (const tag of tags) expect(note.slice(tag.at, tag.end)).toBe(tag.shown)
+    const [highlight] = placed(html, 'highlight')
+    expect(note.slice(highlight?.at, highlight?.end)).toBe('相似度加权求和')
+    expect(html).toMatch(/<code[^>]*>#不是 ==高亮==<\/code>/u)
+  })
+
+  it('marks a quote inside a highlight, a callout title and across a highlight exactly', () => {
+    expect(marks(show(note, at(note, '加权')))).toEqual(['加权'])
+    expect(marks(show(note, at(note, '一句话')))).toEqual(['一句话'])
+    expect(marks(show(note, at(note, '位置按 ==相似度')))).toEqual(['位置按 ', '相似度'])
+    // A quote inside a folded callout cites the box, which the page opens.
+    expect(show(note, at(note, '平方根'))).toMatch(
+      /<details class="callout callout-warning cited"/u,
+    )
+  })
+
+  it('reads a selection in a callout, a highlight or a tag back to the note', () => {
+    const tree = parse(show(note))
+    tree.attributes['data-end'] = String(note.length)
+    const select = (words: string) => {
+      const { node, at: start } = textHolding(tree, words)
+      return {
+        start: offsetOf(note, node, start, 'start'),
+        end: offsetOf(note, node, start + words.length, 'end'),
+      }
+    }
+    for (const words of ['一句话', '加权求和', '新的表示', '易错点', 'llm/注意力'])
+      expect(select(words)).toEqual(at(note, words))
+  })
+
+  it('leaves a highlight mark with no words beside it, and an escaped one, as written', () => {
+    const html = show('a == b 和 c == d，\\==转义== 不算。\n')
+    expect(html).not.toContain('highlight')
+    expect(html).toContain('a == b 和 c == d')
   })
 })

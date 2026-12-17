@@ -57,3 +57,42 @@
   padding: 6px 0;
   background: var(--ml-surface);
 }
+
+/* An Obsidian callout: a quiet box headed by its title; a folding one opens on its title. */
+.reading .callout {
+  margin: 10px 0;
+  padding: 6px 12px;
+  border-left: 3px solid var(--rule-strong);
+  border-radius: 4px;
+  background: var(--paper-raised);
+}
+
+.reading .callout-title {
+  font-weight: 600;
+}
+
+.reading summary.callout-title {
+  cursor: pointer;
+}
+
+.reading .callout > p {
+  margin: 4px 0;
+}
+
+/* The person's own highlight in the note, drawn as a highlighter stroke so it never reads as a cited quote. */
+.reading .highlight {
+  box-shadow: inset 0 -0.5em color-mix(in srgb, var(--marker) 45%, transparent);
+}
+
+.reading .tag {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--rule) 60%, transparent);
+  color: var(--ink-soft);
+  font-size: 0.9em;
+}
+
+.reading .picture-missing {
+  color: var(--ink-faint);
+  font-size: 0.9em;
+}

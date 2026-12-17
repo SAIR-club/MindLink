@@ -49,9 +49,23 @@ function plainMath(text: string): string {
     .replace(/\\([a-z]+)/gu, (_command, name: string) => (GREEK.includes(name) ? ` ${name} ` : ' '))
 }
 
+/**
+ * An Obsidian callout's type (`> [!warning]-`) and a task's box (`- [x]`): how the note looks, not what the passage
+ * says.
+ */
+const NOTE_MARKUP = /\[![a-z][\w-]*\][+-]?|^([ \t>]*(?:[*+-]|\d{1,3}[.)])[ \t]+)\[[ x]\]/gmu
+
+const normalizedOf = (text: string): string =>
+  plainMath(
+    text
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(NOTE_MARKUP, (_, item?: string) => `${item ?? ''} `),
+  )
+
 /** The searchable words of `text`, lowercased, in order, with repeats. */
 export function tokenize(text: string): string[] {
-  const normalized = plainMath(text.normalize('NFKC').toLowerCase())
+  const normalized = normalizedOf(text)
   const tokens = segmented(normalized)
   // The segmenter cuts a term it does not know into single characters (`缩放点积` as `缩/放/点/积`), and may cut a
   // question and a passage differently. Character pairs over the whole run meet either way.
@@ -113,7 +127,7 @@ export function isGeneric(word: string): boolean {
  * straddle two words. Whether a strong word is rare enough to count is the caller's to judge.
  */
 export function contentWords(text: string): { readonly word: string; readonly strong: boolean }[] {
-  const normalized = plainMath(text.normalize('NFKC').toLowerCase())
+  const normalized = normalizedOf(text)
   const kept = new Set(
     segmented(normalized).filter(
       (word) =>
@@ -136,7 +150,7 @@ export function contentWords(text: string): { readonly word: string; readonly st
  * `卷积` and `积核`, and `强化学习` is not also `化学`.
  */
 export function questionTerms(text: string): string[] {
-  const normalized = plainMath(text.normalize('NFKC').toLowerCase())
+  const normalized = normalizedOf(text)
   const terms = new Set<string>()
   let run = ''
   const keep = (word: string) => {

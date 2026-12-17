@@ -360,3 +360,250 @@ function locate(source: string, root: ReadingNode, target: ReadingNode, within: 
   }
   return visit(root) ?? cursor
 }
+
+/** A place in the Markdown a piece was parsed from, as the parser records it. */
+interface Point {
+  line: number
+  column: number
+  offset?: number
+}
+
+/** The few parts of an mdast node the Obsidian plugin reads and writes. */
+interface MdNode {
+  type: string
+  value?: string
+  children?: MdNode[]
+  position?: { start: Point; end: Point }
+  data?: { hName?: string; hProperties?: Record<string, unknown> }
+}
+
+const CALLOUT = /^\[!([A-Za-z][\w-]*)\]([+-]?)[ \t]*/u
+/** What a callout with no title of its own is headed, as Obsidian heads it by its type. */
+const CALLOUT_TITLES: Readonly<Record<string, string>> = {
+  note: '笔记',
+  abstract: '摘要',
+  summary: '摘要',
+  tldr: '摘要',
+  info: '信息',
+  todo: '待办',
+  tip: '提示',
+  hint: '提示',
+  important: '重要',
+  success: '完成',
+  check: '完成',
+  done: '完成',
+  question: '问题',
+  help: '问题',
+  faq: '问题',
+  warning: '注意',
+  caution: '注意',
+  attention: '注意',
+  failure: '失败',
+  fail: '失败',
+  missing: '缺失',
+  danger: '危险',
+  error: '错误',
+  bug: '缺陷',
+  example: '示例',
+  quote: '引用',
+  cite: '引用',
+}
+/** `#tag`, `#llm/attention`: not after a letter, digit or `&`, and not digits alone (`#1`). */
+const TAG = /(?<![\p{L}\p{N}_&/#])#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*/gu
+const HIGHLIGHT_MARK = /(?<!=)==(?!=)/gu
+
+/**
+ * A remark plugin for what an Obsidian note writes beyond Markdown: a callout (`> [!tip] 标题`, folded with `-` or
+ * `+`) as a box headed by its title, a highlight (`==词==`) and a tag (`#attention`) as spans of their own. Words
+ * keep the source offsets they were parsed at, so a quote is still marked, and a selection read back, exactly; the
+ * marks themselves (`[!tip]`, `==`) show nowhere. Text whose source cannot be found word for word (an escape) is
+ * left as it is.
+ */
+export function obsidianSyntax() {
+  return (tree: MdNode, file: { toString(): string }): void => {
+    const source = String(file)
+    const starts = [0]
+    for (let index = source.indexOf('\n'); index !== -1; index = source.indexOf('\n', index + 1))
+      starts.push(index + 1)
+    const pointAt = (offset: number): Point => {
+      let low = 0
+      let high = starts.length - 1
+      while (low < high) {
+        const middle = Math.ceil((low + high) / 2)
+        if ((starts[middle] ?? 0) <= offset) low = middle
+        else high = middle - 1
+      }
+      return { line: low + 1, column: offset - (starts[low] ?? 0) + 1, offset }
+    }
+
+    /** Where each place in a text node's words lies in the source, line by line, or undefined when it cannot. */
+    const sourceIndex = (node: MdNode): ((at: number) => number) | undefined => {
+      const start = node.position?.start.offset
+      const end = node.position?.end.offset
+      if (start === undefined || end === undefined) return undefined
+      const lines = (node.value ?? '').split('\n')
+      const found: number[] = []
+      let cursor = start
+      for (const line of lines) {
+        const at = line === '' ? cursor : source.indexOf(line, cursor)
+        if (at === -1 || at + line.length > end) return undefined
+        found.push(at)
+        cursor = at + line.length
+      }
+      return (at) => {
+        let rest = at
+        for (const [index, line] of lines.entries()) {
+          if (rest <= line.length) return (found[index] ?? 0) + rest
+          rest -= line.length + 1
+        }
+        return end
+      }
+    }
+
+    const cut = (node: MdNode, from: number, to: number): MdNode => {
+      const value = (node.value ?? '').slice(from, to)
+      const index = sourceIndex(node)
+      return index === undefined
+        ? { type: 'text', value }
+        : {
+            type: 'text',
+            value,
+            position: { start: pointAt(index(from)), end: pointAt(index(to)) },
+          }
+    }
+
+    const span = (type: string, className: string, children: MdNode[]): MdNode => {
+      const first = children[0]?.position?.start
+      const last = children.at(-1)?.position?.end
+      return {
+        type,
+        data: { hName: 'span', hProperties: { className: [className] } },
+        children,
+        ...(first === undefined || last === undefined
+          ? {}
+          : { position: { start: first, end: last } }),
+      }
+    }
+
+    const callout = (quote: MdNode): void => {
+      const paragraph = quote.children?.[0]
+      const lead = paragraph?.type === 'paragraph' ? paragraph.children?.[0] : undefined
+      const match = lead?.type === 'text' ? CALLOUT.exec(lead.value ?? '') : null
+      if (paragraph === undefined || lead === undefined || match === null) return
+      const type = (match[1] ?? 'note').toLowerCase()
+      const fold = match[2] ?? ''
+      const inline = [
+        cut(lead, match[0].length, (lead.value ?? '').length),
+        ...(paragraph.children ?? []).slice(1),
+      ]
+      // The title runs to the end of the marker's line; the rest of the paragraph is the callout's first words.
+      const title: MdNode[] = []
+      let body: MdNode[] = []
+      for (const [index, node] of inline.entries()) {
+        if (node.type === 'break') {
+          body = inline.slice(index + 1)
+          break
+        }
+        const newline = node.type === 'text' ? (node.value ?? '').indexOf('\n') : -1
+        if (newline !== -1) {
+          title.push(cut(node, 0, newline))
+          body = [cut(node, newline + 1, (node.value ?? '').length), ...inline.slice(index + 1)]
+          break
+        }
+        title.push(node)
+      }
+      const words = (nodes: MdNode[]): MdNode[] =>
+        nodes.filter((node) => node.type !== 'text' || (node.value ?? '') !== '')
+      const shown = words(title)
+      const heading = shown.some((node) => node.type !== 'text' || (node.value ?? '').trim() !== '')
+        ? shown
+        : [{ type: 'text', value: CALLOUT_TITLES[type] ?? type }]
+      const titleNode = span('calloutTitle', 'callout-title', heading)
+      titleNode.data = {
+        hName: fold === '' ? 'div' : 'summary',
+        hProperties: { className: ['callout-title'] },
+      }
+      paragraph.children = words(body)
+      const opens = paragraph.children[0]?.position?.start
+      if (opens !== undefined && paragraph.position !== undefined)
+        paragraph.position = { ...paragraph.position, start: opens }
+      quote.children = [
+        titleNode,
+        ...(paragraph.children.length > 0 ? [paragraph] : []),
+        ...(quote.children ?? []).slice(1),
+      ]
+      quote.data = {
+        hName: fold === '' ? 'div' : 'details',
+        hProperties: {
+          className: ['callout', `callout-${type.replace(/[^a-z0-9-]/gu, '')}`],
+          ...(fold === '+' ? { open: true } : {}),
+        },
+      }
+    }
+
+    const highlights = (parent: MdNode): void => {
+      const kids = parent.children ?? []
+      // `==` marks in order, each opening one followed by words and each closing one preceded by them.
+      const marks: { kid: number; at: number }[] = []
+      for (const [kid, node] of kids.entries()) {
+        if (node.type !== 'text' || sourceIndex(node) === undefined) continue
+        const value = node.value ?? ''
+        for (const found of value.matchAll(HIGHLIGHT_MARK)) {
+          const opening = marks.length % 2 === 0
+          const beside = opening ? value.charAt(found.index + 2) : value.charAt(found.index - 1)
+          if (!/\s/u.test(beside)) marks.push({ kid, at: found.index })
+        }
+      }
+      if (marks.length % 2 === 1) marks.pop()
+      if (marks.length === 0) return
+      const out: MdNode[] = []
+      let open: MdNode | undefined
+      let next = 0
+      for (const [kid, node] of kids.entries()) {
+        let from = 0
+        for (; marks[next]?.kid === kid; next += 1) {
+          const at = marks[next]?.at ?? 0
+          if (at > from) (open?.children ?? out).push(cut(node, from, at))
+          if (open === undefined) {
+            open = span('highlight', 'highlight', [])
+            out.push(open)
+          } else {
+            const done = span('highlight', 'highlight', open.children ?? [])
+            if (done.position !== undefined) open.position = done.position
+            open = undefined
+          }
+          from = at + 2
+        }
+        if (from === 0) (open?.children ?? out).push(node)
+        else if (from < (node.value ?? '').length)
+          (open?.children ?? out).push(cut(node, from, (node.value ?? '').length))
+      }
+      parent.children = out
+    }
+
+    const tags = (node: MdNode): MdNode[] => {
+      const value = node.value ?? ''
+      const found = [...value.matchAll(TAG)]
+      if (found.length === 0 || sourceIndex(node) === undefined) return [node]
+      const out: MdNode[] = []
+      let from = 0
+      for (const tag of found) {
+        if (tag.index > from) out.push(cut(node, from, tag.index))
+        out.push(span('tag', 'tag', [cut(node, tag.index, tag.index + tag[0].length)]))
+        from = tag.index + tag[0].length
+      }
+      if (from < value.length) out.push(cut(node, from, value.length))
+      return out
+    }
+
+    const visit = (node: MdNode): void => {
+      if (node.type === 'blockquote') callout(node)
+      if (node.children === undefined) return
+      highlights(node)
+      if (node.type !== 'link' && node.type !== 'linkReference' && node.type !== 'tag')
+        node.children = node.children.flatMap((kid) => (kid.type === 'text' ? tags(kid) : [kid]))
+      for (const kid of node.children) visit(kid)
+    }
+    visit(tree)
+  }
+}

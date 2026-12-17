@@ -25,7 +25,7 @@ const scene = '/scene/workbench'
 
 describe('Obsidian notes as material', () => {
   it('drops YAML front matter, and only at the very start', () => {
-    expect(cleanObsidianMarkdown('---\ntitle: 分词\ntags: [a, b]\n---\n\n# 分词\n正文')).toBe(
+    expect(cleanObsidianMarkdown('---\ntitle: 分词\ncssclass: wide\n---\n\n# 分词\n正文')).toBe(
       '# 分词\n正文',
     )
     expect(cleanObsidianMarkdown('---\n---\n正文')).toBe('正文')
@@ -33,6 +33,27 @@ describe('Obsidian notes as material', () => {
       '# 标题\n\n---\n\n下一节\n\n---\n',
     )
     expect(cleanObsidianMarkdown('---\n没有结束的分隔')).toBe('---\n没有结束的分隔')
+  })
+
+  it('keeps the aliases and tags of front matter as one line under the first heading', () => {
+    expect(cleanObsidianMarkdown('---\ntitle: 分词\ntags: [a, b]\n---\n\n# 分词\n正文')).toBe(
+      '# 分词\n\n标签：#a #b\n\n正文',
+    )
+    expect(
+      cleanObsidianMarkdown(
+        '---\naliases:\n  - "BPE"\n  - 字节对编码\ntags: nlp #基础\nalias: BPE\n---\n正文',
+      ),
+    ).toBe('别名：BPE、字节对编码；标签：#nlp #基础\n\n正文')
+    expect(cleanObsidianMarkdown("---\ntags:\n- 'llm/注意力'\nnext: 1\n---\n## 小节\n")).toBe(
+      '## 小节\n\n标签：#llm/注意力\n\n',
+    )
+  })
+
+  it('drops block ids, at a line end or alone on a line, and leaves a power of a number', () => {
+    expect(cleanObsidianMarkdown('残差连接直接回传。 ^res1\n\n- 一\n- 二\n^list-a\n\n下文')).toBe(
+      '残差连接直接回传。\n\n- 一\n- 二\n\n下文',
+    )
+    expect(cleanObsidianMarkdown('写作 2 ^2\n`x ^b1`')).toBe('写作 2 ^2\n`x ^b1`')
   })
 
   it('shows a wikilink as the words Obsidian shows', () => {
@@ -82,6 +103,8 @@ describe('picking a folder', () => {
       picked('vault/.trash/旧.md'),
       picked('vault/第3章/.DS_Store'),
       picked('vault/附件/图.png'),
+      picked('vault/复习地图.canvas'),
+      picked('vault/画板.excalidraw.md'),
       picked('vault/讲义.PDF'),
       picked('vault/第10章/总结.markdown'),
       picked('vault/第2章/记录.txt'),
@@ -228,6 +251,7 @@ describe('a vault through the API', () => {
     expect(outcomes).toEqual({
       '基础/分词.md': false,
       '基础/注意力.md': false,
+      '训练/Transformer复习.md': false,
       '训练/小型GPT训练循环.md': false,
       '训练/注意力-副本.md': true,
     })
@@ -240,6 +264,15 @@ describe('a vault through the API', () => {
     expect(read.body.material.text).not.toMatch(/!\[\[|%%/u)
     expect(read.body.material.text).toContain('见 缩放的理由 和 分词。')
     expect(read.body.material.text).toContain('# [[这里不是链接]]')
+    const review = listed.body.materials.find(
+      (material) => material.title === '训练/Transformer复习.md',
+    )
+    const reviewText = (
+      await call<{ material: { text: string } }>(`${scene}/material?id=${review?.id}`)
+    ).body.material.text
+    expect(reviewText).toContain('别名：Transformer 复习、变换器；标签：#LLM #期末')
+    expect(reviewText).toContain('> [!warning]- 易错点')
+    expect(reviewText).not.toMatch(/\[\[|%%|\^(?:scale-tip|res1)|aliases:|架构图/u)
 
     const asked = await call<{ answer?: Answer }>(`${scene}/ask`, {
       space: space.id,
