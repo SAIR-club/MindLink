@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { workbenchScene } from '@mindlink/workbench'
@@ -12,6 +12,7 @@ import { projectTools } from '../../apps/workbench/src/project/mcp.js'
 import { projectRoutes } from '../../apps/workbench/src/project/routes.js'
 import { serviceCaller, type ToolResult } from '../mcp-wire.js'
 import { fakeProjects, registryOf } from './engine-helpers.js'
+import { removeDir } from '../fs.js'
 
 /**
  * The skill engine through the running service (MindLink#9): a scripted MCP host walks the `apply` flow from the
@@ -54,7 +55,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await service.close()
-  await rm(directory, { recursive: true, force: true })
+  await removeDir(directory)
 })
 
 async function rest(

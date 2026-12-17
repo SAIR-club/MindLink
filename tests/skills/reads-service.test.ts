@@ -1,5 +1,5 @@
 import { SimulatedModel } from '../simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -7,6 +7,7 @@ import { workbenchProfile } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { serviceCaller, type ToolResult } from '../mcp-wire.js'
 import { speedrunLibrary } from './engine-helpers.js'
+import { removeDir } from '../fs.js'
 
 /**
  * The block reads (MindLink#11) through the launcher: an agent calls each tool over MCP against a real graph, where
@@ -38,7 +39,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await service.close()
-  await rm(directory, { recursive: true, force: true })
+  await removeDir(directory)
 })
 
 async function rest(method: 'GET' | 'POST', path: string, body?: Json): Promise<Json> {

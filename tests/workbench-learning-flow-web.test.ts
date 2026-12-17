@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { installedBrowser } from './browser.js'
 import { pageRest } from './rest.js'
 import { builtWorkbenchPage } from './workbench-page.js'
+import { removeDir } from './fs.js'
 
 /**
  * Verifies the learning flow panel inside classic PlanView: progress bar, current focus,
@@ -41,7 +42,7 @@ describe.skipIf(browser === undefined)('learning flow panel in classic PlanView'
 
   afterAll(async () => {
     await browser?.close()
-    await rm(built, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(built)
   })
 
   beforeEach(async () => {
@@ -65,7 +66,7 @@ describe.skipIf(browser === undefined)('learning flow panel in classic PlanView'
   afterEach(async () => {
     await page.context().close()
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
     expect(errors).toEqual([])
     expect(badResponses).toEqual([])
   }, HOOK_TIMEOUT)

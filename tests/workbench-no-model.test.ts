@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -11,6 +11,7 @@ import {
 } from '@mindlink/workbench'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { pageBody } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * Asking with no model set: the question is kept, the failure says what still works and how to set a model, and the
@@ -62,7 +63,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await service.close()
-  await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  await removeDir(directory)
 })
 
 it('says what works without a model, and returns the passages found for the question', async () => {

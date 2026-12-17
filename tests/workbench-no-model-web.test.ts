@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -8,6 +8,7 @@ import { installedBrowser } from './browser.js'
 import { pdfOf } from './pdf.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { builtWorkbenchPage } from './workbench-page.js'
+import { removeDir } from './fs.js'
 
 /**
  * Asking with no model set, in a browser: the question is kept, the note is calm rather than an alarm, it leads to
@@ -41,7 +42,7 @@ describe.skipIf(browser === undefined)('asking without a model in a browser', ()
 
   afterAll(async () => {
     await browser?.close()
-    await rm(built, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(built)
   })
 
   beforeEach(async () => {
@@ -62,7 +63,7 @@ describe.skipIf(browser === undefined)('asking without a model in a browser', ()
   afterEach(async () => {
     await page.context().close()
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
     expect(errors).toEqual([])
   }, HOOK_TIMEOUT)
 

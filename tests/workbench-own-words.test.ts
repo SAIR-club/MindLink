@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -13,6 +13,7 @@ import {
 } from '@mindlink/workbench'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { pageBody, rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * With no model set, a person reads a passage, writes what they make of it in their own words, and keeps that as an
@@ -81,7 +82,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await service.close()
-  await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  await removeDir(directory)
 })
 
 it('says a round has only blanks because no model is set, in the words every step uses', async () => {

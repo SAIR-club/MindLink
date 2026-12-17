@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,6 +9,7 @@ import { SimulatedModel } from './simulated-model.js'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { serviceCaller } from './mcp-wire.js'
+import { removeDir } from './fs.js'
 
 /**
  * The workbench launcher, driven over HTTP and MCP: every test here reaches the graph only through the running
@@ -27,7 +28,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await service?.close()
   service = undefined
-  await rm(directory, { recursive: true, force: true })
+  await removeDir(directory)
 })
 
 async function serve(

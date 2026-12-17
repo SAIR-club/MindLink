@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -9,6 +9,7 @@ import { installedBrowser } from './browser.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { mcpWire, type McpWire } from './mcp-wire.js'
 import { builtWorkbenchPage } from './workbench-page.js'
+import { removeDir } from './fs.js'
 
 /**
  * What a host agent recorded, read by the person on the page: a session's results rather than its transcript, and
@@ -53,7 +54,7 @@ describe.skipIf(browser === undefined)('outcomes in a browser', () => {
   // Closing the browser can take a while when the other browser files are running too.
   afterAll(async () => {
     await browser?.close()
-    await rm(built, { recursive: true, force: true })
+    await removeDir(built)
   }, HOOK_TIMEOUT)
 
   beforeEach(async () => {
@@ -72,7 +73,7 @@ describe.skipIf(browser === undefined)('outcomes in a browser', () => {
   afterEach(async () => {
     await page.context().close()
     await service.close()
-    await rm(directory, { recursive: true, force: true })
+    await removeDir(directory)
     expect(errors).toEqual([])
   }, HOOK_TIMEOUT)
 

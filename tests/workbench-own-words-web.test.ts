@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -8,6 +8,7 @@ import { type Page } from 'playwright-core'
 import { installedBrowser } from './browser.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { builtWorkbenchPage } from './workbench-page.js'
+import { removeDir } from './fs.js'
 
 /**
  * Reading a cited material in the source column: it reads as Markdown with the quote marked, and a passage the
@@ -81,7 +82,7 @@ describe.skipIf(browser === undefined)('own words from the source column', () =>
 
   afterAll(async () => {
     await browser?.close()
-    await rm(built, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(built)
   })
 
   beforeEach(async () => {
@@ -101,7 +102,7 @@ describe.skipIf(browser === undefined)('own words from the source column', () =>
   afterEach(async () => {
     await page.context().close()
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
     expect(errors).toEqual([])
   }, HOOK_TIMEOUT)
 

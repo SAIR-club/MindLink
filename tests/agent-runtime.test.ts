@@ -1,6 +1,6 @@
 import { SimulatedModel } from './simulated-model.js'
 import { createServer, type Server } from 'node:http'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -16,6 +16,7 @@ import {
 } from '../apps/workbench/src/agent-runtime.js'
 import type { SceneLog } from '@episteme/application'
 import { rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 function fakeLog(): SceneLog {
   const lines: string[] = []
@@ -172,7 +173,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await service?.close()
   service = undefined
-  await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  await removeDir(directory)
 })
 
 describe('rewind in the workbench', () => {

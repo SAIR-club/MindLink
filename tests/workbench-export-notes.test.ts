@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService } from '@episteme/service'
@@ -12,6 +12,7 @@ import {
 } from '@mindlink/workbench'
 import { expect, it } from 'vitest'
 import { pageBody, rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 function node(nodeId: string, label: string, details: Partial<HeldNode> = {}): HeldNode {
   return {
@@ -218,7 +219,7 @@ it('exports reviewed notes and explicit citations from the selected space over H
     ).toEqual(['README.md'])
   } finally {
     await service.close()
-    await rm(directory, { recursive: true, force: true })
+    await removeDir(directory)
   }
 })
 

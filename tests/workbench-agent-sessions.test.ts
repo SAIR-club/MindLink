@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -7,6 +7,7 @@ import { addPerson, addToken, startService, type EpistemeService } from '@episte
 import { workbenchProfile, type AgentEnvironment } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * The conversations the agents of this computer keep for themselves, read only and only by the person; and the
@@ -63,7 +64,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await service?.close()
   service = undefined
-  await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  await removeDir(directory)
 })
 
 interface Listed {

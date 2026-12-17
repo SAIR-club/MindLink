@@ -1,7 +1,7 @@
 import { SimulatedModel } from './simulated-model.js'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
@@ -15,6 +15,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mcpWire } from './mcp-wire.js'
 import { rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * Connecting the agents of this computer: it finds them, adds the workbench with their own command or by changing
@@ -33,10 +34,11 @@ let commandWorks: boolean
 /** What a command prints when it works, by command. */
 let printed: Record<string, string>
 
-function environment(): AgentEnvironment {
+/** The agents' settings as found on `platform`; the layout is chosen by name, so any of them is read on every OS. */
+function environment(platform: NodeJS.Platform = process.platform): AgentEnvironment {
   return {
     home,
-    platform: process.platform,
+    platform,
     appData: join(home, 'AppData'),
     env: { PATH: bin, PATHEXT: '.CMD;.EXE', LOCALAPPDATA: join(home, 'AppData', 'Local') },
     run: (command, args) => {
@@ -60,8 +62,8 @@ async function install(command: string): Promise<void> {
   await put(join(bin, process.platform === 'win32' ? `${command}.cmd` : command), '')
 }
 
-async function open(): Promise<Agents> {
-  return Agents.open(join(directory, 'agents.json'), environment(), () => MCP)
+async function open(platform?: NodeJS.Platform): Promise<Agents> {
+  return Agents.open(join(directory, 'agents.json'), environment(platform), () => MCP)
 }
 
 beforeEach(async () => {
@@ -76,7 +78,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  await removeDir(directory)
 })
 
 describe('the agents of this computer', () => {
@@ -357,10 +359,10 @@ describe('agents of other kinds', () => {
   })
 
   it('uses the Store version’s settings of Claude Desktop when that is the one there', async () => {
-    if (process.platform !== 'win32') return
+    // The Store version is a Windows program; its layout is read as on Windows, whatever runs the test.
     const file = join(home, 'AppData', 'Local', 'Claude', 'claude_desktop_config.json')
     await put(file, '{}\n')
-    const agents = await open()
+    const agents = await open('win32')
     const { agent } = await agents.connect('claude-desktop')
     expect(agent).toMatchObject({ installed: true, connected: true, file })
     expect(existsSync(join(home, 'AppData', 'Claude', 'claude_desktop_config.json'))).toBe(false)
@@ -441,9 +443,9 @@ describe('agents of other kinds', () => {
       'workspace',
       '.skills',
     )
-    if (process.platform !== 'win32') return
+    // 豆包工作 keeps its skills under %LOCALAPPDATA% on Windows; that layout is read whatever runs the test.
     await mkdir(join(skills, 'doubao-search'), { recursive: true })
-    const agents = await open()
+    const agents = await open('win32')
     const { agent } = await agents.connect('doubao-work')
     const file = join(skills, 'episteme', 'SKILL.md')
     expect(agent).toMatchObject({ how: 'skill', connected: true, current: true, file })

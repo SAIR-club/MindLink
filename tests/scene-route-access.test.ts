@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -12,6 +12,7 @@ import {
 import { BLANK_TOPIC, type SceneProfile } from '@episteme/service'
 import { workbenchProfile, workbenchScene } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { removeDir } from './fs.js'
 
 /**
  * Who may use a scene's routes (ADR 0020): the person, an agent acting for them, someone with no credential, and
@@ -86,7 +87,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await service?.close()
   service = undefined
-  await rm(directory, { recursive: true, force: true })
+  await removeDir(directory)
 })
 
 describe('in a shared deployment', () => {

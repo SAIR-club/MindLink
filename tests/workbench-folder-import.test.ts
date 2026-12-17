@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,6 +18,7 @@ import {
   tallyOf,
 } from '../apps/workbench/web/src/folderImport.js'
 import { rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 /** A small Obsidian vault: notes in folders, its own `.obsidian/` settings and a `.trash/`. */
 const VAULT = fileURLToPath(new URL('./obsidian-vault', import.meta.url))
@@ -211,8 +212,7 @@ describe('a vault through the API', () => {
 
   afterEach(async () => {
     await service?.close()
-    if (directory !== undefined)
-      await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    if (directory !== undefined) await removeDir(directory)
   })
 
   it('takes every note once, under its folder path, and cites what the note reads', async () => {

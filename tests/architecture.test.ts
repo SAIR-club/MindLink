@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { check, type ArchitectureConfig, type PackageInfo } from './architecture/check.js'
+import { removeDir } from './fs.js'
 
 /**
  * MindLink's layering, checked against `architecture.json` (MindLink spec, section 2.2).
@@ -125,7 +126,7 @@ describe('the repository', () => {
         },
       ])
     } finally {
-      await rm(root, { recursive: true, force: true })
+      await removeDir(root)
     }
   })
 })
@@ -159,7 +160,7 @@ describe('the repository reader', () => {
         'apps/learn has source but no package.json, so no rule can check it',
       )
     } finally {
-      await rm(root, { recursive: true, force: true })
+      await removeDir(root)
     }
   })
 })

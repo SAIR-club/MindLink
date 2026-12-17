@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseMaterial, replaceFile } from '@mindlink/workbench'
 import { afterEach, describe, expect, it } from 'vitest'
+import { removeDir } from './fs.js'
 
 /**
  * What a Windows laptop does differently: a file held open by another program for a moment, notes saved with CRLF
@@ -23,7 +24,7 @@ const SERVE = join(
 
 let directory: string | undefined
 afterEach(async () => {
-  if (directory !== undefined) await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  if (directory !== undefined) await removeDir(directory)
   directory = undefined
 })
 

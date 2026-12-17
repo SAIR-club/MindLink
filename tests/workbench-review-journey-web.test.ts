@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { installedBrowser } from './browser.js'
 import { rest } from './rest.js'
 import { builtWorkbenchPage } from './workbench-page.js'
+import { removeDir } from './fs.js'
 
 /**
  * Finals review from start to end, in a browser: a whole Obsidian vault goes in through the folder picker, one
@@ -41,8 +42,8 @@ describe.skipIf(browser === undefined)('reviewing for finals in a browser', () =
   afterAll(async () => {
     await browser?.close()
     await service?.close()
-    await rm(built, { recursive: true, force: true, maxRetries: 5 })
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(built)
+    await removeDir(directory)
   })
 
   it('imports a vault, quizzes what was confirmed, and lets a wrongly judged answer go', async () => {

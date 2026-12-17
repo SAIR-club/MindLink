@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -8,6 +8,7 @@ import { type Page } from 'playwright-core'
 import { installedBrowser } from './browser.js'
 import { builtWorkbenchPage } from './workbench-page.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { removeDir } from './fs.js'
 
 /**
  * Branching a conversation by hand: from any turn it shows, into a tree on the shelf, through a refresh and a restart,
@@ -82,7 +83,7 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
 
   afterAll(async () => {
     await browser?.close()
-    await rm(built, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(built)
   })
 
   const start = async (): Promise<void> => {
@@ -106,7 +107,7 @@ describe.skipIf(browser === undefined)('branching a conversation in a browser', 
   afterEach(async () => {
     await page.context().close()
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
     expect(errors).toEqual([])
   }, HOOK_TIMEOUT)
 

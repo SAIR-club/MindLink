@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -20,6 +20,7 @@ import {
 } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rest as restOf } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * Going back over what the person confirmed: a question on each item from the quote it was learned from, answers kept
@@ -223,7 +224,7 @@ describe('a quiz through the API', () => {
 
   afterEach(async () => {
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
   })
 
   const held = async (space: Space): Promise<readonly HeldNode[]> =>

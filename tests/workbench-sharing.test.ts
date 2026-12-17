@@ -1,9 +1,10 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
 import { workbenchProfile, type ModelClient } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { removeDir } from './fs.js'
 
 /**
  * G4's acceptance, over HTTP, with two people on one workbench: Lin publishes, Wei cites, Wei forks, the system traces
@@ -127,7 +128,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await service.close()
-  await rm(directory, { recursive: true, force: true })
+  await removeDir(directory)
 })
 
 async function linPublishes(): Promise<{ node: Held; publication: string }> {

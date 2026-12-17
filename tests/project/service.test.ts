@@ -1,5 +1,5 @@
 import { SimulatedModel } from '../simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
@@ -7,6 +7,7 @@ import { workbenchProfile } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { speedrunLibrary } from '../skills/engine-helpers.js'
 import { serviceCaller } from '../mcp-wire.js'
+import { removeDir } from '../fs.js'
 
 /**
  * Learning projects through the running service (MindLink#10): two people on one shared deployment, each with a
@@ -47,7 +48,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await service.close()
-  await rm(directory, { recursive: true, force: true })
+  await removeDir(directory)
 })
 
 async function rest(

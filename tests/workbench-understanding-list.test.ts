@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -13,6 +13,7 @@ import {
   NO_SOURCE,
 } from '../apps/workbench/web/src/understandingList.js'
 import { pageBody } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * A long list of what a person holds, as before an exam, narrowed by material, to what practice went wrong on, and
@@ -137,7 +138,7 @@ describe('a long list from the REST API', () => {
 
   afterAll(async () => {
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
   })
 
   it('groups the items by the material they were kept from, and quizzes one material only', async () => {

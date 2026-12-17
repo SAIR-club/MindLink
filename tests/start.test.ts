@@ -16,6 +16,7 @@ import {
   pnpmFromUserAgent,
   readyUrl,
 } from '../scripts/start-plan.mjs'
+import { removeDirSync } from './fs.js'
 
 /** The decisions behind `pnpm start`, without installing, building or starting anything. */
 
@@ -116,7 +117,7 @@ describe('build inputs', () => {
     put('app/src/b.ts', 'export const b = 2\n')
     put('app/tsconfig.json', '{}')
   })
-  afterEach(() => rmSync(root, { recursive: true, force: true }))
+  afterEach(() => removeDirSync(root))
 
   it('lists source and config as sorted / paths, without outputs, packages or excluded folders', () => {
     put('app/dist/serve.js', '')

@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../apps/workbench/web/src/api.js'
 import { rest as restOf } from './rest.js'
 import { SimulatedModel } from './simulated-model.js'
+import { removeDir } from './fs.js'
 
 /**
  * A slow model, as the page meets it: the answer arrives as it is written, the person can stop it, and a timeout or a
@@ -107,7 +108,7 @@ describe('a slow answer on the page', () => {
 
   afterEach(async () => {
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
   })
 
   it('arrives in order as it is written, and ends as the plain answer', async () => {

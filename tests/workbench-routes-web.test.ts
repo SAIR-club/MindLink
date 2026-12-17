@@ -1,7 +1,7 @@
 import { SimulatedModel } from './simulated-model.js'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -10,6 +10,7 @@ import { type Page } from 'playwright-core'
 import { installedBrowser } from './browser.js'
 import { builtWorkbenchPage } from './workbench-page.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { removeDir } from './fs.js'
 
 /**
  * Every place on the page has an address: a refresh, the back button and a pasted link land where the person was.
@@ -69,7 +70,7 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
 
   afterAll(async () => {
     await browser?.close()
-    await rm(built, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(built)
   })
 
   beforeEach(async () => {
@@ -89,7 +90,7 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
   afterEach(async () => {
     await page.context().close()
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
     expect(errors).toEqual([])
   }, HOOK_TIMEOUT)
 

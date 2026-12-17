@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -27,6 +27,7 @@ import {
 } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rest as restOf } from './rest.js'
+import { removeDir } from './fs.js'
 
 const NOTES = `# Transformer 笔记
 
@@ -155,7 +156,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (running) await service.close()
   running = false
-  await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  await removeDir(directory)
 })
 
 describe('proposing a plan', () => {
