@@ -4,7 +4,7 @@ import type { Citation } from './answer.js'
 import { placeAt } from './chunk.js'
 import { ATTEMPT_PREFIX } from './learning.js'
 import type { Material, MaterialAccess, MaterialStore } from './materials.js'
-import { blanked, type Attempt, type Question } from './practice.js'
+import type { Attempt, Question } from './practice.js'
 import {
   outcomeOf,
   quizOrder,
@@ -134,8 +134,32 @@ function sourceShown(
   )
   if (blanks.some((blank) => blank === undefined)) return { source_hidden: 'quiz_open' }
   let quote = citation.quote
-  for (const blank of blanks) quote = blanked(quote, blank ?? '')
+  for (const blank of blanks) quote = maskedAnswer(quote, blank ?? '')
+  // Written some way the mask does not read (markup inside it, a break inside a Latin word): left out, not given away.
+  if (blanks.some((blank) => flat(quote).includes(flat(blank ?? '')))) {
+    return { source_hidden: 'quiz_open' }
+  }
   return { source: { ...passageOf(citation), quote }, source_masked: 'quiz_open' }
+}
+
+/** Where a hard-wrapped paragraph breaks a line, quote marks and indent included: it reads as no break at all. */
+const LINE_BREAK = '(?:[ \\t]*\\r?\\n[ \\t>]*)'
+const CJK = /[\u3400-\u9fff]/u
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+const flat = (text: string): string => text.replace(/[\s>]+/gu, '').toLowerCase()
+
+/**
+ * A passage with a blank's words masked wherever it writes them, read as a hard-wrapped paragraph reads: a round
+ * cuts its blank from the sentence joined across its line breaks, so a break can fall inside the words.
+ */
+function maskedAnswer(quote: string, answer: string): string {
+  if (answer.trim() === '') return quote
+  if (CJK.test(answer)) {
+    const pattern = [...answer.replace(/\s+/gu, '')].map(escaped).join(`${LINE_BREAK}?`)
+    return quote.replace(new RegExp(pattern, 'gu'), '____')
+  }
+  const words = answer.trim().split(/\s+/u).map(escaped).join(`(?:${LINE_BREAK}|[ \\t]+)`)
+  return quote.replace(new RegExp(`(?<![A-Za-z0-9])${words}(?![A-Za-z0-9])`, 'giu'), '____')
 }
 
 /** The person's material in this space, or a refusal that says nothing of anyone else's. */

@@ -487,4 +487,88 @@ describe('review tools over MCP', () => {
     expect(withheld).not.toHaveProperty('source')
     expect(JSON.stringify(hidden.structuredContent)).not.toContain(whole)
   })
+
+  it('masks an open blank in a hard-wrapped passage, where the line break falls inside its words', async () => {
+    const wrapped = NOTES.replace(
+      '注意力让每个位置按相关程度汇总其他位置的信息。查询和键的点积决定权重，',
+      '注意力让每个位置按相关程度汇总其他位\n置的信息。查询和键的点积决定\n  权重，',
+    )
+    const { space } = await spaceWith(lin.token, '林的复习', wrapped)
+    const words = '注意力用查询和键的点积决定权重'
+    const asked = (
+      await call<{ thread: string; turn: string }>(lin.token, `${SCENE}/ask`, {
+        space: space.id,
+        question: words,
+      })
+    ).body
+    const submitted = await call<{ suggestions: { id: string }[] }>(
+      lin.token,
+      `${SCENE}/candidates/turn`,
+      { space: space.id, thread: asked.thread, turn: asked.turn },
+    )
+    const suggestion = submitted.body.suggestions[0]?.id
+    if (suggestion === undefined) throw new Error(JSON.stringify(submitted.body))
+    await call(lin.token, '/suggestions/decide', { id: suggestion, action: 'accept' })
+    const held = (
+      await call<{ nodes: HeldNode[] }>(lin.token, `${SCENE}/understanding?space=${space.id}`)
+    ).body.nodes.find((node) => node.label === words)
+    if (held === undefined) throw new Error('not held')
+    const round = await call<{ questions: { attempt: string; node: string }[] }>(
+      lin.token,
+      `${SCENE}/quiz/start`,
+      { space: space.id },
+    )
+    const question = round.body.questions.find((each) => each.node === held.nodeId)
+    if (question === undefined) throw new Error(JSON.stringify(round.body))
+    await call(lin.token, `${SCENE}/quiz/answer`, {
+      attempt: question.attempt,
+      response: '完全不对的词',
+    })
+    const linsAgent = agent(lin.agent)
+    const standing = await linsAgent.call('review_standing', { space: space.id })
+    const [item] = standing.structuredContent?.['shaky'] as {
+      source: { quote: string; materialId: string; start: number; end: number; title: string }
+    }[]
+    if (item === undefined) throw new Error(textOf(standing))
+    expect(item.source.quote).toContain('其他位\n置')
+
+    // Open blanks whose words the passage breaks across a line, as a round cut from the sentence read whole keeps them.
+    for (const [id, answer] of [
+      ['qz_wrapped_cjk', '其他位置'],
+      ['qz_wrapped_more', '决定权重'],
+    ] as const) {
+      const kept = await fetch(`${service.apiUrl}/scene-records/learn/quiz/${id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${lin.token}` },
+        body: JSON.stringify({
+          value: {
+            id,
+            space: space.id,
+            node: held.nodeId,
+            label: words,
+            round: 'qr_wrapped',
+            question: {
+              kind: 'cloze',
+              prompt: '填空：____',
+              answer,
+              citation: { ...item.source, n: 1 },
+            },
+            askedAt: Date.now(),
+          },
+        }),
+      })
+      expect(kept.status).toBe(200)
+    }
+    const masked = await linsAgent.call('review_standing', { space: space.id })
+    const [after] = masked.structuredContent?.['shaky'] as {
+      source?: { quote: string }
+      source_masked?: string
+    }[]
+    expect(after?.source_masked).toBe('quiz_open')
+    // Read as the paragraph reads, without its line breaks.
+    const shown = (after?.source?.quote ?? '').replace(/\s/gu, '')
+    expect(shown).toContain('____')
+    expect(shown).not.toContain('其他位置')
+    expect(shown).not.toContain('决定权重')
+  })
 })
