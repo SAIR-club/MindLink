@@ -8,6 +8,7 @@ import { useMath } from './math.js'
 import { texDelimiters } from './texDelimiters.js'
 import { Links, messageOf } from './turnLinks.js'
 import { InlineMarkdown, plainText } from './Markdown.js'
+import { placeOf, sectionName } from './passagePlace.js'
 
 /** What the agent said, shared by a conversation and a plan. */
 
@@ -423,11 +424,13 @@ export function ReadAgain(props: {
     focus === undefined || whole
       ? source.quote.trim()
       : `${before ? '…' : ''}${focus.text}${after ? '…' : ''}`
+  // The place of the sentence shown, which can be past the passage's first heading.
+  const place = placeOf(source, focus === undefined || whole ? undefined : focus.start)
   return (
     <div className="quiz-source">
       <p className="hint">
-        {lead}《{source.title}》{locationOf(source)}
-        {source.section === undefined ? '' : ` · ${source.section}`}
+        {lead}《{source.title}》{locationOf({ ...source, ...place })}
+        {place.section === undefined ? '' : ` · ${place.section}`}
       </p>
       <blockquote className="pending-excerpt" data-whole={whole}>
         {whole || quote.length <= SHOWN_QUOTE ? quote : `${quote.slice(0, SHOWN_QUOTE)}…`}
@@ -522,7 +525,7 @@ function Sources({
                   <button
                     type="button"
                     className="source-row"
-                    aria-label={`打开原文 ${citation.n}：${locationOf(citation)}${citation.section === undefined ? '' : `，${citation.section}`}`}
+                    aria-label={`打开原文 ${citation.n}：${locationOf(citation)}${citation.section === undefined ? '' : `，${sectionName(citation.section)}`}`}
                     title={plainText(citation.quote).slice(0, 160)}
                     onClick={() => onCite(citation)}
                   >

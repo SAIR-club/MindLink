@@ -3,6 +3,7 @@ import {
   clozeIn,
   glossaryIn,
   quizOrder,
+  readAgain,
   spellingsOf,
   standingOf,
   type Citation,
@@ -77,6 +78,24 @@ describe('the word a blank lands on', () => {
       ),
     ).toBeUndefined()
     expect(clozeIn('多头注意力', [citation(quote)])?.prompt).not.toMatch(/\]\(|^填空：\*/u)
+  })
+
+  it('asks the whole sentence of a hard-wrapped paragraph, read without its markup', () => {
+    // Before: `填空：因此，____注意力机制组合使用查询、键和值的不同`, cut at the line end, while the Anki back showed the
+    // whole sentence; and `*子空间表示*` or a `:numref:` role showed as typed.
+    const quote =
+      '# 多头注意力\n\n因此，允许注意力机制组合使用查询、键和值的不同\n*子空间表示*（representation subspaces）可能是有益的。\n' +
+      '对于$h$个注意力汇聚输出，每一个注意力汇聚都被称作一个*头*（head）。\n :numref:`fig_multi-head-attention`\n' +
+      '展示了使用全连接层来实现可学习的线性变换的多头注意力。\n\n```python\nnum_heads = 5\n```\n'
+    const question = clozeIn('子空间表示', [citation(quote)])
+    expect(question?.prompt).toMatch(/^填空：因此，.*（representation subspaces）可能是有益的。$/u)
+    expect(question?.prompt).not.toMatch(/[*`\n]|:numref:/u)
+    const roleLed = clozeIn('全连接层', [citation(quote)])?.prompt
+    expect(roleLed).toMatch(/^填空：展示了使用.*____.*。$/u)
+    // The sentence the answer points back to is the one asked, found through its markup.
+    expect(readAgain(question!)?.text).toContain(
+      '子空间表示（representation subspaces）可能是有益的',
+    )
   })
 
   it('leaves the words the focus writes to last, because the focus is shown beside the question', () => {
