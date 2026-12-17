@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -220,6 +220,8 @@ export class MaterialStore {
    * The graph holds no index, so an export carries none.
    */
   readonly #indexes = new Map<string, MiniSearch<IndexedChunk>>()
+  /** The indexes read back from a kept file rather than built here: a damaged file can make one fail in use. */
+  readonly #readBack = new WeakSet<MiniSearch<IndexedChunk>>()
   /** Indexes `warm` is filling. A search of the space finishes the same build rather than starting another. */
   readonly #building = new Map<string, Build>()
   readonly #warmQueue: { readonly owner: string; readonly space: string }[] = []
@@ -423,7 +425,16 @@ export class MaterialStore {
 
   /** The passages of a space that best match `query`, best first, each with how much of the query it holds. */
   search(owner: string, space: string, query: string, limit = 6): readonly SearchHit[] {
-    const index = this.#indexOf(owner, space)
+    return this.#using(owner, space, (index) => this.#searchIn(index, owner, space, query, limit))
+  }
+
+  #searchIn(
+    index: MiniSearch<IndexedChunk>,
+    owner: string,
+    space: string,
+    query: string,
+    limit: number,
+  ): readonly SearchHit[] {
     const fuzzy = (term: string): number | false => (/^[a-z]{5,}$/.test(term) ? 0.2 : false)
     const found = counterparts(query)
     const spelt = (part: boolean): string[] =>
@@ -544,18 +555,23 @@ export class MaterialStore {
    * too small for a share to mean anything. Read from the space's index, each word once per predicate.
    */
   rarity(owner: string, space: string): (word: string) => boolean {
-    const index = this.#indexOf(owner, space)
-    const most = Math.max(1, Math.floor(index.documentCount * RARE_SHARE))
+    const documents = this.#using(owner, space, (index) => index.documentCount)
+    const most = Math.max(1, Math.floor(documents * RARE_SHARE))
     const known = new Map<string, boolean>()
     return (word) => {
       let rare = known.get(word)
       if (rare === undefined) {
-        const passages = index.search(word, {
-          fields: ['text', 'title'],
-          tokenize: (term: string) => [term],
-          prefix: false,
-          fuzzy: false,
-        }).length
+        const passages = this.#using(
+          owner,
+          space,
+          (index) =>
+            index.search(word, {
+              fields: ['text', 'title'],
+              tokenize: (term: string) => [term],
+              prefix: false,
+              fuzzy: false,
+            }).length,
+        )
         rare = passages > 0 && passages <= most
         known.set(word, rare)
       }
@@ -626,6 +642,36 @@ export class MaterialStore {
     } catch {
       // The material is kept already. Half an index answers wrongly, so none: the next search builds it again.
       this.#drop(key)
+    }
+  }
+
+  /**
+   * Uses a space's index. One read back from a kept file that fails in use, its file damaged or edited past what the
+   * header can tell, is let go with its file, and the space's index is built again from its material and used instead.
+   */
+  #using<T>(owner: string, space: string, use: (index: MiniSearch<IndexedChunk>) => T): T {
+    const index = this.#indexOf(owner, space)
+    if (!this.#readBack.has(index)) return use(index)
+    try {
+      return use(index)
+    } catch {
+      const key = this.#spaceKey({ owner, space })
+      this.#drop(key)
+      this.#removeKept(key)
+      const build = this.#begin(owner, space)
+      this.#fill(key, build, Number.POSITIVE_INFINITY)
+      return use(build.index)
+    }
+  }
+
+  /** Deletes a kept file that could not be used, so the next start does not read it again. A rebuild writes anew. */
+  #removeKept(key: string): void {
+    const file = this.#keptFile(key)
+    if (file === undefined) return
+    try {
+      rmSync(file, { force: true })
+    } catch {
+      // Left as it is; the rebuilt index is written over it once the space goes quiet.
     }
   }
 
@@ -800,6 +846,7 @@ export class MaterialStore {
       index.addAll(this.#documentsOf(material))
     }
     this.#reads += 1
+    this.#readBack.add(index)
     this.#indexes.set(this.#spaceKey({ owner, space }), index)
     if (materials.length > header.materials.length) this.#keepLater(owner, space)
     return index
@@ -809,12 +856,19 @@ export class MaterialStore {
   #readKept(owner: string, space: string): MiniSearch<IndexedChunk> | undefined {
     const file = this.#keptFile(this.#spaceKey({ owner, space }))
     if (file === undefined) return undefined
+    let body: string
     try {
-      const usable = this.#usableKept(owner, space, readFileSync(file, 'utf8'))
+      body = readFileSync(file, 'utf8')
+    } catch {
+      return undefined
+    }
+    try {
+      const usable = this.#usableKept(owner, space, body)
       if (usable === undefined) return undefined
       const index = MiniSearch.loadJSON<IndexedChunk>(usable.json, INDEX_OPTIONS)
       return this.#adopt(owner, space, usable.header, index)
     } catch {
+      this.#removeKept(this.#spaceKey({ owner, space }))
       return undefined
     }
   }
@@ -827,8 +881,13 @@ export class MaterialStore {
     const key = this.#spaceKey({ owner, space })
     const file = this.#keptFile(key)
     if (file === undefined) return false
+    let body: string
     try {
-      const body = await readFile(file, 'utf8')
+      body = await readFile(file, 'utf8')
+    } catch {
+      return false
+    }
+    try {
       const usable = this.#usableKept(owner, space, body)
       if (usable === undefined) return false
       const passages = usable.header.materials.reduce((sum, kept) => sum + kept[4], 0)
@@ -841,6 +900,8 @@ export class MaterialStore {
       this.#adopt(owner, space, still.header, index)
       return true
     } catch {
+      // Unless a search built or read the space's index meanwhile, which may have written the file anew.
+      if (!this.#indexes.has(key) && !this.#building.has(key)) this.#removeKept(key)
       return false
     }
   }
@@ -861,7 +922,7 @@ export class MaterialStore {
   /**
    * Writes now every index still waiting for its space to go quiet, for a service that is stopping. Waits at most
    * `withinMs`: a write still under way then is left, and the next start reads the index it finds or builds it again.
-   * True when every write finished in time.
+   * True when every write finished in time, and none failed.
    */
   async flush(withinMs = KEEP_AFTER_MS): Promise<boolean> {
     const pending = [...this.#keeping.values()]
@@ -870,9 +931,12 @@ export class MaterialStore {
     for (const { timer } of pending) clearTimeout(timer)
     const writes = Promise.all(
       pending.map(({ owner, space }) =>
-        this.#exclusive(() => this.#keep(owner, space)).catch(() => undefined),
+        this.#exclusive(() => this.#keep(owner, space)).then(
+          () => true,
+          () => false,
+        ),
       ),
-    ).then(() => true)
+    ).then((written) => written.every(Boolean))
     return withinTime(writes, withinMs)
   }
 

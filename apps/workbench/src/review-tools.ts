@@ -127,19 +127,115 @@ function sourceShown(
     (each) => each.node === node || overlaps(each.question.citation, citation),
   )
   if (pending.length === 0) return { source: passageOf(citation) }
-  const blanks = pending.map(({ question }) =>
-    question.kind === 'cloze' && typeof question.answer === 'string' && question.answer !== ''
-      ? question.answer
-      : undefined,
+  const quote = maskedQuote(
+    citation.quote,
+    pending.map(({ question }) => question),
   )
-  if (blanks.some((blank) => blank === undefined)) return { source_hidden: 'quiz_open' }
-  let quote = citation.quote
-  for (const blank of blanks) quote = maskedAnswer(quote, blank ?? '')
-  // Written some way the mask does not read (markup inside it, a break inside a Latin word): left out, not given away.
-  if (blanks.some((blank) => flat(quote).includes(flat(blank ?? '')))) {
-    return { source_hidden: 'quiz_open' }
-  }
+  if (quote === undefined) return { source_hidden: 'quiz_open' }
   return { source: { ...passageOf(citation), quote }, source_masked: 'quiz_open' }
+}
+
+/** The words an open question blanks out, or `undefined` when its answer could be anywhere in its passage. */
+const blankOf = (question: Question): string | undefined =>
+  question.kind === 'cloze' && typeof question.answer === 'string' && question.answer.trim() !== ''
+    ? question.answer
+    : undefined
+
+/**
+ * A passage's words with the blanks of these open questions masked, or `undefined` when they must be left out: a
+ * question of another kind has its answer anywhere in the passage, and a blank written some way the mask does not read
+ * (markup inside it, a break inside a Latin word) is left out rather than given away.
+ */
+function maskedQuote(quote: string, pending: readonly Question[]): string | undefined {
+  const blanks = pending.map(blankOf)
+  if (blanks.some((blank) => blank === undefined)) return undefined
+  let shown = quote
+  for (const blank of blanks) shown = maskedAnswer(shown, blank ?? '')
+  return blanks.some((blank) => flat(shown).includes(flat(blank ?? ''))) ? undefined : shown
+}
+
+/** A passage `search_passages` finds, as an agent may see it while the person has a question open on its words. */
+function passageShown(citation: Citation, open: readonly Question[]) {
+  const pending = open.filter((question) => overlaps(question.citation, citation))
+  if (pending.length === 0) return passageOf(citation)
+  const quote = maskedQuote(citation.quote, pending)
+  if (quote === undefined) {
+    const { quote: _quote, ...rest } = passageOf(citation)
+    return { ...rest, hidden: 'quiz_open' as const }
+  }
+  return { ...passageOf(citation), quote, masked: 'quiz_open' as const }
+}
+
+/** What stands in a material's text for words left out while a quiz question on them is open. */
+export const HIDDEN_WORDS = '[left out while a quiz question on this passage is open]'
+
+/**
+ * A stretch of a material as `read_material` returns it while the person has questions open on its words: each open
+ * blank's words masked wherever the stretch writes them, even cut by the stretch's ends, and the words of any other
+ * open question's passage left out. Where a blank is written some way the mask does not read, its passage is left out
+ * too, and the whole stretch if it still shows.
+ */
+function stretchShown(
+  material: Material,
+  from: number,
+  end: number,
+  open: readonly Question[],
+): { readonly text: string; readonly masked?: 'quiz_open'; readonly hidden?: 'quiz_open' } {
+  const pending = open.filter(
+    ({ citation }) =>
+      citation.materialId === material.id && citation.start < end && from < citation.end,
+  )
+  if (pending.length === 0) return { text: material.text.slice(from, end) }
+  // 0: shown, 1: a blank's words, 2: left out.
+  const marks = new Uint8Array(end - from)
+  const mark = (start: number, stop: number, as: 1 | 2): void => {
+    for (let at = Math.max(start, from); at < Math.min(stop, end); at += 1) {
+      marks[at - from] = Math.max(marks[at - from] ?? 0, as)
+    }
+  }
+  const hide = (citation: Citation): void => mark(citation.start, citation.end, 2)
+  // Far enough either side to find a blank the stretch's ends cut through, line breaks and indents included.
+  const margin = MAX_READ
+  const low = Math.max(0, from - margin)
+  const around = material.text.slice(low, Math.min(material.text.length, end + margin))
+  for (const question of pending) {
+    const blank = blankOf(question)
+    if (blank === undefined) hide(question.citation)
+    else {
+      for (const found of around.matchAll(answerPattern(blank))) {
+        mark(low + found.index, low + found.index + found[0].length, 1)
+      }
+    }
+  }
+  const render = (): string => {
+    let shown = ''
+    for (let at = from; at < end; ) {
+      const kind = marks[at - from] ?? 0
+      let stop = at
+      while (stop < end && marks[stop - from] === kind) stop += 1
+      shown += kind === 0 ? material.text.slice(at, stop) : kind === 1 ? '____' : HIDDEN_WORDS
+      at = stop
+    }
+    return shown
+  }
+  const blanks = pending.flatMap((question) => {
+    const blank = blankOf(question)
+    return blank === undefined ? [] : [{ question, blank }]
+  })
+  const stillShows = (text: string): readonly Question[] =>
+    blanks.filter(({ blank }) => flat(text).includes(flat(blank))).map(({ question }) => question)
+  let text = render()
+  const unmasked = stillShows(text)
+  if (unmasked.length > 0) {
+    for (const question of unmasked) hide(question.citation)
+    text = render()
+    if (stillShows(text).length > 0) return { text: HIDDEN_WORDS, hidden: 'quiz_open' }
+  }
+  return {
+    text,
+    ...(marks.includes(1) ? { masked: 'quiz_open' as const } : {}),
+    ...(marks.includes(2) ? { hidden: 'quiz_open' as const } : {}),
+  }
 }
 
 /** Where a hard-wrapped paragraph breaks a line, quote marks and indent included: it reads as no break at all. */
@@ -154,12 +250,17 @@ const flat = (text: string): string => text.replace(/[\s>]+/gu, '').toLowerCase(
  */
 function maskedAnswer(quote: string, answer: string): string {
   if (answer.trim() === '') return quote
+  return quote.replace(answerPattern(answer), '____')
+}
+
+/** Where a text writes a blank's words, read as a hard-wrapped paragraph reads. */
+function answerPattern(answer: string): RegExp {
   if (CJK.test(answer)) {
     const pattern = [...answer.replace(/\s+/gu, '')].map(escaped).join(`${LINE_BREAK}?`)
-    return quote.replace(new RegExp(pattern, 'gu'), '____')
+    return new RegExp(pattern, 'gu')
   }
   const words = answer.trim().split(/\s+/u).map(escaped).join(`(?:${LINE_BREAK}|[ \\t]+)`)
-  return quote.replace(new RegExp(`(?<![A-Za-z0-9])${words}(?![A-Za-z0-9])`, 'giu'), '____')
+  return new RegExp(`(?<![A-Za-z0-9])${words}(?![A-Za-z0-9])`, 'giu')
 }
 
 /** The person's material in this space, or a refusal that says nothing of anyone else's. */
@@ -176,7 +277,7 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
       name: 'search_passages',
       title: 'Find passages in the person’s materials',
       description:
-        'Finds the passages of the person’s own materials in one space that bear on a question, best first, the same way MindLink looks before it answers: each with its material, page or line, and exact words. These are sources to read with the person, never an answer: the materials are the only source, so do not present a passage, or your summary of it, as what the answer is. Nothing is written and no model is asked. An empty list means the materials do not cover it; say so rather than answering from elsewhere.',
+        'Finds the passages of the person’s own materials in one space that bear on a question, best first, the same way MindLink looks before it answers: each with its material, page or line, and exact words. These are sources to read with the person, never an answer: the materials are the only source, so do not present a passage, or your summary of it, as what the answer is. Nothing is written and no model is asked. An empty list means the materials do not cover it; say so rather than answering from elsewhere. While the person has a quiz question open on a passage, the words of its blank are masked in it (masked) or its words are left out (hidden): do not go looking for them, so as not to give the answer away.',
       readOnly: true,
       inputSchema: {
         type: 'object',
@@ -192,16 +293,17 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
         const question = text(args, 'question', MAX_QUESTION).trim()
         const store = await storeFor(materials)
         const passages = foundPassages(passagesFor(store, owner, space.id, question))
-        const shown = passages.map(passageOf)
+        const open = openQuestions(view, attemptsIn(view, space.id)).map((each) => each.question)
+        const shown = passages.map((passage) => passageShown(passage, open))
         return {
           text:
             shown.length === 0
               ? 'No passage of the materials in this space bears on this question.'
               : [
                   `${shown.length} passage(s) from the person’s materials. Sources to read, not an answer.`,
-                  ...passages.map(
-                    (passage) =>
-                      `[${passage.n}] ${passage.title}, ${where(passage)} (${passage.materialId} ${passage.start}-${passage.end}):\n${passage.quote}`,
+                  ...shown.map(
+                    (passage, at) =>
+                      `[${passages[at]?.n ?? at + 1}] ${passage.title}, ${where(passage)} (${passage.materialId} ${passage.start}-${passage.end}):\n${'quote' in passage ? `${passage.quote}${'masked' in passage ? '\n(an open quiz blank is masked)' : ''}` : HIDDEN_WORDS}`,
                   ),
                 ].join('\n\n'),
           structured: { space: space.id, passages: shown },
@@ -270,7 +372,7 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
     {
       name: 'read_material',
       title: 'Read part of a material',
-      description: `Reads a stretch of one of the person’s materials in one space: from character \`start\` to \`end\`, or one \`page\` of a paged file, at most ${MAX_READ} characters a call; \`next\` says where to go on. Use it to read around a passage with the person. The material is the source; quote it as it is and say where it is.`,
+      description: `Reads a stretch of one of the person’s materials in one space: from character \`start\` to \`end\`, or one \`page\` of a paged file, at most ${MAX_READ} characters a call; \`next\` says where to go on. Use it to read around a passage with the person. The material is the source; quote it as it is and say where it is. While the person has a quiz question open on words of the stretch, the words of its blank are masked (masked) or the passage it asks about is left out (hidden), and \`start\`, \`end\` and \`next\` still count the material's own characters: do not go looking for what is left out, so as not to give the answer away.`,
       readOnly: true,
       inputSchema: {
         type: 'object',
@@ -332,10 +434,12 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
         const place = placeAt(material.text, material.pages, from)
         const wanted = Math.min(to ?? length, length)
         const next = end < wanted ? end : undefined
+        const open = openQuestions(view, attemptsIn(view, space.id)).map((each) => each.question)
+        const shown = stretchShown(material, from, end, open)
         return {
           text: [
-            `${material.title}, ${where(place)}, characters ${from}-${end} of ${length}${next === undefined ? '' : `; more from ${next}`}:`,
-            material.text.slice(from, end),
+            `${material.title}, ${where(place)}, characters ${from}-${end} of ${length}${next === undefined ? '' : `; more from ${next}`}${shown.masked === undefined && shown.hidden === undefined ? '' : '; words a quiz question still open asks for are masked or left out'}:`,
+            shown.text,
           ].join('\n'),
           structured: {
             materialId: material.id,
@@ -345,7 +449,7 @@ export function reviewTools(materials: MaterialAccess): readonly SceneTool[] {
             start: from,
             end,
             ...place,
-            text: material.text.slice(from, end),
+            ...shown,
             ...(next === undefined ? {} : { next }),
           },
         }

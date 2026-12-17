@@ -167,6 +167,52 @@ describe('keeping the search index between starts', () => {
     expect(broken.builds).toBe(1)
   })
 
+  it('builds again, and keeps anew, over a kept index whose body loads but fails in use', async () => {
+    const { log, indexes } = await setUp()
+    const store = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
+    for (let index = 0; index < 4; index += 1) await add(store, index)
+    const [file] = await keptFiles(indexes, 1)
+    const path = join(indexes, file ?? '')
+    const body = await readFile(path, 'utf8')
+    const header = body.slice(0, body.indexOf('\n'))
+    const kept = JSON.parse(body.slice(body.indexOf('\n') + 1)) as Record<string, unknown>
+    const fresh = answers(await MaterialStore.open(log))
+    for (const damaged of [
+      { ...kept, fieldLength: {} },
+      { ...kept, averageFieldLength: null },
+    ]) {
+      // The header still matches; the body was edited past what it can tell.
+      await writeFile(path, `${header}\n${JSON.stringify(damaged)}`)
+      const again = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
+      expect(answers(again)).toEqual(fresh)
+      expect(again.reads).toBe(1)
+      expect(again.builds).toBe(1)
+      expect(again.rarity('a', 's')('位置编码')).toBe(
+        (await MaterialStore.open(log)).rarity('a', 's')('位置编码'),
+      )
+      // The bad file went, and the rebuilt index was kept in its place.
+      expect(await again.flush(2_000)).toBe(true)
+      await keptFiles(indexes, 1)
+      const next = await MaterialStore.open(log, { indexes })
+      expect(answers(next)).toEqual(fresh)
+      expect(next.builds).toBe(0)
+      expect(next.reads).toBe(1)
+    }
+  })
+
+  it('says a write it was asked to finish before stopping failed, rather than that it was written', async () => {
+    const { log, indexes } = await setUp()
+    // A file where the folder of indexes would be made: no index can be written under it.
+    await writeFile(indexes, 'not a folder')
+    const store = await MaterialStore.open(log, {
+      indexes: join(indexes, 'inside'),
+      keepAfterMs: 60_000,
+    })
+    for (let index = 0; index < 2; index += 1) await add(store, index)
+    store.search('a', 's', '位置编码')
+    expect(await store.flush(2_000)).toBe(false)
+  })
+
   it('keeps an index only its owner can read, as the graph is', async () => {
     if (process.platform === 'win32') return
     const { log, indexes } = await setUp()

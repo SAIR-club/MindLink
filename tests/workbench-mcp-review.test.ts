@@ -488,6 +488,113 @@ describe('review tools over MCP', () => {
     expect(JSON.stringify(hidden.structuredContent)).not.toContain(whole)
   })
 
+  it('masks or leaves out an open quiz question’s words in search_passages and read_material too', async () => {
+    const { space, material } = await spaceWith(lin.token, '林的复习', NOTES)
+    const linsAgent = agent(lin.agent)
+    const question = '注意力里查询和键的点积决定什么'
+    const sentence = '查询和键的点积决定权重'
+    const found = async () => {
+      const result = await linsAgent.call('search_passages', { space: space.id, question })
+      expect(result.isError, textOf(result)).not.toBe(true)
+      return result
+    }
+    const passagesOf = (result: ToolResult) =>
+      result.structuredContent?.['passages'] as Record<string, unknown>[]
+    const before = await found()
+    const passage = passagesOf(before).find((each) => String(each['quote']).includes(sentence)) as
+      | { materialId: string; start: number; end: number; quote: string; title: string }
+      | undefined
+    if (passage === undefined) throw new Error(textOf(before))
+    expect(passage.materialId).toBe(material)
+    const stretch = { space: space.id, material, start: 0, end: passage.end + 40 }
+    const read = (args: Record<string, unknown>) => linsAgent.call('read_material', args)
+    const whole = await read(stretch)
+    expect(whole.structuredContent?.['text']).toBe(NOTES.slice(0, passage.end + 40))
+    // A stretch past the passage, at the material's end.
+    const last = NOTES.length - 100
+    expect(last).toBeGreaterThan(passage.end)
+    const far = { space: space.id, material, start: last, end: NOTES.length }
+    const farText = NOTES.slice(last)
+
+    const keep = async (id: string, kind: string, answer?: string, answeredAt?: number) => {
+      const kept = await fetch(`${service.apiUrl}/scene-records/learn/quiz/${id}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${lin.token}` },
+        body: JSON.stringify({
+          value: {
+            id,
+            space: space.id,
+            node: 'n_open',
+            label: sentence,
+            round: 'qr_open',
+            question: {
+              kind,
+              prompt: kind === 'cloze' ? '填空：查询和键的____决定权重' : '权重从哪里来？',
+              ...(answer === undefined ? {} : { answer }),
+              citation: { ...passage, n: 1 },
+            },
+            askedAt: Date.now(),
+            ...(answeredAt === undefined ? {} : { response: '不知道', answeredAt }),
+          },
+        }),
+      })
+      expect(kept.status).toBe(200)
+    }
+
+    // An open blank: its words are masked wherever either tool would return them, and nothing else changes.
+    await keep('qz_open_cloze', 'cloze', '点积')
+    const masked = await found()
+    const maskedPassage = passagesOf(masked).find((each) => each['start'] === passage.start)
+    expect(maskedPassage).toMatchObject({ masked: 'quiz_open', start: passage.start })
+    expect(String(maskedPassage?.['quote'])).toContain('查询和键的____决定权重')
+    expect(JSON.stringify(masked.structuredContent)).not.toContain('点积')
+    expect(textOf(masked)).not.toContain('点积')
+    const maskedRead = await read(stretch)
+    expect(maskedRead.structuredContent).toMatchObject({
+      masked: 'quiz_open',
+      start: 0,
+      end: passage.end + 40,
+    })
+    expect(maskedRead.structuredContent?.['text']).toBe(
+      NOTES.slice(0, passage.end + 40).replace('点积', '____'),
+    )
+    expect(textOf(maskedRead)).not.toContain('点积')
+    // A stretch whose start cuts through the blank's words still shows none of them.
+    const cut = NOTES.indexOf('点积') + 1
+    const cutRead = await read({ space: space.id, material, start: cut, end: cut + 20 })
+    expect(cutRead.structuredContent?.['text']).toBe(`____${NOTES.slice(cut + 1, cut + 20)}`)
+    expect((await read(far)).structuredContent?.['text']).toBe(farText)
+
+    // Any other open question: the passage's words are left out, and the rest is kept.
+    await keep('qz_open_short', 'short')
+    const hidden = await found()
+    const hiddenPassage = passagesOf(hidden).find((each) => each['start'] === passage.start)
+    expect(hiddenPassage).toMatchObject({
+      hidden: 'quiz_open',
+      materialId: material,
+      start: passage.start,
+      end: passage.end,
+      title: passage.title,
+    })
+    expect(hiddenPassage).not.toHaveProperty('quote')
+    expect(JSON.stringify(hidden.structuredContent)).not.toContain(sentence)
+    expect(textOf(hidden)).not.toContain(sentence)
+    const hiddenRead = await read(stretch)
+    expect(hiddenRead.structuredContent).toMatchObject({ hidden: 'quiz_open', start: 0 })
+    const hiddenText = String(hiddenRead.structuredContent?.['text'])
+    expect(hiddenText.startsWith(NOTES.slice(0, passage.start))).toBe(true)
+    expect(hiddenText.endsWith(NOTES.slice(passage.end, passage.end + 40))).toBe(true)
+    expect(hiddenText).not.toContain(sentence)
+    expect(textOf(hiddenRead)).not.toContain(sentence)
+    expect((await read(far)).structuredContent?.['text']).toBe(farText)
+
+    // Answered, the words are whole again.
+    await keep('qz_open_cloze', 'cloze', '点积', Date.now())
+    await keep('qz_open_short', 'short', undefined, Date.now())
+    expect(passagesOf(await found())).toEqual(passagesOf(before))
+    expect((await read(stretch)).structuredContent).toEqual(whole.structuredContent)
+  })
+
   it('masks an open blank in a hard-wrapped passage, where the line break falls inside its words', async () => {
     const wrapped = NOTES.replace(
       '注意力让每个位置按相关程度汇总其他位置的信息。查询和键的点积决定权重，',
