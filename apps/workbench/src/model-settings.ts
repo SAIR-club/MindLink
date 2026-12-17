@@ -4,6 +4,7 @@ import {
   budgeted,
   DEFAULT_OUTPUT_TOKENS,
   ModelFailure,
+  NoModelFailure,
   remoteModel,
   type ModelClient,
 } from './model.js'
@@ -227,9 +228,7 @@ export class ModelSettings implements ModelClient {
 
   complete(...args: Parameters<ModelClient['complete']>): ReturnType<ModelClient['complete']> {
     if (this.#client === undefined) {
-      return Promise.reject(
-        new ModelFailure('unavailable', '还没有设置模型。到“模型”页填一个服务地址和模型名。'),
-      )
+      return Promise.reject(new NoModelFailure())
     }
     return this.#client.complete(...args)
   }

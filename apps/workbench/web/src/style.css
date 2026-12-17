@@ -5559,3 +5559,22 @@ li[data-status="skipped"] > span:first-child {
     min-height: 40px;
   }
 }
+
+/* Passages found for a question no model answered: the source to read, under the note that says so. */
+.no-model-passages {
+  max-width: 62ch;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The end of a quiz round: counts and what to read again, nothing more. */
+.quiz-end ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quiz-end li + li {
+  margin-top: 12px;
+}

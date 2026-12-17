@@ -84,6 +84,13 @@ export class ModelFailure extends Error {
   }
 }
 
+/** No model is set on this computer. Trying again works once one is, so it stays retryable. */
+export class NoModelFailure extends ModelFailure {
+  constructor() {
+    super('unavailable', '还没有设置模型。到“模型”页填一个服务地址和模型名。')
+  }
+}
+
 export interface RemoteModelOptions {
   readonly baseUrl: string
   readonly model: string

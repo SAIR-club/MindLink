@@ -119,6 +119,10 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
       .first()
       .waitFor()
     await main.getByRole('button', { name: '结束', exact: true }).click()
+    // The round ends with what went wrong in it and where to read, and no score.
+    const end = main.getByRole('region', { name: '这一轮' })
+    await end.getByText('这一轮答了 1 题。答错或只对一部分的有 1 题：').waitFor()
+    await end.getByText('回去看：《大模型入门.md》', { exact: false }).waitFor()
 
     await mark.waitFor()
     await main.getByRole('button', { name: '只考不稳的', exact: true }).click()

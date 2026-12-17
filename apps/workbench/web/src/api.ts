@@ -135,6 +135,8 @@ export interface Asked {
   readonly reply?: string
   readonly answer?: Answer
   readonly failure?: Failure
+  /** With no model set: what the material says near the question, to read. Never an answer. */
+  readonly passages?: readonly Citation[]
 }
 
 export type SummaryBlock =
