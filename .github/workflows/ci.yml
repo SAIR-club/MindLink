@@ -72,6 +72,11 @@ jobs:
     name: Test (Windows)
     runs-on: windows-latest
     timeout-minutes: 30
+    # Git Bash, as on Linux: the default PowerShell goes on after a failed line of a multi-line step (a failed
+    # `pnpm install` would still run `pnpm build`), and bash stops at the first one.
+    defaults:
+      run:
+        shell: bash
 
     steps:
       # Episteme has no .gitattributes; keep it byte for byte as committed, as setup-episteme and desktop.yml do.
@@ -85,7 +90,6 @@ jobs:
 
       - name: Read the pinned Episteme commit
         id: episteme
-        shell: bash
         run: echo "ref=$(cat learner/episteme.ref)" >> "$GITHUB_OUTPUT"
 
       - name: Checkout Episteme at the pinned commit
