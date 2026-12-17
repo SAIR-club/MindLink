@@ -122,6 +122,21 @@ describe('a page a question names', () => {
     expect(titleNumbers('第三讲 注意力.pdf')).toContain(3)
   })
 
+  it('reads a lecture number from a file name, not a year or a course code', () => {
+    expect(titleNumbers('cs224n-2024-lecture03.pdf')).toEqual([3])
+    expect(titleNumbers('CS231n_Lec_7_CNN.pdf')).toEqual([7])
+    expect(titleNumbers('L2-RNN.pdf')).toEqual([2])
+    expect(titleNumbers('MATH101 week 4.pdf')).toEqual([4])
+    expect(titleNumbers('第3章/第二讲 注意力.md')).toEqual([3, 2])
+    expect(titleNumbers('5讲 残差.pdf')).toEqual([5])
+    expect(titleNumbers('03 注意力.pdf')).toEqual([3])
+    expect(titleNumbers('attention-2.md')).toEqual([2])
+    expect(titleNumbers('cs231n notes.pdf')).toEqual([])
+    expect(titleNumbers('2024 期末复习.pdf')).toEqual([])
+    expect(titleNumbers('2024-03-15 笔记.md')).toEqual([])
+    expect(titleNumbers('resnet152.pdf')).toEqual([])
+  })
+
   let session: CognitiveSession
   let store: MaterialStore
 
