@@ -6,6 +6,8 @@ import {
   onTopic,
   parseMaterial,
   questionTerms,
+  sectionKind,
+  asksFor,
   sharedTerms,
   sharedWords,
   tokenize,
@@ -359,6 +361,54 @@ describe('a question in prose', () => {
     await store.add({ owner: 'me', space: 's', title: 'adam', parsed, at: 0 })
     const hits = store.search('me', 's', 'Adam bias correction')
     expect(hits[0]?.chunk.section).toBe('小结')
+  })
+})
+
+describe("a chapter's exercises", () => {
+  const chapter = async () => {
+    const session = await CognitiveSession.open({ scene: workbenchScene })
+    const store = await MaterialStore.open(session.sceneLog('materials'))
+    const filler = '训练时每一步都按小批量更新参数，再记录损失的变化。'.repeat(20)
+    const text = [
+      `## 偏差校正\n\nAdam 的两个状态都从 0 开始，所以前几步的估计偏小。偏差校正把它们除以 $1-\\beta^t$，让早期的步长不至于太小。${filler}`,
+      `## 练习\n\n1. Adam 为什么要做偏差校正？去掉偏差校正会怎样？\n2. 试着重写 Adam 的更新，使它不需要偏差校正。\n3. 偏差校正对 Adam 的学习率有什么影响？\n4. 比较有无偏差校正时 Adam 的收敛。${filler}`,
+    ].join('\n\n')
+    const parsed = await parseMaterial('adam.md', Buffer.from(text))
+    await store.add({ owner: 'me', space: 's', title: 'adam', parsed, at: 0 })
+    return store
+  }
+
+  it('ranks a passage that explains a term above an exercise that repeats it', async () => {
+    const store = await chapter()
+    const hits = store.search('me', 's', 'Adam 偏差校正')
+    expect(hits.map((hit) => hit.chunk.section)).toEqual(['偏差校正', '练习'])
+  })
+
+  it('still finds the exercise when the question asks for it', async () => {
+    const store = await chapter()
+    expect(store.search('me', 's', 'Adam 偏差校正那道第三题')[0]?.chunk.section).toBe('练习')
+  })
+
+  it('knows the sections a textbook repeats, and the questions that ask for them', () => {
+    expect(
+      [
+        '练习',
+        '8.3.5 Exercises',
+        '**小结**',
+        '习题（2）',
+        'References {#sec-refs}',
+        '思考题：',
+      ].map(sectionKind),
+    ).toEqual(['exercises', 'exercises', 'summary', 'exercises', 'references', 'exercises'])
+    expect(['练习的意义', '计算体系思考', 'Adam 的问题'].map(sectionKind)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
+    expect(asksFor('第三题怎么做', 'exercises')).toBe(true)
+    expect(asksFor('exercise 2 of the Adam chapter', 'exercises')).toBe(true)
+    expect(asksFor('Adam 为什么要做偏差校正', 'exercises')).toBe(false)
+    expect(asksFor('what problem does attention solve', 'exercises')).toBe(false)
   })
 })
 

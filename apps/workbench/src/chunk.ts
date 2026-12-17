@@ -55,7 +55,7 @@ function onCharacter(text: string, offset: number): number {
   return unit >= 0xdc00 && unit <= 0xdfff ? offset - 1 : offset
 }
 
-const HEADING = /^#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/gm
+const HEADING = /^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/gm
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 
 /** Where `text` holds fenced code, from its opening fence to its closing one (or the end of an unclosed block). */
@@ -95,13 +95,32 @@ export function proseOf(text: string, chunk: Pick<Chunk, 'start' | 'end'>): stri
 }
 
 /** The Markdown headings of `text`, leaving out a `# comment` inside fenced code. */
-function headingsOf(text: string): readonly { readonly at: number; readonly title: string }[] {
+function headingsOf(
+  text: string,
+): readonly { readonly at: number; readonly level: number; readonly title: string }[] {
   const fenced = fencedOf(text)
   return [...text.matchAll(HEADING)]
     .filter(
       (match) => !fenced.some((block) => match.index > block.start && match.index < block.end),
     )
-    .map((match) => ({ at: match.index, title: match[1] ?? '' }))
+    .map((match) => ({ at: match.index, level: match[1]?.length ?? 1, title: match[2] ?? '' }))
+}
+
+/**
+ * For a place in `text`, the Markdown headings it falls under, outermost first: `## 练习` and then `### 第 3 题` for
+ * a passage under the third exercise. Reads the headings once, for asking about many places.
+ */
+export function headingPaths(text: string): (at: number) => readonly string[] {
+  const headings = headingsOf(text)
+  return (at) => {
+    const path: { level: number; title: string }[] = []
+    for (const heading of headings) {
+      if (heading.at > at) break
+      while ((path.at(-1)?.level ?? 0) >= heading.level) path.pop()
+      path.push(heading)
+    }
+    return path.map((heading) => heading.title)
+  }
 }
 
 /** The 1-based line of `text` that `at` falls on, given where each line starts. */
