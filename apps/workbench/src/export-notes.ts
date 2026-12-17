@@ -186,10 +186,20 @@ export function buildExportNotes(input: ExportInput): NotesExport {
       own && node.origin?.thread !== undefined ? threadTitle(node.origin.thread) : undefined
     const origins = [
       ...(conversation === undefined ? [] : [`对话《${paragraph(conversation)}》`]),
-      ...source.map((name) => `材料《${paragraph(name)}》`),
+      ...source.map((name) => {
+        const picked = node.origin?.passage
+        const where =
+          picked?.title !== name
+            ? ''
+            : picked.page === undefined
+              ? `第 ${picked.line} 行`
+              : `第 ${picked.page} 页`
+        return `材料《${paragraph(name)}》${where}`
+      }),
     ]
     // A citation carries the published wording. Its author's underlying quote and conversation stay with the author.
-    const quote = own ? node.excerpt : undefined
+    // Words about a passage the person picked quote that passage: the words themselves are the note above.
+    const quote = own ? (node.origin?.passage?.quote ?? node.excerpt) : undefined
     if (origins.length > 0 || quote !== undefined) {
       sections.push('## 来源')
       if (quote !== undefined)

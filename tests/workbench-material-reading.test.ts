@@ -4,10 +4,13 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   markQuote,
+  offsetOf,
   pageParts,
   quoteIn,
   readingPieces,
+  sourceOffsets,
   splitBlocks,
+  type ReadingNode,
   type Span,
 } from '../apps/workbench/web/src/materialReading.js'
 
@@ -208,5 +211,160 @@ describe('the pages of a PDF', () => {
       { start: 3, end: 8, page: 2 },
       { start: 8, end: 12, page: 3 },
     ])
+  })
+})
+
+/** A node of the page as the selection reads it, parsed from the renderer's markup. */
+interface Parsed extends ReadingNode {
+  readonly tag?: string
+  readonly attributes: Record<string, string>
+  readonly childNodes: Parsed[]
+  parentNode: Parsed | null
+}
+
+const VOID = new Set(['br', 'hr', 'img', 'input'])
+const decode = (text: string): string =>
+  text
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#x27;', "'")
+    .replaceAll('&amp;', '&')
+
+function parse(html: string): Parsed {
+  const element = (tag: string | undefined, attributes: Record<string, string>): Parsed => ({
+    nodeType: 1,
+    nodeValue: null,
+    ...(tag === undefined ? {} : { tag }),
+    attributes,
+    childNodes: [],
+    parentNode: null,
+    getAttribute: (name: string) => attributes[name] ?? null,
+  })
+  const root = element(undefined, { 'data-at': '0', 'data-end': '0' })
+  let open = root
+  for (const match of html.matchAll(/<(\/?)([a-z0-9]+)([^>]*)>|([^<]+)/gu)) {
+    const [, closing, tag, rest, text] = match
+    if (text !== undefined) {
+      open.childNodes.push({
+        nodeType: 3,
+        nodeValue: decode(text),
+        attributes: {},
+        childNodes: [],
+        parentNode: open,
+      })
+    } else if (closing === '/') {
+      open = open.parentNode ?? root
+    } else if (tag !== undefined) {
+      const attributes = Object.fromEntries(
+        [...(rest ?? '').matchAll(/([a-z-]+)="([^"]*)"/gu)].map(([, name, value]) => [
+          name ?? '',
+          decode(value ?? ''),
+        ]),
+      )
+      const child = element(tag, attributes)
+      child.parentNode = open
+      open.childNodes.push(child)
+      if (!VOID.has(tag) && !(rest ?? '').endsWith('/')) open = child
+    }
+  }
+  return root
+}
+
+/** The `occurrence`-th text node holding `words`, and where they start in it. */
+function textHolding(node: Parsed, words: string, occurrence = 1): { node: Parsed; at: number } {
+  const found: { node: Parsed; at: number }[] = []
+  const visit = (each: Parsed): void => {
+    if (each.nodeType === 3) {
+      for (let at = (each.nodeValue ?? '').indexOf(words); at !== -1; ) {
+        found.push({ node: each, at })
+        at = (each.nodeValue ?? '').indexOf(words, at + 1)
+      }
+    }
+    each.childNodes.forEach(visit)
+  }
+  visit(node)
+  const hit = found[occurrence - 1]
+  if (hit === undefined) throw new Error(`no text holding ${words}`)
+  return hit
+}
+
+describe('reading a selection back to the material', () => {
+  /** A piece of `whole` from `base`, rendered as the source column renders it. */
+  const page = (whole: string, base = 0, end = whole.length): Parsed => {
+    const source = whole.slice(base, end)
+    const tree = parse(
+      renderToStaticMarkup(
+        createElement(
+          ReactMarkdown,
+          { remarkPlugins: [remarkGfm, remarkMath], rehypePlugins: [sourceOffsets(base)] },
+          source,
+        ),
+      ),
+    )
+    // The piece's own box knows its place, as the page's does.
+    tree.attributes['data-at'] = String(base)
+    tree.attributes['data-end'] = String(end)
+    return tree
+  }
+
+  /** Selects `words` (its `occurrence`-th time on the page) and reads both ends back. */
+  const select = (tree: Parsed, whole: string, words: string, occurrence = 1) => {
+    const { node, at } = textHolding(tree, words, occurrence)
+    return {
+      start: offsetOf(whole, node, at, 'start'),
+      end: offsetOf(whole, node, at + words.length, 'end'),
+    }
+  }
+
+  it('maps words inside formatting to their offsets, a repeated word to its own place', () => {
+    const whole =
+      '# 优化\n\nAdam 用**偏差校正**；没有偏差校正时，[动量](https://example.com)偏向零。\n'
+    const tree = page(whole)
+    const second = whole.indexOf('偏差校正', whole.indexOf('偏差校正') + 1)
+    expect(select(tree, whole, '偏差校正', 2)).toEqual({ start: second, end: second + 4 })
+    const first = whole.indexOf('偏差校正')
+    expect(select(tree, whole, '偏差校正', 1)).toEqual({ start: first, end: first + 4 })
+    const link = whole.indexOf('动量')
+    expect(select(tree, whole, '动量')).toEqual({ start: link, end: link + 2 })
+    expect(select(tree, whole, '优化')).toEqual({ start: 2, end: 4 })
+  })
+
+  it('counts from where a piece starts in the whole note', () => {
+    const whole = '# 一\n\n前一段。\n\n## 二\n\n后一段里的**词**和词。\n'
+    const base = whole.indexOf('## 二')
+    const tree = page(whole, base)
+    const bold = whole.indexOf('**词**') + 2
+    expect(select(tree, whole, '词')).toEqual({ start: bold, end: bold + 1 })
+    const plain = whole.lastIndexOf('词')
+    expect(select(tree, whole, '词', 2)).toEqual({ start: plain, end: plain + 1 })
+  })
+
+  it('reads a boundary between elements as the edge of the child beside it', () => {
+    const whole = '第一段。\n\n第二段。\n'
+    const tree = page(whole)
+    const [first, second] = tree.childNodes.filter((node) => node.tag === 'p')
+    // Before the second paragraph, and after the first.
+    expect(offsetOf(whole, tree, tree.childNodes.indexOf(second!), 'start')).toBe(
+      whole.indexOf('第二段'),
+    )
+    expect(offsetOf(whole, tree, tree.childNodes.indexOf(first!) + 1, 'end')).toBe(
+      whole.indexOf('。') + 1,
+    )
+  })
+
+  it('falls back to the nearest known place for words the page shows differently', () => {
+    const whole = '设 $x^2$ 为 a &amp; b。\n'
+    const tree = page(whole)
+    const after = select(tree, whole, '为')
+    expect(after).toEqual({ start: whole.indexOf('为'), end: whole.indexOf('为') + 1 })
+    // The entity reads as "&" on the page: the words before it place it.
+    const amp = textHolding(tree, '&')
+    expect(offsetOf(whole, amp.node, amp.at, 'start')).toBe(whole.indexOf('&amp;'))
+  })
+
+  it('is undefined outside the material', () => {
+    const orphan: ReadingNode = { nodeType: 3, nodeValue: '别处', childNodes: [], parentNode: null }
+    expect(offsetOf('材料', orphan, 0, 'start')).toBeUndefined()
   })
 })

@@ -239,3 +239,124 @@ export function markQuote(source: string, quote: Span) {
     ]
   }
 }
+
+/**
+ * A rehype plugin that writes each element's place in the material onto it, as `data-at` and `data-end`: offsets
+ * into the whole text, where `base` is the offset the rendered piece starts at. A selection on the page is read back
+ * to the text through these ({@link offsetOf}), so what the person picks is kept as the words they read.
+ */
+export function sourceOffsets(base: number) {
+  return () =>
+    (tree: Node): void => {
+      const visit = (node: Node): void => {
+        const span = node.type === 'element' ? offsets(node) : undefined
+        if (span !== undefined) {
+          node.properties = {
+            ...node.properties,
+            dataAt: base + span.start,
+            dataEnd: base + span.end,
+          }
+        }
+        for (const child of node.children ?? []) visit(child)
+      }
+      visit(tree)
+    }
+}
+
+/** The parts of a page's node that {@link offsetOf} reads; a DOM node has them. */
+export interface ReadingNode {
+  readonly nodeType: number
+  readonly nodeValue: string | null
+  readonly childNodes: ArrayLike<ReadingNode>
+  readonly parentNode: ReadingNode | null
+  readonly getAttribute?: (name: string) => string | null
+}
+
+const TEXT_NODE = 3
+
+const placeOf = (node: ReadingNode): Span | undefined => {
+  if (typeof node.getAttribute !== 'function') return undefined
+  const start = node.getAttribute('data-at')
+  const end = node.getAttribute('data-end')
+  if (start === null || end === null) return undefined
+  return { start: Number(start), end: Number(end) }
+}
+
+const lengthOf = (node: ReadingNode): number =>
+  node.nodeType === TEXT_NODE ? (node.nodeValue ?? '').length : node.childNodes.length
+
+const holds = (ancestor: ReadingNode, node: ReadingNode): boolean => {
+  for (let at: ReadingNode | null = node; at !== null; at = at.parentNode) {
+    if (at === ancestor) return true
+  }
+  return false
+}
+
+/**
+ * The offset into `source` (the material's whole text) of one end of a selection on the rendered page: `node` and
+ * `offset` as a DOM range gives them. The nearest element that knows its place in the text bounds the search, and
+ * its text is found in the source in order, so a word that appears twice in a paragraph is told apart. Where the
+ * page shows words differently from the source (an escape, an entity, a formula KaTeX drew), the words on the near
+ * side of the boundary place it, and failing that the nearest place known does.
+ * Undefined outside the material.
+ */
+export function offsetOf(
+  source: string,
+  node: ReadingNode,
+  offset: number,
+  edge: 'start' | 'end',
+): number | undefined {
+  // A place between an element's children: the start of the child after it, or the end of the child before it.
+  let target = node
+  let within = offset
+  while (target.nodeType !== TEXT_NODE && target.childNodes.length > 0) {
+    const children = target.childNodes
+    const after = edge === 'start' ? within < children.length : within === 0
+    const child = children[after ? Math.min(within, children.length - 1) : Math.max(within - 1, 0)]
+    if (child === undefined) break
+    target = child
+    within = after ? 0 : lengthOf(child)
+  }
+  let root: ReadingNode | null = target.nodeType === TEXT_NODE ? target.parentNode : target
+  while (root !== null && placeOf(root) === undefined) root = root.parentNode
+  if (root === null) return undefined
+  return locate(source, root, target, within)
+}
+
+function locate(source: string, root: ReadingNode, target: ReadingNode, within: number): number {
+  const span = placeOf(root) ?? { start: 0, end: source.length }
+  if (root === target) return within === 0 ? span.start : span.end
+  let cursor = span.start
+  const find = (value: string): number | undefined => {
+    const at = source.indexOf(value, cursor)
+    return at === -1 || at + value.length > span.end ? undefined : at
+  }
+  const visit = (parent: ReadingNode): number | undefined => {
+    for (let index = 0; index < parent.childNodes.length; index += 1) {
+      const child = parent.childNodes[index]
+      if (child === undefined) continue
+      if (child.nodeType === TEXT_NODE) {
+        const value = child.nodeValue ?? ''
+        const at = value.trim() === '' ? undefined : find(value)
+        if (child === target) {
+          const place = Math.min(within, value.length)
+          if (at !== undefined) return at + place
+          // The words read differently somewhere in the node: what comes before the boundary, or after it, may not.
+          const before = place === 0 ? undefined : find(value.slice(0, place))
+          if (before !== undefined) return before + place
+          const after = place === value.length ? undefined : find(value.slice(place))
+          return after ?? cursor
+        }
+        if (at !== undefined) cursor = at + value.length
+        continue
+      }
+      const place = placeOf(child)
+      if (holds(child, target))
+        return place === undefined ? visit(child) : locate(source, child, target, within)
+      if (place !== undefined) cursor = Math.max(cursor, Math.min(place.end, span.end))
+      else visit(child)
+    }
+    return undefined
+  }
+  return visit(root) ?? cursor
+}

@@ -188,3 +188,29 @@ export function chunkText(text: string, pages?: readonly PageSpan[]): readonly C
   }
   return chunks
 }
+
+/**
+ * Where a place in `text` is, as a passage cut there would be cited: its line, the PDF page it falls on and the
+ * Markdown heading it is under. For a passage the person picked themselves rather than one the cutting made.
+ */
+export function placeAt(
+  text: string,
+  pages: readonly PageSpan[] | undefined,
+  at: number,
+): Pick<Chunk, 'line' | 'page' | 'section'> {
+  let line = 1
+  for (
+    let index = text.indexOf('\n');
+    index !== -1 && index < at;
+    index = text.indexOf('\n', index + 1)
+  ) {
+    line += 1
+  }
+  const page = pages?.find((span) => span.start <= at && at < span.end)?.page
+  const section = headingsOf(text).findLast((candidate) => candidate.at <= at)?.title
+  return {
+    line,
+    ...(page === undefined ? {} : { page }),
+    ...(section === undefined ? {} : { section }),
+  }
+}

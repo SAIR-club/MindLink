@@ -7,6 +7,7 @@ import {
   type ElsewhereUnderstanding,
   type RecalledUnderstanding,
 } from './answer.js'
+import { placeAt } from './chunk.js'
 import { buildExportNotes } from './export-notes.js'
 import type { MaterialStore, SearchHit } from './materials.js'
 import { ModelFailure, type ModelClient } from './model.js'
@@ -37,6 +38,8 @@ export const CANDIDATE_REF = 'cand:'
 export const REQUESTED_BY = 'workbench'
 export const MAX_WORDS = 400
 export const MAX_REASON = 1000
+/** The most of a material one item can rest on, when the person picks the passage themselves. */
+export const MAX_PASSAGE = 4000
 const ADOPTED_PREFIX = 'adopted/'
 const MAX_THREAD_TURNS = 60
 const MAX_THREAD_ITEMS = 8
@@ -89,6 +92,11 @@ export interface Origin {
    * model rewords it. Origins kept before this was written have none.
    */
   readonly quote?: string
+  /**
+   * The passage of a material the person wrote these words about, picked by them in the source column. It is what
+   * the item rests on, in place of an answer's citations: the words are the person's own, the passage is the source.
+   */
+  readonly passage?: Answer['citations'][number]
 }
 
 /**
@@ -212,10 +220,13 @@ export function topicsAt(
   thread: string | undefined,
   turn: string | undefined,
   words?: string,
+  passage?: Answer['citations'][number],
 ): readonly Topic[] {
   // Count the sentences that rest on each part, so the most cited part comes first.
   const counted = new Map<string, { topic: Topic; count: number }>()
-  for (const { citation, at } of citedAt(view, thread, turn, words)) {
+  const cited: readonly { readonly citation: Answer['citations'][number]; readonly at?: number }[] =
+    passage === undefined ? citedAt(view, thread, turn, words) : [{ citation: passage }]
+  for (const { citation, at } of cited) {
     const section = sectionAt(citation, at)
     const topic: Topic = {
       materialId: citation.materialId,
@@ -283,6 +294,7 @@ function citedAt(
  */
 export function quotesOf(view: SceneView, node: HeldNode): readonly Answer['citations'][number][] {
   const kept = originOf(view, node.fromSuggestion)
+  if (kept?.passage !== undefined) return [{ ...kept.passage, n: 1 }]
   const counted = new Map<string, { citation: Answer['citations'][number]; count: number }>()
   for (const { citation } of citedAt(view, kept?.thread, kept?.turn, kept?.quote ?? node.label)) {
     const key = `${citation.materialId}\u0000${citation.start}\u0000${citation.end}`
@@ -605,7 +617,7 @@ export function heldNodes(view: SceneView, space: string): readonly HeldNode[] {
         openChallenges: challenges.filter(
           (challenge) => challenge.node === node.nodeId && challenge.status === 'open',
         ).length,
-        topics: topicsAt(view, kept?.thread, kept?.turn, kept?.quote ?? node.label),
+        topics: topicsAt(view, kept?.thread, kept?.turn, kept?.quote ?? node.label, kept?.passage),
       },
     ]
   })
@@ -1186,6 +1198,80 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
     return replyOf(outcome)
   }
 
+  /**
+   * The person's own words about a passage they picked in the source column, as a candidate. No model reads either:
+   * the words are theirs as typed, and the passage is kept by its offsets into the material, so the item rests on it
+   * the way an answer's sentence rests on what it cites. Offsets the page took from an older version are refused
+   * rather than moved, since the words there may no longer be the ones the person read.
+   */
+  async function fromPassage({ view, writes, body }: SceneRouteContext) {
+    const space = openSpaceOf(view, text(body, 'space'))
+    const store = await materialsOf(writes)
+    const material = store.get(writes.actor, text(body, 'material'))
+    if (material?.space !== space.id) refuse('unknown_material', '这份材料不存在或已被删除。')
+    if (body['version'] !== undefined && body['version'] !== material.version) {
+      refuse('material_changed', '这份材料在你选中之后更新过。请重新打开原文再选一次。')
+    }
+    const from = body['start']
+    const to = body['end']
+    if (
+      typeof from !== 'number' ||
+      typeof to !== 'number' ||
+      !Number.isInteger(from) ||
+      !Number.isInteger(to) ||
+      from < 0 ||
+      to > material.text.length ||
+      to <= from
+    ) {
+      refuse(
+        'invalid_request',
+        '"start" and "end" must be offsets into the material, start before end',
+      )
+    }
+    const raw = material.text.slice(from, to)
+    const quote = raw.trim()
+    if (quote === '') refuse('empty_passage', '选中的地方没有文字。')
+    if (quote.length > MAX_PASSAGE)
+      refuse('passage_too_long', '选中的原文太长了。挑出你想写理解的那几句就好。')
+    const start = from + raw.length - raw.trimStart().length
+    const label = text(body, 'label', MAX_WORDS).trim()
+    if (label === '') refuse('invalid_request', '先写下你自己的理解。')
+    if (isQuestion(label)) {
+      refuse(
+        'question_not_understanding',
+        '这是一个问题，还不是一条理解。等你有了自己的说法，再写下来。',
+      )
+    }
+    const passage: Answer['citations'][number] = {
+      n: 1,
+      materialId: material.id,
+      title: material.title,
+      materialVersion: material.version,
+      start,
+      end: start + quote.length,
+      ...placeAt(material.text, material.pages, start),
+      quote,
+    }
+    const outcome = await submit(
+      view,
+      space.id,
+      { title: material.title, text: `${HEADER}${LEARNER}: ${label}\n` },
+      [
+        {
+          kind: 'node',
+          ref: 'words',
+          role: 'claim',
+          label,
+          quote: label,
+          basis: 'stated',
+          rationale: `你读《${material.title}》时写下的理解。`,
+        },
+      ],
+      () => ({ at: now(), speaker: 'learner', basis: 'stated', passage }),
+    )
+    return replyOf(outcome)
+  }
+
   /** What a model picks out of a whole conversation. The quote decides whose words they are, not the model. */
   async function fromThread({ view, body }: SceneRouteContext) {
     const space = openSpaceOf(view, text(body, 'space'))
@@ -1555,6 +1641,7 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
                 origin?.thread,
                 origin?.turn,
                 origin?.quote ?? (proposal.kind === 'node' ? proposal.label : undefined),
+                origin?.passage,
               ),
               ...(origin === undefined ? {} : { speaker: origin.speaker }),
               ...(wordsBy === undefined ? {} : { wordsBy }),
@@ -1641,6 +1728,7 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
     route('POST', '/candidates', fromAnswer),
     route('POST', '/candidates/turn', fromTurn),
     route('POST', '/candidates/thread', fromThread),
+    route('POST', '/candidates/passage', fromPassage),
     route('POST', '/understanding/revise', revise),
     route('POST', '/understanding/relate', relate),
     route('POST', '/understanding/relations', relations),
