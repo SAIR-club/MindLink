@@ -7,6 +7,7 @@ import {
   ankiField,
   ankiTag,
   buildAnkiExport,
+  ModelSettings,
   workbenchProfile,
   type AnkiExport,
   type Citation,
@@ -177,6 +178,54 @@ it('exports only the person’s own confirmed items in the space, with their sta
       weiToken,
     )
     expect(forbidden.body.code).toBe('unknown_space')
+  } finally {
+    await service.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+it('gives an item that quotes nothing the passage its quiz asks from, with no model set', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'mindlink-export-anki-'))
+  // No model on this computer: asking fails, so what the person confirms is their own words, quoting nothing.
+  const model = await ModelSettings.open(join(directory, 'model.json'), undefined)
+  const service = await startService({
+    graph: join(directory, 'graph.db'),
+    port: 0,
+    profile: workbenchProfile({ model }),
+  })
+  try {
+    const scene = '/scene/workbench'
+    const call = <T>(path: string, body?: unknown) => pageBody<T>(service, path, body)
+    const { space } = await call<{ space: Space }>(`${scene}/spaces`, { name: '期末复习' })
+    await call(`${scene}/materials`, {
+      space: space.id,
+      fileName: '笔记.md',
+      contentBase64: Buffer.from(
+        '# 优化\n\n在估计动量和二次矩时，Adam算法使用偏差校正来调整缓慢的启动速度。\n',
+      ).toString('base64'),
+    })
+    const { thread, turn } = await call<{ thread: string; turn: string }>(`${scene}/ask`, {
+      space: space.id,
+      question: 'Adam算法用偏差校正调整启动速度',
+    })
+    const { suggestions } = await call<{ suggestions: readonly { id: string }[] }>(
+      `${scene}/candidates/turn`,
+      { space: space.id, thread, turn },
+    )
+    await call('/suggestions/decide', { id: suggestions[0]!.id, action: 'accept' })
+
+    const round = await call<{ questions: readonly { question: { prompt: string } }[] }>(
+      `${scene}/quiz/start`,
+      { space: space.id },
+    )
+    const prompt = round.questions[0]!.question.prompt
+    const exported = await call<AnkiExport>(`${scene}/understanding/anki?space=${space.id}`)
+    const [note] = exported.text.split('\n').filter((line) => line !== '' && !line.startsWith('#'))
+    const [front, back] = note!.split('\t')
+    // The same blank the quiz asked, with its answer and where it is in the material: not an empty back.
+    expect(front).toBe(`Adam算法用偏差校正调整启动速度<br><br>${prompt}`)
+    expect(back).toMatch(/^答案：[^<]+<br><br>.*偏差校正.*<br>—— 《笔记\.md》/u)
+    expect(back).not.toContain('没有引用材料原文')
   } finally {
     await service.close()
     await rm(directory, { recursive: true, force: true })

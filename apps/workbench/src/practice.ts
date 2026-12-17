@@ -223,6 +223,15 @@ function candidates(sentence: string, focus: string, quotes: string): readonly C
   })
 }
 
+/** A list bullet, a numbered item or a quote marker at the start of a line of Markdown. */
+const LEADING_MARK = /^(?:>\s?)*(?:(?:[*+-]|\d{1,3}[.)])\s+)?/u
+
+/**
+ * A line that is only a link or a picture (`![caption](../img/x.svg)`, cut after its `!` as a sentence end): its text is
+ * a caption, and a blank in it would show the person the link's markup.
+ */
+const LINK_ONLY = /^\[[^\]]*\]\([^)]*\)$/u
+
 const best = (found: readonly Candidate[]): Candidate | undefined =>
   [...found].sort(
     (left, right) =>
@@ -238,8 +247,9 @@ export function clozeIn(focus: string, citations: readonly Citation[]): Question
   let chosen: { sentence: string; citation: Citation; blank: Candidate; score: number } | undefined
   for (const citation of citations) {
     for (const sentence of citation.quote.match(SENTENCE) ?? []) {
-      const trimmed = sentence.trim()
-      if (trimmed.length < 8 || trimmed.startsWith('#')) continue
+      // A list or quote marker is layout, not part of the sentence the person reads back.
+      const trimmed = sentence.trim().replace(LEADING_MARK, '')
+      if (trimmed.length < 8 || trimmed.startsWith('#') || LINK_ONLY.test(trimmed)) continue
       // A line that is all markup (a label, a link, a formula) has no prose to blank.
       if (answerKey(masked(trimmed).replaceAll(HIDDEN, '')).length < 4) continue
       const blank = best(candidates(trimmed, focus, quotes))

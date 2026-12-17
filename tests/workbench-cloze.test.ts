@@ -63,6 +63,22 @@ describe('the word a blank lands on', () => {
     expect(blankOf('讨论', '[Discussions](https://discuss.d2l.ai/t/5762)')).toBeUndefined()
   })
 
+  it("asks from prose, never from a picture's caption, and shows no list marker", () => {
+    const quote =
+      '多头注意力把各个头的输出连结起来。\n\n![多头注意力：多个头连结然后线性变换](../img/multi-head-attention.svg)\n\n' +
+      '* 在估计动量和二次矩时，Adam算法使用偏差校正来调整缓慢的启动速度。'
+    const prompt = clozeIn('偏差校正', [citation(quote)])?.prompt
+    expect(prompt).toMatch(/^填空：在估计动量和/u)
+    // Only the caption is left: nothing to ask, rather than a blank inside a link.
+    expect(
+      blankOf(
+        '多头注意力',
+        '![多头注意力：多个头连结然后线性变换](../img/multi-head-attention.svg)',
+      ),
+    ).toBeUndefined()
+    expect(clozeIn('多头注意力', [citation(quote)])?.prompt).not.toMatch(/\]\(|^填空：\*/u)
+  })
+
   it('leaves the words the focus writes to last, because the focus is shown beside the question', () => {
     expect(blankOf('层规范化', 'Transformer 用层规范化而不是批量规范化。')).not.toBe('层规范化')
   })
