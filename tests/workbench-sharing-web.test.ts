@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
@@ -8,6 +8,7 @@ import { type Page } from 'playwright-core'
 import { installedBrowser } from './browser.js'
 import { builtWorkbenchPage } from './workbench-page.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { removeDir } from './fs.js'
 
 /**
  * Two people, two browsers, one service: one publishes, the other cites and answers, through the page alone.
@@ -88,7 +89,7 @@ describe.skipIf(browser === undefined)('sharing in a browser', () => {
 
   afterAll(async () => {
     await browser?.close()
-    await rm(built, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(built)
   })
 
   beforeEach(async () => {
@@ -113,7 +114,7 @@ describe.skipIf(browser === undefined)('sharing in a browser', () => {
   afterEach(async () => {
     for (const page of pages.splice(0)) await page.context().close()
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
     expect(errors).toEqual([])
   }, HOOK_TIMEOUT)
 

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { convertedLine } from '../apps/workbench/web/src/folderImport.js'
 import { rest } from './rest.js'
 import { SimulatedModel } from './simulated-model.js'
+import { removeDir } from './fs.js'
 
 /**
  * Notes saved on Chinese Windows: Notepad's "Unicode" and PowerShell 5's `>` write UTF-16 LE with a byte order mark,
@@ -194,8 +195,7 @@ describe('a converted note through the API', () => {
 
   afterEach(async () => {
     await service?.close()
-    if (directory !== undefined)
-      await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    if (directory !== undefined) await removeDir(directory)
   })
 
   it('names the encoding only for a file that was converted, and keeps the text as UTF-8', async () => {

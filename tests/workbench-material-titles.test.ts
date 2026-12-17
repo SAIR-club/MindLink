@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { resolveNote } from '../apps/workbench/web/src/materialReading.js'
 import { pdfOf } from './pdf.js'
 import { pageBody, rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * A material is named as a person reads it: a PDF's own title, else its title page's first line, a note's front matter
@@ -129,7 +130,7 @@ describe('titles through the API', () => {
 
   afterEach(async () => {
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
   })
 
   it('cites a lecture by its title page, keeps the file name, and finds 第 N 讲 by the file', async () => {

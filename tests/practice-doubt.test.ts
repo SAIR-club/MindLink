@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type EpistemeService, startService } from '@episteme/service'
@@ -12,6 +12,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type McpWire, mcpWire } from './mcp-wire.js'
 import { rest as restOf } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * Practice on the page reaches what the person holds the way an agent's record does: once they have said which of
@@ -161,7 +162,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await service.close()
-  await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  await removeDir(directory)
 })
 
 describe('a wrong answer on the page', () => {

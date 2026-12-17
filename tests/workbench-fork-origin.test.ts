@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
@@ -11,6 +11,7 @@ import {
   type TrailEntry,
 } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { removeDir } from './fs.js'
 
 /**
  * Where an understanding came from, once conversations branch.
@@ -179,7 +180,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await service?.close()
   service = undefined
-  await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  await removeDir(directory)
 })
 
 describe('where an understanding came from, across branches', () => {

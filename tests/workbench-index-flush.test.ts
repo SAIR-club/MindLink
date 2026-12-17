@@ -1,10 +1,11 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
 import { MaterialAccess, ModelSettings, workbenchProfile, type Space } from '@mindlink/workbench'
 import { afterEach, expect, it } from 'vitest'
 import { pageBody } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * The search index is kept once a space has been quiet for a moment. A service stopped within that moment of an
@@ -19,7 +20,7 @@ const NOTES = Array.from(
 
 let directory: string | undefined
 afterEach(async () => {
-  if (directory !== undefined) await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  if (directory !== undefined) await removeDir(directory)
   directory = undefined
 })
 

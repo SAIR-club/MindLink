@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +11,7 @@ import {
   type Skill,
 } from '@mindlink/workbench/skills'
 import { afterEach, describe, expect, it } from 'vitest'
+import { removeDir } from '../fs.js'
 
 /**
  * The two examples from the format draft on MindLink#5, `guide` and the `apply` workflow (#30's `practice`), with the
@@ -97,7 +98,7 @@ describe('the draft’s examples', () => {
 describe('pnpm modules:check', () => {
   let dir: string | undefined
   afterEach(async () => {
-    if (dir !== undefined) await rm(dir, { recursive: true, force: true })
+    if (dir !== undefined) await removeDir(dir)
     dir = undefined
   })
 

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Citation, QuizResult, QuizRound } from '../apps/workbench/web/src/api.js'
 import { locationOf, placeOf, sectionName } from '../apps/workbench/web/src/passagePlace.js'
 import { pageBody } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * “回去看” names where the sentence it shows is, not where its passage starts. A d2l passage that starts at the end of
@@ -79,7 +80,7 @@ describe('a wrong answer read back through the API', () => {
 
   afterEach(async () => {
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
   })
 
   it('points at the line and heading of the sentence the blank was cut from', async () => {

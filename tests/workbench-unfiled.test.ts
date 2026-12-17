@@ -1,10 +1,11 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
 import { workbenchProfile, type ModelClient } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mcpWire } from './mcp-wire.js'
+import { removeDir } from './fs.js'
 
 /**
  * A candidate an agent proposes without naming a space waits for its owner on a page of its own. It is never put in
@@ -40,7 +41,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await service.close()
-  await rm(directory, { recursive: true, force: true })
+  await removeDir(directory)
 })
 
 async function call<T = Record<string, unknown>>(path: string, token: string, body?: unknown) {

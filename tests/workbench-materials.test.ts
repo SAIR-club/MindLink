@@ -8,10 +8,11 @@ import {
   tokenize,
   workbenchScene,
 } from '@mindlink/workbench'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { removeDir } from './fs.js'
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
 
@@ -580,7 +581,7 @@ describe('the material store', () => {
       expect(reopened.search('a', 's', '位置编码')).toHaveLength(1)
       await second.close()
     } finally {
-      await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+      await removeDir(directory)
     }
   })
 

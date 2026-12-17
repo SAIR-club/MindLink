@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { installedBrowser } from './browser.js'
 import { pageRest } from './rest.js'
 import { builtWorkbenchPage } from './workbench-page.js'
+import { removeDir } from './fs.js'
 
 /**
  * Verifies importing conversation transcripts into the classic workbench from both the Materials page
@@ -76,7 +77,7 @@ describe.skipIf(browser === undefined)(
 
     afterAll(async () => {
       await browser?.close()
-      await rm(built, { recursive: true, force: true, maxRetries: 5 })
+      await removeDir(built)
     })
 
     beforeEach(async () => {
@@ -119,7 +120,7 @@ describe.skipIf(browser === undefined)(
     afterEach(async () => {
       await page.context().close()
       await service.close()
-      await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+      await removeDir(directory)
       expect(errors).toEqual([])
       expect(badResponses).toEqual([])
     }, HOOK_TIMEOUT)

@@ -2,7 +2,7 @@ import { SimulatedModel } from './simulated-model.js'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -17,6 +17,7 @@ import {
 import { workbenchProfile } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * Backing up means nothing until coming back works, so these go all the way: real conversations and material through
@@ -118,7 +119,7 @@ describe('exporting and importing a graph', () => {
   })
 
   afterEach(async () => {
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
   })
 
   it('brings a person’s material, conversations and understanding back into a new graph', async () => {

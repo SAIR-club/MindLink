@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -9,6 +9,7 @@ import { installedBrowser } from './browser.js'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { rest as restOf } from './rest.js'
 import { builtWorkbenchPage } from './workbench-page.js'
+import { removeDir } from './fs.js'
 
 /**
  * Being quizzed on what one confirmed, in a browser: a wrong answer points back to the passage it came from, leaves a
@@ -44,7 +45,7 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
 
   afterAll(async () => {
     await browser?.close()
-    await rm(built, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(built)
   })
 
   beforeEach(async () => {
@@ -63,7 +64,7 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
   afterEach(async () => {
     await page.context().close()
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
     expect(errors).toEqual([])
   }, HOOK_TIMEOUT)
 

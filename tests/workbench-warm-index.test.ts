@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CognitiveSession, type SceneLog } from '@episteme/application'
@@ -12,6 +12,7 @@ import {
 } from '@mindlink/workbench'
 import { describe, expect, it } from 'vitest'
 import { rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * After a restart each space's index is built in the background, so the first question need not wait for it. These
@@ -120,10 +121,13 @@ describe('warming the search index', () => {
     const graph = join(directory, 'graph.db')
     const open = () =>
       startService({ graph, port: 0, profile: workbenchProfile({ model: new SimulatedModel() }) })
+    // Closed before its folder is removed, even when the test fails: Windows keeps an open graph's folder.
+    let service: Awaited<ReturnType<typeof open>> | undefined
     try {
-      let service = await open()
+      service = await open()
       const call = async <R>(path: string, body?: unknown): Promise<R> => {
-        const reply = await rest<R>(service.apiUrl, path, body, service.humanToken)
+        const running = service!
+        const reply = await rest<R>(running.apiUrl, path, body, running.humanToken)
         expect(reply.status).toBe(200)
         return reply.body
       }
@@ -145,6 +149,7 @@ describe('warming the search index', () => {
       const before = (await ask()).answer.citations
       expect(before.length).toBeGreaterThan(0)
       await service.close()
+      service = undefined
 
       service = await open()
       // The service is up and answering; the index is still to come, and asking for it does not wait for it.
@@ -153,9 +158,9 @@ describe('warming the search index', () => {
         await turn()
       expect(await call('/scene/workbench/materials/warm')).toMatchObject({ warming: false })
       expect((await ask()).answer.citations).toEqual(before)
-      await service.close()
     } finally {
-      await rm(directory, { recursive: true, force: true })
+      await service?.close()
+      await removeDir(directory)
     }
   })
 })

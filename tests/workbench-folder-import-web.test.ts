@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { installedBrowser } from './browser.js'
 import { pageRest } from './rest.js'
 import { builtWorkbenchPage } from './workbench-page.js'
+import { removeDir } from './fs.js'
 
 /** Several files picked at once go in one by one, a dot each; a refused file does not stop the rest. */
 
@@ -32,8 +33,8 @@ describe.skipIf(browser === undefined)('picking several files at once', () => {
   afterAll(async () => {
     await browser?.close()
     await service?.close()
-    await rm(built, { recursive: true, force: true, maxRetries: 5 })
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(built)
+    await removeDir(directory)
   })
 
   it('uploads each file in turn, marks the duplicate quietly, and names the refused ones', async () => {

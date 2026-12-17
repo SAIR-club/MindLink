@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService } from '@episteme/service'
@@ -16,6 +16,7 @@ import {
 } from '@mindlink/workbench'
 import { expect, it } from 'vitest'
 import { pageBody, rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 const quote = (text: string, page?: number): Citation => ({
   n: 1,
@@ -189,7 +190,7 @@ it('exports only the person’s own confirmed items in the space, with their sta
     expect(forbidden.body.code).toBe('unknown_space')
   } finally {
     await service.close()
-    await rm(directory, { recursive: true, force: true })
+    await removeDir(directory)
   }
 })
 
@@ -237,6 +238,6 @@ it('gives an item that quotes nothing the passage its quiz asks from, with no mo
     expect(back).not.toContain('没有引用材料原文')
   } finally {
     await service.close()
-    await rm(directory, { recursive: true, force: true })
+    await removeDir(directory)
   }
 })

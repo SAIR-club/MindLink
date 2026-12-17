@@ -1,11 +1,12 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
 import { workbenchProfile } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * A conversation's branches in the workbench: a new line from any turn it shows, the original and its other lines
@@ -45,7 +46,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await service?.close()
   service = undefined
-  await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  await removeDir(directory)
 })
 
 describe('branching a workbench conversation', () => {

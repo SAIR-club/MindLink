@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { removeDir } from './fs.js'
 
 /**
  * The harness behind a published evaluation has to fail honestly. These runs use the simulated model, so they say
@@ -96,7 +97,7 @@ describe('the evaluation harness', () => {
       }
       expect(read).toMatchObject({ simulated: true, candidateAccuracy: { measured: false } })
     } finally {
-      await rm(directory, { recursive: true, force: true })
+      await removeDir(directory)
     }
   }, 120_000)
 
@@ -167,7 +168,7 @@ describe('the evaluation harness', () => {
         answeredAnyway: 0.5,
       })
     } finally {
-      await rm(directory, { recursive: true, force: true })
+      await removeDir(directory)
     }
   })
 

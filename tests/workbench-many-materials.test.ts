@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CognitiveSession, type SceneLog } from '@episteme/application'
@@ -12,6 +12,7 @@ import {
 } from '@mindlink/workbench'
 import { describe, expect, it } from 'vitest'
 import { rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * A folder of a whole course arrives as hundreds of uploads in a row. The index is kept current as each one arrives
@@ -122,10 +123,13 @@ describe('many materials in a row', () => {
     const graph = join(directory, 'graph.db')
     const open = () =>
       startService({ graph, port: 0, profile: workbenchProfile({ model: new SimulatedModel() }) })
+    // Closed before its folder is removed, even when the test fails: Windows keeps an open graph's folder.
+    let service: Awaited<ReturnType<typeof open>> | undefined
     try {
-      let service = await open()
+      service = await open()
       const call = async <R>(path: string, body?: unknown): Promise<R> => {
-        const reply = await rest<R>(service.apiUrl, path, body, service.humanToken)
+        const running = service!
+        const reply = await rest<R>(running.apiUrl, path, body, running.humanToken)
         expect(reply.status).toBe(200)
         return reply.body
       }
@@ -158,6 +162,7 @@ describe('many materials in a row', () => {
         question: '位置编码有什么用',
       })
       await service.close()
+      service = undefined
       service = await open()
       expect(await listed()).toEqual(before)
       const again = await call<Record<string, unknown>>('/scene/workbench/ask', {
@@ -168,9 +173,9 @@ describe('many materials in a row', () => {
         JSON.stringify((reply['answer'] as { citations?: unknown } | undefined)?.citations)
       expect(cited(asked)).toContain('位置编码')
       expect(cited(again)).toEqual(cited(asked))
-      await service.close()
     } finally {
-      await rm(directory, { recursive: true, force: true })
+      await service?.close()
+      await removeDir(directory)
     }
   })
 })

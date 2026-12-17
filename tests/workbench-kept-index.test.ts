@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CognitiveSession, type SceneLog } from '@episteme/application'
 import { MaterialStore, workbenchScene, type SearchHit } from '@mindlink/workbench'
 import { afterEach, describe, expect, it } from 'vitest'
+import { removeDir } from './fs.js'
 
 /**
  * A large library is indexed once and read back after a restart. These hold an index read back, with or without
@@ -40,7 +41,7 @@ const add = (store: MaterialStore, index: number, space = 's') =>
 
 let directories: string[] = []
 afterEach(async () => {
-  await Promise.all(directories.map((path) => rm(path, { recursive: true, force: true })))
+  await Promise.all(directories.map((path) => removeDir(path)))
   directories = []
 })
 
@@ -213,15 +214,18 @@ describe('keeping the search index between starts', () => {
     expect(await store.flush(2_000)).toBe(false)
   })
 
-  it('keeps an index only its owner can read, as the graph is', async () => {
-    if (process.platform === 'win32') return
-    const { log, indexes } = await setUp()
-    const store = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
-    for (let index = 0; index < 4; index += 1) await add(store, index)
-    const [file] = await keptFiles(indexes, 1)
-    expect((await stat(indexes)).mode & 0o077).toBe(0)
-    expect((await stat(join(indexes, file ?? ''))).mode & 0o077).toBe(0)
-  })
+  // Windows ignores the mode, and CI's Linux runners are what check it.
+  it.skipIf(process.platform === 'win32')(
+    'keeps an index only its owner can read, as the graph is',
+    async () => {
+      const { log, indexes } = await setUp()
+      const store = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
+      for (let index = 0; index < 4; index += 1) await add(store, index)
+      const [file] = await keptFiles(indexes, 1)
+      expect((await stat(indexes)).mode & 0o077).toBe(0)
+      expect((await stat(join(indexes, file ?? ''))).mode & 0o077).toBe(0)
+    },
+  )
 
   it('finds nothing of another space through a kept index that names its passages', async () => {
     const { log, indexes } = await setUp()

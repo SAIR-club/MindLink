@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Turn } from '@episteme/application'
@@ -12,6 +12,7 @@ import {
 } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rest as restOf } from './rest.js'
+import { removeDir } from './fs.js'
 
 let directory: string
 let graph: string
@@ -58,7 +59,7 @@ afterEach(async () => {
       // A test that never started a service leaves the previous, already closed one here.
     }
   }
-  await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  await removeDir(directory)
 })
 
 const topic = (id: string, text: string): OrganizerTopic => ({

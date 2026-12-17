@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type EpistemeService, startService } from '@episteme/service'
@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { mcpWire } from './mcp-wire.js'
 import { pageBody } from './rest.js'
 import { builtWorkbenchPage } from './workbench-page.js'
+import { removeDir } from './fs.js'
 
 /** The learning-flow page shows, under a step, why a doubt brought its focus back, and keeps it across a reload. */
 
@@ -52,7 +53,7 @@ describe.skipIf(browser === undefined)('the learning-flow page and a doubt note'
 
   afterAll(async () => {
     await installed.close()
-    await rm(built, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(built)
   })
 
   beforeEach(async () => {
@@ -72,7 +73,7 @@ describe.skipIf(browser === undefined)('the learning-flow page and a doubt note'
   afterEach(async () => {
     await page.context().close()
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
     expect(errors).toEqual([])
   }, 60_000)
 

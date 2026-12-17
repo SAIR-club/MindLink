@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CognitiveSession } from '@episteme/application'
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type McpWire, mcpWire } from './mcp-wire.js'
 import { noModel } from './model.js'
 import { rest as restOf } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * An attempt that falls short puts a doubt to the person about what they hold on its objective (a negotiated learner
@@ -157,7 +158,7 @@ beforeEach(async () => {
 afterEach(async () => {
   if (open) await service.close()
   open = false
-  await rm(directory, { recursive: true, force: true })
+  await removeDir(directory)
 })
 
 describe('an attempt that falls short', () => {

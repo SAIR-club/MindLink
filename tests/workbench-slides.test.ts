@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CognitiveSession } from '@episteme/application'
@@ -25,6 +25,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { pdfOf } from './pdf.js'
 import { pageBody } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * Reviewing lecture slides for an exam: a page per slide, a title on each, short points, a formula or a figure on a
@@ -200,7 +201,7 @@ describe('a point picked off a slide', () => {
 
   afterEach(async () => {
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
   })
 
   it('is quizzed from the rest of its slide when the person already wrote all of it', async () => {
@@ -358,7 +359,7 @@ describe('a deck read over the service', () => {
 
   afterEach(async () => {
     await service.close()
-    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+    await removeDir(directory)
   })
 
   it('names each passage by its slide, and keeps the agenda and dividers behind the slides', async () => {

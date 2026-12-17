@@ -1,5 +1,5 @@
 import { SimulatedModel } from './simulated-model.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mcpWire, type ToolResult } from './mcp-wire.js'
 import { pdfOf } from './pdf.js'
 import { rest } from './rest.js'
+import { removeDir } from './fs.js'
 
 /**
  * An outside agent helping a person review, over MCP: it finds passages in the person's materials, reads what went
@@ -68,7 +69,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await service.close()
-  await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  await removeDir(directory)
 })
 
 const call = <T = Record<string, unknown>>(token: string, path: string, body?: unknown) =>
