@@ -139,7 +139,7 @@ it('exports only the person’s own confirmed items in the space, with their sta
       return suggestions[0]!.id
     }
     await call('/suggestions/decide', {
-      id: await offer('注意力用查询和键的点积决定权重'),
+      id: await offer('注意力看查询和键有多相似'),
       action: 'accept',
     })
     await call('/suggestions/decide', {

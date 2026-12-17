@@ -107,7 +107,7 @@ describe('a long list from the REST API', () => {
     ] as const) {
       const lines = Array.from(
         { length: size },
-        (_, at) => `${name}第${at}条：这一句讲的是${name}里的第${at}个要点。`,
+        (_, at) => `${name}第${at}条：这一句讲的是${name}里的第${at}个要点，用到梯度下降。`,
       )
       const text = `# ${name}\n\n${lines.join('\n\n')}\n`
       const added = await call<{ id: string }>(`${scene}/materials`, {
@@ -126,7 +126,8 @@ describe('a long list from the REST API', () => {
             version: 1,
             start,
             end: start + line.length,
-            label: `我记下：${line}`,
+            // The person's own words, not the line copied: a blank on words they wrote tests nothing.
+            label: `我记下${name}的第${line.split('条')[0]!.slice(name.length)}条`,
           },
         )
         await call('/suggestions/decide', { id: suggestions[0]!.id, action: 'accept' })
