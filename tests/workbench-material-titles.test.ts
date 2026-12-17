@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
 import {
+  cleanTitle,
   ModelSettings,
   materialTitle,
   parseMaterial,
@@ -62,6 +63,18 @@ describe('the title a material keeps', () => {
     )
     expect(await titled('代码.md', bytes('```\n# 不是标题\n```\n\n正文。'))).toBe('代码')
     expect(await titled('读书笔记.txt', bytes('# 纯文本不读标题\n正文。'))).toBe('读书笔记')
+  })
+})
+
+describe('a title read from the file or given by the person', () => {
+  it('keeps no mark that reorders or hides its words, and no control character', async () => {
+    const pages = ['Lecture 2 Attention\nDr. Lin', SLIDE]
+    const spoofed = 'Attention\u202Efdp.exe\u200B'
+    expect(await titled('lecture02.pdf', pdfOf(pages, { title: spoofed }))).toBe('Attentionfdp.exe')
+    expect(
+      await titled('a.md', bytes('---\ntitle: "注意力\u2067机制\u2069\u0085"\n---\n正文。')),
+    ).toBe('注意力机制')
+    expect(cleanTitle('\u202B 第 2 讲\u0007注意力 \uFEFF')).toBe('第 2 讲 注意力')
   })
 })
 
@@ -157,6 +170,21 @@ describe('titles through the API', () => {
       token,
     )
     expect(blank.status).toBe(422)
+    const unseen = await rest(
+      service.apiUrl,
+      `${scene}/materials/rename`,
+      { id, title: '\u202E\u200B\u0007' },
+      token,
+    )
+    expect(unseen.status).toBe(422)
+    await rest(
+      service.apiUrl,
+      `${scene}/materials/rename`,
+      { id, title: '位置\u202E编码\u0000笔记' },
+      token,
+    )
+    expect((await listed())[0]?.title).toBe('位置编码 笔记')
+    await rest(service.apiUrl, `${scene}/materials/rename`, { id, title: '位置编码' }, token)
     const missing = await rest(
       service.apiUrl,
       `${scene}/materials/rename`,

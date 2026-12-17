@@ -212,17 +212,31 @@ const MAX_TITLE = 80
 const PLACEHOLDER_TITLE =
   /^(?:untitled(?:[ -]?\d+)?|无标题|未命名|title|slide ?\d*|presentation\d*|(?:microsoft )?powerpoint presentation|document\d*|microsoft (?:word|powerpoint|excel) - .*|.*\.(?:pptx?|docx?|key|tex|dvi|ps|indd|pdf|md|txt|odp|odt))$/iu
 
-/** A title as a person reads it, or nothing when it names nothing a person would read. */
-function shownTitle(raw: string | undefined): string | undefined {
-  // Control characters and the replacement mark are what a title read from a damaged file is left with.
-  const title = [...(raw ?? '')]
+/**
+ * Marks that change which way the text around them runs, or take no room at all: a title that holds one can show its
+ * words in another order than they are kept (`lecture\u202Efdp.exe` reads `lectureexe.pdf`), in the page and in a file
+ * an export names by it.
+ */
+const INVISIBLE = /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu
+
+/**
+ * A title's words as they are shown: control characters and the replacement mark (what a title read from a damaged
+ * file is left with) as spaces, marks that reorder or hide text gone, and its spaces made one.
+ */
+export function cleanTitle(raw: string): string {
+  return [...raw.replace(INVISIBLE, '')]
     .map((char) => {
       const code = char.codePointAt(0) ?? 0
-      return code < 0x20 || code === 0x7f || code === 0xfffd ? ' ' : char
+      return code < 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0xfffd ? ' ' : char
     })
     .join('')
     .replace(/\s+/gu, ' ')
     .trim()
+}
+
+/** A title as a person reads it, or nothing when it names nothing a person would read. */
+function shownTitle(raw: string | undefined): string | undefined {
+  const title = cleanTitle(raw ?? '')
   if (title === '' || title.length > MAX_TITLE || !/\p{L}/u.test(title)) return undefined
   return PLACEHOLDER_TITLE.test(title) ? undefined : title
 }
