@@ -1,0 +1,9 @@
+# Every text file is kept and checked out with LF, on Windows too, whatever core.autocrlf says. The formatter wants
+# LF, and the start script's build cache, the skills and the test fixtures read the bytes as committed.
+* text=auto eol=lf
+
+# Pictures and icons are never text.
+*.png binary
+*.ico binary
+*.icns binary
+*.pdf binary
