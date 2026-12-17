@@ -159,6 +159,28 @@ describe('titles through the API', () => {
     expect((await ask()).passages?.[0]).toMatchObject({ title: '第 2 讲 注意力', page: 3 })
   })
 
+  it('tells a material named in another space by its title, and never one whose name this space also has', async () => {
+    await upload('lecture01.pdf', lecture('Language Models', 'Perplexity'))
+    const other = (await call<{ space: Space }>(`${scene}/spaces`, { name: '另一门课' })).space
+    const ask = (question: string, at = other) =>
+      call<{ failure?: { code: string } }>(`${scene}/ask`, { space: at.id, question })
+    // Another course's first lecture has the same file name.
+    await call(`${scene}/materials`, {
+      space: other.id,
+      fileName: 'lecture01.pdf',
+      contentBase64: Buffer.from(lecture('Compilers', 'Parsing')).toString('base64'),
+    })
+    expect((await ask('@lecture01.pdf 讲了什么')).failure?.code).not.toBe('material_elsewhere')
+    expect((await ask('@Compilers 讲了什么')).failure?.code).not.toBe('material_elsewhere')
+    // The title the page puts after `@` names the material as its file name did.
+    expect((await ask('@Language Models 讲了什么')).failure?.code).toBe('material_elsewhere')
+    expect((await ask('@language models，讲了什么')).failure?.code).toBe('material_elsewhere')
+    expect((await ask('@Language Modelsxyz 讲了什么')).failure?.code).not.toBe('material_elsewhere')
+    expect((await ask('@Language Models 讲了什么', space)).failure?.code).not.toBe(
+      'material_elsewhere',
+    )
+  })
+
   it('renames only the person’s own material, never to nothing', async () => {
     const { id } = await upload('笔记.md', bytes('# 位置编码\n\n位置编码把序列的顺序告诉模型。\n'))
     expect(await listed()).toMatchObject([{ id, title: '位置编码', fileName: '笔记.md' }])

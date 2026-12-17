@@ -583,12 +583,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     onAsked(threadId, turn.id)
 
     const store = await materialsOf(writes)
-    const namedFiles = [...asked.matchAll(/@?([^\s@，。！？、（）"“”]+\.(?:pdf|md|txt))/giu)].map(
-      (match) => match[1] ?? '',
-    )
-    const elsewhere = namedFiles
-      .map((title) => store.findByTitle(writes.actor, title))
-      .find((material) => material !== undefined && material.space !== space.id)
+    const elsewhere = store.mentionedElsewhere(writes.actor, space.id, asked)
     if (elsewhere !== undefined) {
       return {
         thread: threadId,
