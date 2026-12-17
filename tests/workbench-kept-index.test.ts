@@ -125,6 +125,24 @@ describe('keeping the search index between starts', () => {
     expect(again.builds).toBe(1)
   })
 
+  it('writes an index still waiting to be kept when asked to before stopping', async () => {
+    const { log, indexes } = await setUp()
+    const store = await MaterialStore.open(log, { indexes, keepAfterMs: 60_000 })
+    expect(await store.flush()).toBe(true)
+    for (let index = 0; index < 8; index += 1) await add(store, index)
+    store.search('a', 's', '位置编码')
+    await add(store, 8)
+    // Stopped long before the space went quiet: nothing was written yet.
+    expect(await readdir(indexes).catch(() => [])).toEqual([])
+    expect(await store.flush(2_000)).toBe(true)
+    expect(await readdir(indexes)).toHaveLength(1)
+
+    const again = await MaterialStore.open(log, { indexes })
+    expect(answers(again)).toEqual(answers(await MaterialStore.open(log)))
+    expect(again.builds).toBe(0)
+    expect(again.reads).toBe(1)
+  })
+
   it('builds again over a kept index it cannot use', async () => {
     const { log, indexes } = await setUp()
     const store = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
