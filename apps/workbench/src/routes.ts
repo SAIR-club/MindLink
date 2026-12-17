@@ -36,6 +36,7 @@ import {
   ModelFailure,
   NoModelFailure,
   setModelHow,
+  stoppedFailure,
   WITHOUT_MODEL,
   type AgentControl,
   type ModelClient,
@@ -318,6 +319,8 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
   const controls = new Map<string, LiveControl>()
   /** Answers still being written, by stream id, so the person can stop one. */
   const stops = new Map<string, AbortController>()
+  /** Answers still being written, by the question's turn, so a retry after a dropped connection waits for it. */
+  const answering = new Map<string, Promise<void>>()
   const library = options.library ?? BUILT_IN_LIBRARY
   const problems = libraryProblems(library)
   if (problems.length > 0) throw new Error(`Invalid learning library: ${problems.join('; ')}`)
@@ -361,13 +364,49 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     ...(maxBodyBytes === undefined ? {} : { maxBodyBytes }),
   })
 
+  /** Answers a question once, and marks its turn as being answered until it is done, saved or not. */
   async function ask(
-    { view, writes, body }: SceneRouteContext,
+    context: SceneRouteContext,
     onText?: (soFar: string) => void,
     onTool?: (label: string) => void,
     onToolUpdate?: (label: string, detail: string) => void,
     controlId?: string,
     signal?: AbortSignal,
+    onAsked?: (thread: string, turn: string) => void,
+  ) {
+    let settle = (): void => undefined
+    const running = new Promise<void>((resolve) => {
+      settle = resolve
+    })
+    let marked: string | undefined
+    try {
+      return await answerOnce(
+        context,
+        onText,
+        onTool,
+        onToolUpdate,
+        controlId,
+        signal,
+        (thread, turn) => {
+          marked = turn
+          answering.set(turn, running)
+          onAsked?.(thread, turn)
+        },
+      )
+    } finally {
+      if (marked !== undefined && answering.get(marked) === running) answering.delete(marked)
+      settle()
+    }
+  }
+
+  async function answerOnce(
+    { view, writes, body }: SceneRouteContext,
+    onText: ((soFar: string) => void) | undefined,
+    onTool: ((label: string) => void) | undefined,
+    onToolUpdate: ((label: string, detail: string) => void) | undefined,
+    controlId: string | undefined,
+    signal: AbortSignal | undefined,
+    onAsked: (thread: string, turn: string) => void,
   ) {
     const space = openSpaceOf(view, text(body, 'space'))
     const asked = text(body, 'question', MAX_QUESTION).trim()
@@ -389,6 +428,40 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       refuse('unknown_thread', '这个空间里没有这段对话。')
     }
     let shown = await visibleTurns(writes, threadId, thread.turns)
+    // After a dropped connection the first try may still be running, or may have finished and saved its answer:
+    // a retry waits for it and hands back what was kept, instead of asking the model a second time.
+    if (body['retry'] === true) {
+      const pending = shown.at(-1)
+      const first =
+        pending?.speaker === 'learner' && pending.text === question
+          ? answering.get(pending.id)
+          : undefined
+      if (pending !== undefined && first !== undefined) {
+        const stopped = new Promise<void>((resolve) => {
+          if (signal?.aborted === true) resolve()
+          signal?.addEventListener('abort', () => resolve(), { once: true })
+        })
+        await Promise.race([first, stopped])
+        if (signal?.aborted === true) {
+          const failure = stoppedFailure()
+          return {
+            thread: threadId,
+            turn: pending.id,
+            failure: { code: failure.code, message: failure.message, retryable: true },
+          }
+        }
+        shown = await visibleTurns(writes, threadId, view.threadView(threadId)?.turns ?? [])
+      }
+      const reply = shown.at(-1)
+      const asked = shown.at(-2)
+      const saved =
+        reply?.speaker === 'agent' && asked?.speaker === 'learner' && asked.text === question
+          ? view.records.get(`${ANSWER_PREFIX}${reply.id}`)
+          : undefined
+      if (reply !== undefined && asked !== undefined && saved !== undefined) {
+        return { thread: threadId, turn: asked.id, reply: reply.id, answer: saved.value as Answer }
+      }
+    }
     // Retrying after a failed call answers the same turn, instead of asking the question twice.
     const last = shown.at(-1)
     const retrying = body['retry'] === true && last?.speaker === 'learner' && last.text === question
@@ -425,6 +498,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
           text: question,
           writtenWith: 'person', // this route takes only the person's credential (ADR 0020)
         })
+    onAsked(threadId, turn.id)
 
     const store = await materialsOf(writes)
     const namedFiles = [...asked.matchAll(/@?([^\s@，。！？、（）"“”]+\.(?:pdf|md|txt))/giu)].map(
@@ -955,6 +1029,8 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
               (tool, detail) => sink.send('tool', { tool, detail }),
               id,
               stop.signal,
+              // Where the question was kept, before the model starts: a page whose stream drops can go there.
+              (thread, turn) => sink.send('asked', { thread, turn }),
             )
             sink.send('done', result)
           } finally {

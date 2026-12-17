@@ -21,6 +21,8 @@ export class SimulatedModel implements ModelClient {
   readonly simulated = true
   /** How many calls were cancelled through their signal while still writing. */
   aborts = 0
+  /** How many calls were made. */
+  calls = 0
 
   /**
    * `chunkMs` writes the reply a few characters at a time, like a slow real model, and honours the call's signal.
@@ -37,6 +39,7 @@ export class SimulatedModel implements ModelClient {
     messages: readonly ModelMessage[],
     options?: CompletionOptions,
   ): Promise<ModelReply> {
+    this.calls += 1
     const text = (this.pace.rewrite ?? ((reply: string) => reply))(this.reply(messages))
     const chunkMs = this.pace.chunkMs
     if (chunkMs === undefined) return { text }

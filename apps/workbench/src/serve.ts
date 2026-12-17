@@ -58,7 +58,9 @@ if (values.help === true) {
       `    EPISTEME_MODEL_BASE_URL    OpenAI 兼容地址，例如 http://127.0.0.1:11434/v1\n` +
       `    EPISTEME_MODEL_NAME        模型名\n` +
       `    EPISTEME_MODEL_API_KEY     密钥，本地模型不需要\n` +
-      `    EPISTEME_MODEL_TIMEOUT_MS  单次超时，默认 60000\n` +
+      `    EPISTEME_MODEL_TIMEOUT_MS  模型最长沉默（毫秒）：等第一个字默认 60000；开始输出后两段之间\n` +
+      `                               最多 30000（设得更小时取这个值）。一直在输出的长回答不会被截断；\n` +
+      `                               不边写边显示的调用（MCP 提问、判题、计划）整体最多为该值的 5 倍，至少 5 分钟\n` +
       `    EPISTEME_MODEL_MAX_OUTPUT_TOKENS  单次输出上限，默认 2048\n` +
       `    EPISTEME_MODEL_REASONING_EFFORT   思考强度；本地思考型模型回答为空时设为 none\n` +
       `    EPISTEME_MODEL_MAX_CALLS   每次运行的调用上限，默认 100\n` +

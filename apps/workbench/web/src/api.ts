@@ -846,13 +846,26 @@ export const api = {
     ) {
       return scene('/ask', body) as Promise<Asked>
     }
+    let kept: { readonly thread: string; readonly turn: string } | undefined
     return streamScene<Asked>('/ask/stream', body, (event, data) => {
       if (event === 'open' && typeof data['id'] === 'string') onOpen?.(data['id'])
+      if (event === 'asked' && typeof data['thread'] === 'string') {
+        kept = {
+          thread: data['thread'],
+          turn: typeof data['turn'] === 'string' ? data['turn'] : '',
+        }
+      }
       if (event === 'text' && typeof data['text'] === 'string') onText?.(data['text'])
       if (event === 'tool' && typeof data['tool'] === 'string') {
         const detail = typeof data['detail'] === 'string' ? data['detail'] : ''
         onTool?.(detail === '' ? data['tool'] : `${data['tool']} · ${detail}`)
       }
+    }).catch((error: unknown) => {
+      // The question was already kept when the stream dropped: the page lands on its conversation, which may be a
+      // new one, and a retry there answers that same turn.
+      if (!(error instanceof ApiError) || error.code !== 'dropped' || kept === undefined)
+        throw error
+      return { ...kept, failure: { code: error.code, message: error.message, retryable: true } }
     })
   },
   stop: (id: string) => scene('/ask/stop', { id }),
