@@ -57,6 +57,23 @@ const SENTENCE = /(?:[^。！？.!?]|[.!?](?=[^\s。！？.!?]))+(?:[。！？.!
 // Chinese characters and full-width punctuation: text on either side of one joins with no space.
 const CJK_EDGE = /[\p{Script=Han}\u3000-\u303f\uff00-\uffef]/u
 
+/** A figure's or a table's caption on a line of its own: `图 2 多头注意力：…`, `Figure 3: …`, `表 1-2 …`. */
+const CAPTION = /^\s*(?:图|表|Fig\.?|Figure|Table)\s*\d+(?:[.\-－]\d+)*(?=[\s:：.、]|\P{ASCII})/iu
+
+/**
+ * A slide's title, read from a PDF page that opens with it: a short line with no punctuation that ends or joins a
+ * clause, then the page's points, a caption or a formula. It names the slide and says nothing itself, and run on into
+ * the caption below it, it would read as one sentence (`多头注意力图 2 多头注意力：…`).
+ */
+function opensWithTitle(lines: readonly { readonly text: string }[]): boolean {
+  const title = lines[0]?.text.trim() ?? ''
+  const next = lines.slice(1).find((line) => line.text.trim() !== '')?.text ?? ''
+  if (title === '' || title.length > 40 || /[，,。；;：:！!？?、.]/u.test(title)) return false
+  if (LIST_MARK.test(title) || HEADING.test(title) || title.startsWith('$') || CAPTION.test(title))
+    return false
+  return LIST_MARK.test(next) || CAPTION.test(next) || next.trim().startsWith('$$')
+}
+
 /** The units of a passage, in order. A quote that starts inside a code block (its first fence closes) starts as code. */
 function unitsOf(quote: string): Unit[] {
   const lines: { start: number; end: number; text: string }[] = []
@@ -80,8 +97,13 @@ function unitsOf(quote: string): Unit[] {
     prose = undefined
     paragraph += 1
   }
-  for (const line of lines) {
+  const titled = block === undefined && opensWithTitle(lines)
+  for (const [index, line] of lines.entries()) {
     const text = line.text.trim()
+    if (index === 0 && titled) {
+      paragraph += 1
+      continue
+    }
     if (block !== undefined) {
       const closes =
         block.kind === 'code'
@@ -105,7 +127,7 @@ function unitsOf(quote: string): Unit[] {
       } else block = { kind: 'formula', start: line.start }
     } else if (text === '' || HEADING.test(line.text) || LAYOUT.test(line.text)) {
       endProse()
-    } else if (prose === undefined || LIST_MARK.test(line.text)) {
+    } else if (prose === undefined || LIST_MARK.test(line.text) || CAPTION.test(line.text)) {
       endProse()
       prose = { start: line.start, end: line.end }
     } else prose.end = line.end
