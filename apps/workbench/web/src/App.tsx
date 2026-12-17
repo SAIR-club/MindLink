@@ -1490,6 +1490,11 @@ function Desk({
                     showPanel({ ...panel, material: material.id })
                     setPane('side')
                   }}
+                  onAsk={(material) => {
+                    // Only a first question in the box: the person sends it, or changes it first.
+                    setAskSeed({ text: `《${material.title}》讲了哪些要点？`, nonce: Date.now() })
+                    moveTo({ kind: 'new', space: space.id })
+                  }}
                 />
               ) : place.kind === 'review' ? (
                 <div className="page review">
@@ -1533,6 +1538,7 @@ function Desk({
                     }
                     onChanged={decided}
                     onJump={jumpTo}
+                    onCite={cite}
                   />
                 </div>
               )
@@ -1625,7 +1631,7 @@ function Desk({
                 extract={
                   <ExtractFromThread space={spaceId} thread={threadId} onMade={madeFromThread} />
                 }
-                {...(place.kind === 'thread' && askSeed !== undefined
+                {...((place.kind === 'thread' || place.kind === 'new') && askSeed !== undefined
                   ? { seed: askSeed, onSeedUsed: clearSeed }
                   : {})}
               />

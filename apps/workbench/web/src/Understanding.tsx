@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useState, type FormEvent }
 import {
   api,
   type Challenge,
+  type Citation,
   type Dimension,
   type HeldNode,
   type TrailEntry,
@@ -56,6 +57,8 @@ interface PanelProps {
   readonly onSelect: (node: string | undefined) => void
   readonly onChanged: () => Promise<void>
   readonly onJump: (thread: string, turn: string | undefined) => void
+  /** Opens a material beside the page at a passage. */
+  readonly onCite?: (citation: Citation) => void
 }
 
 export function UnderstandingPanel(props: PanelProps) {
@@ -93,6 +96,7 @@ export function UnderstandingPanel(props: PanelProps) {
           simulated={props.simulated}
           shaky={current.filter((held) => shaky.has(held.nodeId)).length}
           onAnswered={readShaky}
+          {...(props.onCite === undefined ? {} : { onCite: props.onCite })}
         />
       )}
       <ul className="understood">

@@ -11,8 +11,8 @@ import { rest as restOf } from './rest.js'
 import { builtWorkbenchPage } from './workbench-page.js'
 
 /**
- * Being quizzed on what one confirmed, in a browser: a wrong answer leaves a quiet mark beside the item, and the next
- * round can ask only the marked ones.
+ * Being quizzed on what one confirmed, in a browser: a wrong answer points back to the passage it came from, leaves a
+ * quiet mark beside the item, and the next round can ask only the marked ones.
  *
  * Like the other journeys, it drives an installed Edge or Chrome: skipped locally without one, a failure in CI.
  */
@@ -102,6 +102,14 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
     await main.getByRole('button', { name: '提交答案', exact: true }).click()
     await main
       .getByText(/没答对/)
+      .first()
+      .waitFor()
+    // What to read again: the material the question came from, and a way to open it at that passage.
+    await main.getByText('回去看：《大模型入门.md》', { exact: false }).waitFor()
+    await main.getByRole('button', { name: '打开原文', exact: true }).click()
+    await page
+      .getByRole('complementary', { name: '原文' })
+      .getByText(/查询和键的点积决定权重/)
       .first()
       .waitFor()
     await main.getByRole('button', { name: '结束', exact: true }).click()
