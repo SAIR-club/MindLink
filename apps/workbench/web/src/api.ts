@@ -19,6 +19,7 @@ import type {
   QuizStanding,
   SessionOutcome,
   Space,
+  TextEncoding,
   Topic,
   TrailEntry,
   WordsBy,
@@ -783,13 +784,15 @@ export const api = {
     scene('/materials', { space, fileName: title, contentBase64 }) as Promise<{
       id: string
       duplicate: boolean
+      /** Only when the file was not UTF-8 and was converted from this. */
+      encoding?: TextEncoding
     }>,
   async replace(id: string, file: File) {
     return scene('/materials/replace', {
       id,
       fileName: file.name,
       contentBase64: await base64Of(file),
-    })
+    }) as Promise<{ id: string; version: number; encoding?: TextEncoding }>
   },
   /** The person's own name for a material; the file it came from stays beside it. */
   renameMaterial: (id: string, title: string) =>

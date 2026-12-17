@@ -44,6 +44,14 @@ export const COMPACT_FROM = 25
  */
 export const READ_AHEAD = 2
 
+/**
+ * How a converted file was read, said plainly: `已按 GBK 读取`. GB18030 is named GBK, the name Windows and most
+ * editors give it; it reads every GBK file the same.
+ */
+export function convertedLine(encoding: string): string {
+  return `已按 ${encoding.startsWith('UTF-16') ? 'UTF-16' : 'GBK'} 读取`
+}
+
 export type UploadState = 'waiting' | 'kept' | 'duplicate' | 'refused' | 'skipped'
 
 export interface UploadTally {
