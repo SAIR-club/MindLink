@@ -14,6 +14,15 @@ pnpm start
 
 下面说的是 Windows 安装程序。
 
+## 获取安装程序
+
+安装程序由 GitHub Actions 的 **Desktop installers** 工作流构建，不需要自己从源码打包：
+
+- **正式版本**：维护者推送 `v` 开头的版本标签（例如 `v0.3.0`）后，工作流会建一个草稿 Release，附上安装程序。维护者检查后发布，到仓库的 **Releases** 页面下载。
+- **任意提交**：在仓库的 **Actions → Desktop installers → Run workflow** 手动运行，完成后在这次运行页面底部的 **Artifacts** 里下载 `Episteme-windows-x64`（解压后是 `.exe`）。下载 Artifacts 需要登录 GitHub。
+
+同一次运行也会尝试构建 macOS（`Episteme-macos-arm64`，`.dmg`）和 Linux（`Episteme-linux-x64`，`.deb` 和 `.AppImage`）版本，但这两个版本没有经过验证，本文只说明 Windows。所有安装程序都没有代码签名：Windows 会弹出下面第 2 步说的提示，macOS 第一次打开时要在"系统设置 → 隐私与安全性"里点 **仍要打开**。
+
 ## 运行环境
 
 - **系统**：Windows 10 或 11，64 位。
