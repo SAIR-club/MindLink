@@ -1310,7 +1310,7 @@ function Desk({
           )}
           {model?.source === 'none' && place.kind !== 'model' && !welcoming && (
             <p className="banner">
-              还没有设置模型。没有模型不能回答、出题或生成学习计划。可以{' '}
+              还没有设置模型：导入、阅读材料和填空题现在就能用；回答、讲解、选择题、简答题和学习计划要先{' '}
               <button
                 type="button"
                 className="link"

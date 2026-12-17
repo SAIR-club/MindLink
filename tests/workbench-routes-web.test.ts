@@ -162,6 +162,12 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
       expect(settings.simulated).toBe(false)
 
       await main().getByLabel('密钥').fill('sk-right')
+      // Trying first keeps nothing: it says the model answers, and in how long.
+      await main().getByRole('button', { name: '试一下' }).click()
+      await main()
+        .getByText(/能用：demo-model 回答了，来回用了 [\d.]+ 秒。还没有保存/)
+        .waitFor()
+      await page.getByRole('button', { name: /^模型/ }).getByText('未设置').waitFor()
       await main().getByRole('button', { name: '测试并保存' }).click()
       await main()
         .getByText(/已保存。demo-model 回答了测试问题/)

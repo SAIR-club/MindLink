@@ -155,6 +155,35 @@ async function parsing<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** The model settings a form sent. Left out, the key and thinking stay as saved; an empty string removes them. */
+function modelSettingsIn(body: Record<string, unknown>): {
+  baseUrl: string
+  model: string
+  apiKey?: string
+  reasoningEffort?: string
+} {
+  const address = text(body, 'baseUrl', 500).trim()
+  let parsed: URL
+  try {
+    parsed = new URL(address)
+  } catch {
+    refuse('invalid_request', '服务地址要以 http:// 或 https:// 开头。')
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    refuse('invalid_request', '服务地址要以 http:// 或 https:// 开头。')
+  }
+  const optional = (key: string): string | undefined =>
+    body[key] === undefined ? undefined : body[key] === '' ? '' : text(body, key, 500).trim()
+  const apiKey = optional('apiKey')
+  const reasoningEffort = optional('reasoningEffort')
+  return {
+    baseUrl: address.replace(/\/+$/, ''),
+    model: text(body, 'model', 200).trim(),
+    ...(apiKey === undefined ? {} : { apiKey }),
+    ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+  }
+}
+
 /** The earlier turns as a model reads them, without the question just asked. */
 function historyOf(turns: readonly Turn[]): readonly ModelMessage[] {
   return turns.map((turn) => ({
@@ -495,33 +524,21 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     route('POST', '/model/settings', async ({ body }) => {
       const settings = options.modelSettings
       if (settings === undefined) refuse('not_found', '这个服务不能在页面上设置模型。')
-      const address = text(body, 'baseUrl', 500).trim()
-      let parsed: URL
       try {
-        parsed = new URL(address)
-      } catch {
-        refuse('invalid_request', '服务地址要以 http:// 或 https:// 开头。')
-      }
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        refuse('invalid_request', '服务地址要以 http:// 或 https:// 开头。')
-      }
-      // Left out: keep what was saved. An empty string: remove it.
-      const optional = (key: string): string | undefined =>
-        body[key] === undefined ? undefined : body[key] === '' ? '' : text(body, key, 500).trim()
-      const apiKey = optional('apiKey')
-      const reasoningEffort = optional('reasoningEffort')
-      try {
-        return {
-          model: await settings.save({
-            baseUrl: address.replace(/\/+$/, ''),
-            model: text(body, 'model', 200).trim(),
-            ...(apiKey === undefined ? {} : { apiKey }),
-            ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-          }),
-        }
+        return { model: await settings.save(modelSettingsIn(body)) }
       } catch (error) {
         if (!(error instanceof ModelFailure)) throw error
         return { failure: { code: error.code, message: error.message } }
+      }
+    }),
+    // Tries the settings in the form, saved or not, and keeps nothing. A model from the environment is tried as is.
+    route('POST', '/model/check', async ({ body }) => {
+      const settings = options.modelSettings
+      if (settings === undefined) refuse('not_found', '这个服务不能在页面上设置模型。')
+      return {
+        check: await settings.check(
+          settings.fromEnvironment === undefined ? modelSettingsIn(body) : undefined,
+        ),
       }
     }),
     route('POST', '/model/clear', async () => {

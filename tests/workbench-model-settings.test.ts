@@ -4,7 +4,14 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
-import { ModelSettings, remoteModel, serviceModel, workbenchProfile } from '@mindlink/workbench'
+import {
+  diagnose,
+  ModelFailure,
+  ModelSettings,
+  remoteModel,
+  serviceModel,
+  workbenchProfile,
+} from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { rest } from './rest.js'
 
@@ -267,6 +274,197 @@ describe('model settings', () => {
 })
 
 /**
+ * Trying settings before saving them: one short question through the same client, nothing kept, and a plain answer
+ * naming what to fix. Each kind of failure comes from a local fake service; nothing leaves this computer.
+ */
+describe('trying the model on the page', () => {
+  let service: EpistemeService | undefined
+  let odd: Server
+  let oddUrl: string
+  let held: (() => void)[]
+
+  beforeEach(async () => {
+    held = []
+    odd = createServer((request, response) => {
+      request.resume()
+      request.on('end', () => {
+        const path = request.url ?? ''
+        const json = (status: number, body: unknown) => {
+          response.writeHead(status, { 'content-type': 'application/json' })
+          response.end(JSON.stringify(body))
+        }
+        if (path.startsWith('/no-model/')) {
+          json(404, {
+            error: { message: 'The model `nope` does not exist', code: 'model_not_found' },
+          })
+        } else if (path.startsWith('/forbidden/')) {
+          json(403, { error: { message: 'forbidden' } })
+        } else if (path.startsWith('/limited/')) {
+          json(429, { error: { message: 'slow down' } })
+        } else if (path.startsWith('/web-page/')) {
+          response.writeHead(200, { 'content-type': 'text/html' })
+          response.end('<html><body>a web page</body></html>')
+        } else if (path.startsWith('/broken/')) {
+          json(500, { error: { message: `upstream failed for sk-secret-${'x'.repeat(12)}` } })
+        } else if (path.startsWith('/hold/')) {
+          held.push(() => json(500, { error: { message: 'late' } }))
+        } else {
+          response.writeHead(404, { 'content-type': 'text/html' })
+          response.end('<html>Not Found</html>')
+        }
+      })
+    })
+    await new Promise<void>((resolve) => odd.listen(0, '127.0.0.1', resolve))
+    oddUrl = `http://127.0.0.1:${(odd.address() as AddressInfo).port}`
+  })
+
+  afterEach(async () => {
+    await service?.close()
+    service = undefined
+    for (const release of held) release()
+    odd.closeAllConnections()
+    await new Promise<void>((resolve) => odd.close(() => resolve()))
+  })
+
+  async function serve(settings: ModelSettings): Promise<EpistemeService> {
+    service = await startService({
+      graph: join(directory, 'graph.db'),
+      port: 0,
+      profile: workbenchProfile({ model: settings, modelSettings: settings }),
+    })
+    return service
+  }
+
+  const check = (running: EpistemeService, body: unknown, token = running.humanToken) =>
+    rest(running.url, '/api/v1/scene/workbench/model/check', body, token)
+
+  it('says it works, with the model and the time, and keeps nothing', async () => {
+    const file = join(directory, 'model.json')
+    const settings = await ModelSettings.open(file)
+    const running = await serve(settings)
+    const reply = await check(running, { baseUrl: providerUrl, model: 'm-1', apiKey: KEY })
+    expect(reply.body['check']).toMatchObject({ ok: true, model: 'm-1' })
+    expect((reply.body['check'] as { milliseconds: number }).milliseconds).toBeGreaterThanOrEqual(0)
+    expect(seen).toEqual([{ model: 'm-1', auth: `Bearer ${KEY}` }])
+    await expect(stat(file)).rejects.toThrow()
+    expect(settings.view()).toMatchObject({ source: 'none' })
+    expect(JSON.stringify(reply.body)).not.toContain(KEY)
+  })
+
+  it('tries the saved key while the address is the same, and never sends it elsewhere', async () => {
+    const settings = await ModelSettings.open(join(directory, 'model.json'))
+    const running = await serve(settings)
+    await rest(
+      running.url,
+      '/api/v1/scene/workbench/model/settings',
+      { baseUrl: providerUrl, model: 'm-1', apiKey: KEY },
+      running.humanToken,
+    )
+    seen = []
+    const renamed = await check(running, { baseUrl: providerUrl, model: 'm-2' })
+    expect(renamed.body['check']).toMatchObject({ ok: true, model: 'm-2' })
+    expect(seen).toEqual([{ model: 'm-2', auth: `Bearer ${KEY}` }])
+    expect(settings.name).toBe('m-1')
+
+    await check(running, { baseUrl: `${oddUrl}/elsewhere/v1`, model: 'm-1' })
+    expect(seen).toHaveLength(1)
+  })
+
+  it('names what to fix for each kind of failure', async () => {
+    const settings = await ModelSettings.open(join(directory, 'model.json'))
+    const running = await serve(settings)
+    const problem = async (body: Record<string, unknown>) => {
+      const reply = await check(running, body)
+      const result = reply.body['check'] as { ok: boolean; problem: string; message: string }
+      expect(result.ok).toBe(false)
+      expect(result.message).not.toContain('EPISTEME_MODEL')
+      return result
+    }
+    expect(await problem({ baseUrl: providerUrl, model: 'm', apiKey: 'sk-wrong' })).toMatchObject({
+      problem: 'key_rejected',
+      message: expect.stringContaining('密钥') as unknown,
+    })
+    expect(
+      await problem({ baseUrl: `${oddUrl}/forbidden/v1`, model: 'm', apiKey: 'k' }),
+    ).toMatchObject({ problem: 'key_rejected' })
+    expect(await problem({ baseUrl: `${oddUrl}/no-model/v1`, model: 'nope' })).toMatchObject({
+      problem: 'model_unknown',
+      message: expect.stringContaining('模型名') as unknown,
+    })
+    expect(await problem({ baseUrl: `${oddUrl}/missing`, model: 'm' })).toMatchObject({
+      problem: 'wrong_address',
+      message: expect.stringContaining('/v1') as unknown,
+    })
+    expect(await problem({ baseUrl: `${oddUrl}/web-page/v1`, model: 'm' })).toMatchObject({
+      problem: 'not_compatible',
+    })
+    expect(await problem({ baseUrl: `${oddUrl}/limited/v1`, model: 'm' })).toMatchObject({
+      problem: 'rate_limited',
+    })
+    expect(await problem({ baseUrl: 'http://127.0.0.1:9/v1', model: 'm' })).toMatchObject({
+      problem: 'unreachable',
+      message: expect.stringContaining('地址') as unknown,
+    })
+    const broken = await problem({
+      baseUrl: `${oddUrl}/broken/v1`,
+      model: 'm',
+      apiKey: `sk-secret-${'x'.repeat(12)}`,
+    })
+    expect(broken.problem).toBe('unavailable')
+    expect(broken.message).not.toContain('sk-secret')
+    expect(settings.view()).toMatchObject({ source: 'none' })
+  }, 30_000)
+
+  it('runs one check at a time', async () => {
+    const settings = await ModelSettings.open(join(directory, 'model.json'))
+    const first = settings.check({ baseUrl: `${oddUrl}/hold/v1`, model: 'm' })
+    await expect.poll(() => held.length).toBe(1)
+    expect(await settings.check({ baseUrl: providerUrl, model: 'm', apiKey: KEY })).toMatchObject({
+      ok: false,
+      problem: 'busy',
+    })
+    expect(seen).toEqual([])
+    held.shift()?.()
+    expect(await first).toMatchObject({ ok: false })
+    expect(await settings.check({ baseUrl: providerUrl, model: 'm', apiKey: KEY })).toMatchObject({
+      ok: true,
+    })
+  })
+
+  it('tries a model from the environment as it is, and is the person’s alone', async () => {
+    const environment = remoteModel({ baseUrl: providerUrl, model: 'from-env', apiKey: KEY })
+    const settings = await ModelSettings.open(join(directory, 'model.json'), environment)
+    const running = await serve(settings)
+    const reply = await check(running, { baseUrl: `${oddUrl}/elsewhere/v1`, model: 'other' })
+    expect(reply.body['check']).toMatchObject({ ok: true, model: 'from-env' })
+    expect(seen).toEqual([{ model: 'from-env', auth: `Bearer ${KEY}` }])
+
+    const anonymous = await rest(running.url, '/api/v1/scene/workbench/model/check', {
+      baseUrl: providerUrl,
+      model: 'm',
+    })
+    expect(anonymous.status).toBe(401)
+    expect(seen).toHaveLength(1)
+  })
+
+  it('says a slow service timed out, and a silent one gave no answer', () => {
+    expect(diagnose(new ModelFailure('timeout', '模型超时没有回应。'))).toMatchObject({
+      problem: 'timeout',
+      message: expect.stringContaining('服务地址') as unknown,
+    })
+    expect(diagnose(new ModelFailure('empty_reply', '模型没有返回内容。'))).toMatchObject({
+      problem: 'empty_reply',
+      message: expect.stringContaining('关掉思考') as unknown,
+    })
+  })
+
+  it('refuses an address that is not http or https', async () => {
+    const running = await serve(await ModelSettings.open(join(directory, 'model.json')))
+    expect((await check(running, { baseUrl: 'file:///etc/passwd', model: 'm' })).status).toBe(422)
+  })
+})
+
+/**
  * A shared service has one model for everyone. If one signed-in person could choose it, every other person's
  * questions, materials and conversations would go to an address that person picked, and they could also wipe the
  * configured model. So on a shared service the model comes only from whoever runs it, and no request changes it.
@@ -385,6 +583,8 @@ describe('model settings on a shared service', () => {
     notOffered(await call('/model/settings', { baseUrl: providerUrl, model: 'x' }, wei))
     notOffered(await call('/model/clear', {}, wei))
     notOffered(await call('/model/clear', {}, lin))
+    // Nor can anyone use the service to try an address of their choosing.
+    notOffered(await call('/model/check', { baseUrl: elsewhereUrl, model: 'theirs' }, wei))
     onlyName(await call('/model', undefined, lin), 'deployed')
     await unchanged()
   })
