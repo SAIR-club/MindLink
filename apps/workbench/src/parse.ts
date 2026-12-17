@@ -32,6 +32,8 @@ export interface ParsedMaterial {
   readonly title?: string
   /** Set only when a text file was not UTF-8 and was converted from this; the text is UTF-8 like any other. */
   readonly encoding?: TextEncoding
+  /** Set only when a UTF-8 file had a few bytes that read as nothing: how many places now hold `\uFFFD`. */
+  readonly replaced?: number
 }
 
 /**
@@ -93,14 +95,127 @@ function strictly(encoding: string, bytes: Uint8Array): string | undefined {
   }
 }
 
+/** Of a GB18030 reading's Chinese characters, at least this share must be among the 3,755 everyday ones. */
+const MIN_COMMON_SHARE = 0.6
+
+let common: Set<number> | undefined
+/**
+ * GB2312's level-1 characters (rows 16 to 55, lead bytes B0 to D7), read once from the decoder's own table: everyday
+ * Chinese is almost all of them, while UTF-8 or Shift-JIS bytes read as GBK land in level 2 and GBK's extensions.
+ */
+function commonCharacters(): Set<number> {
+  if (common === undefined) {
+    const bytes: number[] = []
+    for (let lead = 0xb0; lead <= 0xd7; lead += 1) {
+      for (let trail = 0xa1; trail <= (lead === 0xd7 ? 0xf9 : 0xfe); trail += 1)
+        bytes.push(lead, trail)
+    }
+    common = new Set(
+      Array.from(new TextDecoder('gb18030').decode(new Uint8Array(bytes)), (character) =>
+        character.codePointAt(0),
+      ).filter((point): point is number => point !== undefined),
+    )
+  }
+  return common
+}
+
+const HAN = /\p{Script=Han}/u
+
+/** A GBK note is written in everyday Chinese: it has Chinese characters, and most of them are common ones. */
+function readsAsCommonChinese(text: string): boolean {
+  let han = 0
+  let everyday = 0
+  const table = commonCharacters()
+  for (const character of text) {
+    if (!HAN.test(character)) continue
+    han += 1
+    if (table.has(character.codePointAt(0) ?? 0)) everyday += 1
+  }
+  return han > 0 && everyday / han >= MIN_COMMON_SHARE
+}
+
+/** A UTF-8 file with a few damaged spots, at most this share of its bytes (and at least one), is still read as UTF-8. */
+const MAX_BAD_SHARE = 0.01
+/** One damaged byte spoils at most the character it is in and the one it runs into; a longer run is no damage. */
+const MAX_SPOT_BYTES = 6
+
+/**
+ * Where bytes are not clean UTF-8: `spots` counts runs of ill-formed sequences (each replaced as the decoder does, one
+ * maximal part at a time), `widest` is the longest run in bytes, `damaged` all of them, and `cut` is set when the last character alone is cut
+ * short by the end of the file.
+ */
+function utf8Faults(bytes: Uint8Array): {
+  spots: number
+  widest: number
+  damaged: number
+  cut: boolean
+} {
+  let spots = 0
+  let widest = 0
+  let damaged = 0
+  let spotStart = -1
+  let spotEnd = -1
+  const close = () => {
+    if (spotStart >= 0) widest = Math.max(widest, spotEnd - spotStart)
+  }
+  let at = 0
+  while (at < bytes.length) {
+    const lead = bytes[at] ?? 0
+    if (lead < 0x80) {
+      at += 1
+      continue
+    }
+    let need = 0
+    let low = 0x80
+    let high = 0xbf
+    if (lead >= 0xc2 && lead <= 0xdf) need = 1
+    else if (lead >= 0xe0 && lead <= 0xef) {
+      need = 2
+      if (lead === 0xe0) low = 0xa0
+      if (lead === 0xed) high = 0x9f
+    } else if (lead >= 0xf0 && lead <= 0xf4) {
+      need = 3
+      if (lead === 0xf0) low = 0x90
+      if (lead === 0xf4) high = 0x8f
+    }
+    let length = 1
+    let whole = need > 0
+    for (let next = 1; whole && next <= need; next += 1) {
+      const byte = bytes[at + next]
+      if (byte === undefined) {
+        close()
+        return { spots, widest, damaged, cut: true }
+      }
+      if (byte < low || byte > high) whole = false
+      else length += 1
+      low = 0x80
+      high = 0xbf
+    }
+    if (!whole) {
+      if (spotEnd !== at) {
+        close()
+        spots += 1
+        spotStart = at
+      }
+      spotEnd = at + length
+      damaged += length
+    }
+    at += length
+  }
+  close()
+  return { spots, widest, damaged, cut: false }
+}
+
 /**
  * Reads a text file's bytes: UTF-16 by its byte order mark, else UTF-8 (a mark dropped), else GB18030 when the bytes
- * read cleanly as it and come out as Chinese text. No other encoding is guessed. `encoding` is set only when the file
- * was not UTF-8, so the person can be told it was converted.
+ * read cleanly as it and come out as everyday Chinese text, else UTF-8 with its few stray bad bytes replaced. No other
+ * encoding is guessed. `encoding` is set only when the file was not UTF-8, so the person can be told it was converted,
+ * and `replaced` only when bytes were replaced, so they can be told that too.
  */
-function decode(bytes: Uint8Array): { text: string; encoding?: TextEncoding } {
+function decode(bytes: Uint8Array): { text: string; encoding?: TextEncoding; replaced?: number } {
   let text: string | undefined
   let encoding: TextEncoding | undefined
+  let replaced: number | undefined
   if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = 'UTF-16LE'
   else if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = 'UTF-16BE'
   if (encoding !== undefined) {
@@ -109,9 +224,21 @@ function decode(bytes: Uint8Array): { text: string; encoding?: TextEncoding } {
     text = strictly('utf-8', bytes)
     if (text === undefined) {
       const gb = strictly('gb18030', bytes)
-      if (gb !== undefined && readsAsChineseText(gb)) {
+      if (gb !== undefined && readsAsChineseText(gb) && readsAsCommonChinese(gb)) {
         text = gb
         encoding = 'GB18030'
+      }
+    }
+    if (text === undefined && !bytes.includes(0)) {
+      // A UTF-8 note with a byte or two damaged, or its last character cut off, is still that note.
+      const { spots, widest, damaged, cut } = utf8Faults(bytes)
+      if (
+        widest <= MAX_SPOT_BYTES &&
+        damaged * 4 <= bytes.length &&
+        spots <= Math.max(1, Math.floor(bytes.length * MAX_BAD_SHARE))
+      ) {
+        text = new TextDecoder('utf-8').decode(bytes)
+        replaced = spots + (cut ? 1 : 0)
       }
     }
   }
@@ -125,7 +252,11 @@ function decode(bytes: Uint8Array): { text: string; encoding?: TextEncoding } {
   if (text === undefined || text.includes('\0')) {
     throw new MaterialRefusal('not_text', '这个文件看起来是二进制文件，不是文本。')
   }
-  return { text: canonicalText(text), ...(encoding === undefined ? {} : { encoding }) }
+  return {
+    text: canonicalText(text),
+    ...(encoding === undefined ? {} : { encoding }),
+    ...(replaced === undefined ? {} : { replaced }),
+  }
 }
 
 interface PdfData {
@@ -334,8 +465,11 @@ export async function parseMaterial(fileName: string, bytes: Uint8Array): Promis
     throw new MaterialRefusal('too_large', '文件超过 20 MB。请拆分后再上传。')
   }
   if (kind === 'pdf') return readPdf(bytes)
-  const { text: decoded, encoding } = decode(bytes)
-  const read = encoding === undefined ? {} : { encoding }
+  const { text: decoded, encoding, replaced } = decode(bytes)
+  const read = {
+    ...(encoding === undefined ? {} : { encoding }),
+    ...(replaced === undefined ? {} : { replaced }),
+  }
   if (kind === 'text') {
     if (decoded.trim() === '') throw new MaterialRefusal('empty', '这个文件没有内容。')
     return { kind, text: decoded, ...read }

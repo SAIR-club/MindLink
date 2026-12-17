@@ -786,13 +786,15 @@ export const api = {
       duplicate: boolean
       /** Only when the file was not UTF-8 and was converted from this. */
       encoding?: TextEncoding
+      /** Only when a UTF-8 file had damaged bytes: how many places were replaced. */
+      replaced?: number
     }>,
   async replace(id: string, file: File) {
     return scene('/materials/replace', {
       id,
       fileName: file.name,
       contentBase64: await base64Of(file),
-    }) as Promise<{ id: string; version: number; encoding?: TextEncoding }>
+    }) as Promise<{ id: string; version: number; encoding?: TextEncoding; replaced?: number }>
   },
   /** The person's own name for a material; the file it came from stays beside it. */
   renameMaterial: (id: string, title: string) =>

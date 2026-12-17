@@ -46,10 +46,14 @@ export const READ_AHEAD = 2
 
 /**
  * How a converted file was read, said plainly: `已按 GBK 读取`. GB18030 is named GBK, the name Windows and most
- * editors give it; it reads every GBK file the same.
+ * editors give it; it reads every GBK file the same. A UTF-8 file with a few damaged bytes says how many places were
+ * replaced: `有 2 处无法识别的字节已替换`.
  */
-export function convertedLine(encoding: string): string {
-  return `已按 ${encoding.startsWith('UTF-16') ? 'UTF-16' : 'GBK'} 读取`
+export function convertedLine(encoding: string | undefined, replaced?: number): string {
+  const read =
+    encoding === undefined ? [] : [`已按 ${encoding.startsWith('UTF-16') ? 'UTF-16' : 'GBK'} 读取`]
+  const lost = replaced === undefined ? [] : [`有 ${replaced} 处无法识别的字节已替换`]
+  return [...read, ...lost].join('，')
 }
 
 export type UploadState = 'waiting' | 'kept' | 'duplicate' | 'refused' | 'skipped'

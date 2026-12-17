@@ -218,8 +218,15 @@ export function MaterialsPage(props: {
           async ({ title }, content, index) => {
             let step: UploadStep
             try {
-              const { duplicate, encoding } = await api.uploadRead(space.id, title, await content)
-              const converted = encoding === undefined ? undefined : convertedLine(encoding)
+              const { duplicate, encoding, replaced } = await api.uploadRead(
+                space.id,
+                title,
+                await content,
+              )
+              const converted =
+                encoding === undefined && replaced === undefined
+                  ? undefined
+                  : convertedLine(encoding, replaced)
               if (duplicate && !several) setNote(`“${title}”的内容已经在这个空间里了。`)
               else if (converted !== undefined && !several) setNote(`“${title}”${converted}。`)
               step = {
@@ -605,9 +612,11 @@ export function MaterialsPage(props: {
           event.target.value = ''
           if (file === undefined || id === undefined) return
           guard(async () => {
-            const { encoding } = await api.replace(id, file)
+            const { encoding, replaced } = await api.replace(id, file)
             setNote(
-              encoding === undefined ? undefined : `“${file.name}”${convertedLine(encoding)}。`,
+              encoding === undefined && replaced === undefined
+                ? undefined
+                : `“${file.name}”${convertedLine(encoding, replaced)}。`,
             )
             await props.onChanged()
           })

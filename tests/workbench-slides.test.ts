@@ -101,12 +101,40 @@ describe('a page a question names', () => {
     expect(pageAsked('see p. 12')).toBe(12)
     expect(pageAsked('第 3 题怎么做')).toBeUndefined()
     expect(pageAsked('top 5 的意思')).toBeUndefined()
+    expect(pageAsked('p12 的公式')).toBe(12)
+    expect(pageAsked('p12的公式')).toBe(12)
+    expect(pageAsked('see p.3 and P 4')).toBe(3)
+    for (const words of [
+      'P2P 网络怎么工作',
+      'p2p 下载',
+      'GPT2 的结构',
+      'mp3 格式',
+      'x-p3 型号',
+      'p2-p5 讲的',
+    ]) {
+      expect(pageAsked(words)).toBeUndefined()
+    }
     expect(lectureAsked('第 2 讲第 14 页')).toBe(2)
     expect(lectureAsked('第二讲里的困惑度')).toBe(2)
     expect(lectureAsked('lecture 3 attention')).toBe(3)
     expect(lectureAsked('L2 正则化是什么')).toBeUndefined()
     expect(titleNumbers('lecture02.pdf')).toContain(2)
     expect(titleNumbers('第三讲 注意力.pdf')).toContain(3)
+  })
+
+  it('reads a lecture number from a file name, not a year or a course code', () => {
+    expect(titleNumbers('cs224n-2024-lecture03.pdf')).toEqual([3])
+    expect(titleNumbers('CS231n_Lec_7_CNN.pdf')).toEqual([7])
+    expect(titleNumbers('L2-RNN.pdf')).toEqual([2])
+    expect(titleNumbers('MATH101 week 4.pdf')).toEqual([4])
+    expect(titleNumbers('第3章/第二讲 注意力.md')).toEqual([3, 2])
+    expect(titleNumbers('5讲 残差.pdf')).toEqual([5])
+    expect(titleNumbers('03 注意力.pdf')).toEqual([3])
+    expect(titleNumbers('attention-2.md')).toEqual([2])
+    expect(titleNumbers('cs231n notes.pdf')).toEqual([])
+    expect(titleNumbers('2024 期末复习.pdf')).toEqual([])
+    expect(titleNumbers('2024-03-15 笔记.md')).toEqual([])
+    expect(titleNumbers('resnet152.pdf')).toEqual([])
   })
 
   let session: CognitiveSession

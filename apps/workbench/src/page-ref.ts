@@ -37,7 +37,9 @@ function numberOf(written: string): number | undefined {
 const NUMBER = '(\\d{1,4}|[一二三四五六七八九两十]{1,3})'
 const PAGE = [
   new RegExp(`第\\s*${NUMBER}\\s*(?:页|张(?:幻灯片|PPT|ppt|slide)?|頁)`, 'u'),
-  new RegExp(`(?<![A-Za-z])(?:page|slide|p\\.|pp\\.|p)\\s*(\\d{1,4})(?!\\d)`, 'iu'),
+  new RegExp(`(?<![A-Za-z])(?:page|slide|p\\.|pp\\.)\\s*(\\d{1,4})(?!\\d)`, 'iu'),
+  // A bare `p12` only as a word of its own: never `P2P`, `p2p`, `mp3` or `GPT2`.
+  /(?<![A-Za-z0-9_-])p(\d{1,4})(?![A-Za-z0-9_-])/iu,
 ]
 const LECTURE = [
   new RegExp(`第\\s*${NUMBER}\\s*(?:讲|課|课|次课|章|周)`, 'u'),
@@ -63,15 +65,40 @@ export function lectureAsked(question: string): number | undefined {
   return first(LECTURE, question)
 }
 
-/** Whether a material's title carries the number of a lecture: `lecture02.pdf`, `第2讲 注意力.pdf`, `L2-RNN.pdf`. */
+/** A number beside a word that says what it counts: `lecture03`, `Lec 3`, `L2-RNN`, `week_4`, `ch3`. */
+const MARKED = /(?<![A-Za-z])(?:lecture|lec|lesson|week|chapter|ch|l)[\s._-]*0*(\d{1,3})(?!\d)/giu
+/** `第3讲`, `第三章`, `3讲`: a Chinese ordinal or a number before 讲, 课, 章 or 周. */
+const CHINESE_MARKED = new RegExp(`第\\s*${NUMBER}|${NUMBER}\\s*(?:讲|課|课|章|周)`, 'gu')
+/** A year in a file's name, `2024`, is never its lecture. */
+const YEAR = /^(?:19|20)\d\d$/u
+
+/**
+ * The lecture numbers a material's file name or title carries: a number beside lecture, lec, L, week, 讲 or 第
+ * (`cs224n-2024-lecture03.pdf` is 3, `第三讲 注意力.pdf` 3); else a small number (99 or less) that starts or ends the
+ * name on its own (`03 注意力.pdf`, `attention-2.md`). A year, or a number glued to letters as in a course code
+ * (`cs224n`, `MATH101`), is never one.
+ */
 export function titleNumbers(title: string): readonly number[] {
   const words = title.replace(/\.[A-Za-z0-9]{1,5}$/u, '')
-  const found = [...words.matchAll(/\d+/gu)].map((match) => Number(match[0]))
-  for (const match of words.matchAll(/第([一二三四五六七八九两十]{1,3})/gu)) {
-    const value = numberOf(match[1] ?? '')
+  const found: number[] = []
+  for (const match of words.matchAll(MARKED)) found.push(Number(match[1]))
+  for (const match of words.matchAll(CHINESE_MARKED)) {
+    const value = numberOf(match[1] ?? match[2] ?? '')
     if (value !== undefined) found.push(value)
   }
-  return found
+  if (found.length > 0) return [...new Set(found)]
+  const name = words.split(/[\\/]/u).pop() ?? words
+  const numbers = [...name.matchAll(/\d+/gu)].filter((match) => {
+    const before = name[(match.index ?? 0) - 1] ?? ''
+    const after = name[(match.index ?? 0) + match[0].length] ?? ''
+    return !/[A-Za-z]/u.test(before) && !/[A-Za-z]/u.test(after) && !YEAR.test(match[0])
+  })
+  const small = (written: string): number[] => (Number(written) <= 99 ? [Number(written)] : [])
+  const leading = numbers.find((match) => !/[\p{L}\p{N}]/u.test(name.slice(0, match.index)))
+  const trailing = numbers.findLast(
+    (match) => !/[\p{L}\p{N}]/u.test(name.slice((match.index ?? 0) + match[0].length)),
+  )
+  return [...new Set([...small(leading?.[0] ?? '1000'), ...small(trailing?.[0] ?? '1000')])]
 }
 
 /**
