@@ -1,4 +1,5 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CognitiveSession, type SceneLog } from '@episteme/application'
@@ -164,5 +165,52 @@ describe('keeping the search index between starts', () => {
     const broken = await MaterialStore.open(log, { indexes })
     expect(answers(broken)).toEqual(answers(await MaterialStore.open(log)))
     expect(broken.builds).toBe(1)
+  })
+
+  it('keeps an index only its owner can read, as the graph is', async () => {
+    if (process.platform === 'win32') return
+    const { log, indexes } = await setUp()
+    const store = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
+    for (let index = 0; index < 4; index += 1) await add(store, index)
+    const [file] = await keptFiles(indexes, 1)
+    expect((await stat(indexes)).mode & 0o077).toBe(0)
+    expect((await stat(join(indexes, file ?? ''))).mode & 0o077).toBe(0)
+  })
+
+  it('finds nothing of another space through a kept index that names its passages', async () => {
+    const { log, indexes } = await setUp()
+    const store = await MaterialStore.open(log, { indexes, keepAfterMs: 0 })
+    for (let index = 0; index < 3; index += 1) await add(store, index)
+    const secret = await store.add({
+      owner: 'b',
+      space: 'x',
+      title: 'secret.md',
+      parsed: {
+        kind: 'markdown',
+        text: '## 量子纠缠\n\n量子纠缠是乙的私人笔记，只写在乙的空间里。',
+      },
+      at: 1,
+    })
+    store.search('b', 'x', '量子纠缠')
+    await keptFiles(indexes, 2)
+    const fileOf = (owner: string, space: string) =>
+      join(
+        indexes,
+        `${createHash('sha256')
+          .update(JSON.stringify([owner, space]), 'utf8')
+          .digest('hex')
+          .slice(0, 32)}.json`,
+      )
+    // The header of a's space, over the passages of b's.
+    const own = await readFile(fileOf('a', 's'), 'utf8')
+    const theirs = await readFile(fileOf('b', 'x'), 'utf8')
+    await writeFile(
+      fileOf('a', 's'),
+      `${own.slice(0, own.indexOf('\n'))}\n${theirs.slice(theirs.indexOf('\n') + 1)}`,
+    )
+    const again = await MaterialStore.open(log, { indexes })
+    const hits = again.search('a', 's', '量子纠缠是什么')
+    expect(hits.map((hit) => hit.material.id)).not.toContain(secret.material.id)
+    expect(JSON.stringify(hits.map((hit) => hit.chunk.text))).not.toContain('私人笔记')
   })
 })
