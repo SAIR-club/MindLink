@@ -13,7 +13,7 @@ import {
 import type { SearchHit } from './materials.js'
 import type { ModelClient } from './model.js'
 import { glossaryIn, spellingsOf } from './terms.js'
-import { coverage, tokenize } from './tokens.js'
+import { coverage, isGeneric, tokenize } from './tokens.js'
 
 /**
  * Questions and how an answer to one is judged.
@@ -115,6 +115,28 @@ const FILLER: ReadonlySet<string> = new Set(
 )
 
 /**
+ * Common verbs, adjectives and adverbs of explaining prose (`允许`, `容易`, `许多`): they say what a term does, not the
+ * term. A blank on one tests how the sentence is worded, so it is never cut, like {@link FILLER}.
+ */
+const PLAIN_WORDS: ReadonlySet<string> = new Set(
+  (
+    '允许 容易 许多 当前 某种 某些 一些 这些 那些 这个 那个 相似 类似 相关 解决 导出 存储 包含 提供 产生 获得 具有 ' +
+    '采用 利用 保持 导致 帮助 希望 描述 给出 展示 显示 说明 讨论 介绍 回想 回顾 假设 选择 处理 应用 执行 设置 变得 ' +
+    '必须 相当 特别 简单 复杂 适合 合适 足够 更多 较大 较小 很多 显然 看看 看一下 细节 数学 有益 有效 有用 常见 ' +
+    '常用 一定 稍后 随后 接下来 最终 最初 开始 结束 继续 尝试 试图 想要 打算 建议 记住 注意到 意识到 取决于 依赖 ' +
+    '依靠 遵循 满足 构建 构造 创建 生成 返回 输出 输入 读取 加载 打印 运行 训练 测试 匪夷所思 相同 类型 形式 方式 ' +
+    '方面 结构 过程 操作 函数 变量 长度 大小 数量 程度 范围 位置 内容 信息 结果 效果 性能 能力 作用 分析 讨论 ' +
+    '研究 实践 实际 理论 基本 基础 一般 特定 具体 不同 各种 整个 全部 部分 多个 单个 每次 一次 两个 三个 如何 ' +
+    '为什么 什么 怎样 可学习 前面 后面 之前 之后 以下 以上 下一个 上一个 本例 示例 例子 证明 分别 替换 得出 基于 观察 简化 连续 比较 想想 真实 令人 编写 截然不同 ' +
+    '看起来 看一看 来自于 而不是 进一步 目前为止 演示 修改 仅仅 尽管 正如 发生 重复 多少 多少个 几个 中间 组合'
+  ).split(' '),
+)
+
+/** A word a blank never lands on: grammar, a generic word, or a plain word of explaining prose. */
+const plainWord = (word: string): boolean =>
+  FILLER.has(word) || PLAIN_WORDS.has(word) || isGeneric(word)
+
+/**
  * Markup a blank must not cut into: maths, code, links and wiki links, TeX commands, reStructuredText roles, HTML tags,
  * Obsidian tags (`#attention`). A blank there breaks the markup and tests its spelling, not the idea.
  */
@@ -129,7 +151,7 @@ const LATIN_WORD = /[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*/g
 const ACRONYM = /^[A-Z][A-Z0-9]+s?$/
 const NUMBER = /\d+(?:\.\d+)?(?:\s*(?:%|％|个|维|层|倍|次|步|轮|头|位|字节|[KMGT]B|[kKMB]\b))?/g
 const CJK = /[㐀-鿿]/u
-const GLUE = /[就才是有了要也都会能可让把被很只又再还更最非不没]/u
+const GLUE = /[就才是有了要也都会能可让把被很只又再还更最非不没它我你他她]/u
 
 interface Candidate {
   readonly text: string
@@ -155,16 +177,20 @@ const occurrences = (text: string, word: string): number => {
 const isLatin = (word: string): boolean => !CJK.test(word)
 
 /** Where a blank is cut: every place the sentence writes it, Latin ones whole and in any case. */
-export function blanked(sentence: string, blank: string): string {
-  if (!isLatin(blank)) return sentence.replaceAll(blank, '____')
+export function blanked(sentence: string, blank: string, slot = '____'): string {
+  if (!isLatin(blank)) return sentence.replaceAll(blank, slot)
   const escaped = blank.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return sentence.replace(new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'giu'), '____')
+  return sentence.replace(new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'giu'), slot)
 }
+
+/** Where the blank stands while the markup comes off: two `____` would read as one `__bold__` span between them. */
+const SLOT = '\u0001'
 
 /**
  * The words of a sentence worth blanking, each weighed by how much a learner gains from recalling it: a glossary term
  * most, then an acronym, an English technical word, a number, and a Chinese word, more when the quotes come back to
- * it. Words the focus already writes come last, because the focus is shown beside the question.
+ * it. A word the focus already writes, or another spelling left in the sentence, weighs nothing, because the focus
+ * is shown beside the question: such a word is never the blank.
  */
 function candidates(sentence: string, focus: string, quotes: string): readonly Candidate[] {
   const open = masked(sentence)
@@ -204,16 +230,17 @@ function candidates(sentence: string, focus: string, quotes: string): readonly C
     at += segment.length
     if (isWordLike !== true || !CJK.test(segment) || segment.length < 2 || segment.length > 8)
       continue
-    if (FILLER.has(segment) || !tokenize(segment).includes(segment)) {
-      // Still a blank, for a sentence with nothing better, rather than no question at all.
-      add({ text: segment, at: here, weight: 0 })
-      continue
-    }
-    // The quotes coming back to a word outside this sentence say it matters to the material.
-    const elsewhere = occurrences(quotes, segment) - occurrences(sentence, segment)
+    // Grammar and plain words are never a blank: a sentence with nothing better gives way to another one, or to none.
+    if (plainWord(segment) || !tokenize(segment).includes(segment)) continue
     // A word that starts or ends on a function character (`就要`, `有了`, `才不会`) is grammar more often than a term.
-    const glue = GLUE.test(segment.at(0) ?? '') || GLUE.test(segment.at(-1) ?? '')
-    add({ text: segment, at: here, weight: (elsewhere > 0 ? 2.5 : 1) - (glue ? 0.5 : 0) })
+    if (GLUE.test(segment.at(0) ?? '') || GLUE.test(segment.at(-1) ?? '')) continue
+    // A two-character word said once is as often a plain verb or adverb (`带来`, `依次`) as a noun: only one the quotes
+    // say again, or one a `的` leads into (`自己的查询`, `向量的内积`), is taken for a word of the material.
+    const said = occurrences(quotes, segment)
+    if (segment.length < 3 && said < 2 && sentence.charAt(here - 1) !== '的') continue
+    // The quotes coming back to a word outside this sentence say it matters to the material.
+    const elsewhere = said - occurrences(sentence, segment)
+    add({ text: segment, at: here, weight: elsewhere > 0 ? 2.5 : 1 })
   }
   const shown = answerKey(focus)
   return found.map((candidate) => {
@@ -249,6 +276,13 @@ const unbalanced = (line: string): boolean =>
  */
 const LINK_ONLY = /^\[[^\]]*\]\([^)]*\)$/u
 
+/**
+ * A cross-reference to a figure, a table, a section or an equation (`:numref:`fig_x``, `:eqref:`eq_y``). Read without
+ * markup it is gone, and the sentence around it loses its subject (`展示了使用____…`, `在中，我们…`), so a blank is
+ * never cut from such a sentence.
+ */
+const REFERENCE = /:(?:numref|ref|eqref):`/u
+
 const best = (found: readonly Candidate[]): Candidate | undefined =>
   [...found].sort(
     (left, right) =>
@@ -257,28 +291,43 @@ const best = (found: readonly Candidate[]): Candidate | undefined =>
 
 /**
  * A blank cut from one of these quotes, from the sentence nearest the focus, on the word most worth recalling. The
- * same check as {@link clozeFrom}. Deterministic: the same quotes always give the same blank.
+ * same check as {@link clozeFrom}. None when no sentence has such a word the focus does not already write: a blank on
+ * grammar or on the person's own words tests nothing. Deterministic: the same quotes always give the same blank.
  */
 export function clozeIn(focus: string, citations: readonly Citation[]): Question | undefined {
   const quotes = citations.map((citation) => citation.quote).join('\n')
+  // A hard-wrapped paragraph breaks its sentences across lines; a blank is cut from the whole sentence.
+  const read = citations.map((citation) => {
+    const sentences = proseSentences(citation.quote)
+    return {
+      citation,
+      sentences,
+      near: Math.max(0, ...sentences.map((sentence) => coverage(focus, sentence))),
+    }
+  })
+  // When the sentence nearest the focus has no blank, another sentence of a passage about as near stands in, never one
+  // of a passage about something else that came back with it.
+  const nearest = Math.max(0, ...read.map((each) => each.near))
   let chosen: { sentence: string; citation: Citation; blank: Candidate; score: number } | undefined
-  for (const citation of citations) {
-    // A hard-wrapped paragraph breaks its sentences across lines; a blank is cut from the whole sentence.
-    for (const sentence of proseSentences(citation.quote)) {
+  for (const { citation, sentences, near } of read) {
+    if (near < nearest / 2) continue
+    for (const sentence of sentences) {
       // A list or quote marker is layout, not part of the sentence the person reads back.
       const item = LIST_MARK.test(sentence.trim())
       // So is a note's block markup: a callout's type, a highlight's marks, a block id.
       const trimmed = plainBlocks(sentence.trim()).trim().replace(LIST_MARK, '')
       if (trimmed.length < 8 || trimmed.startsWith('#') || LINK_ONLY.test(trimmed)) continue
+      if (REFERENCE.test(trimmed)) continue
       // A line that is all markup (a label, a link, a formula) has no prose to blank.
       if (answerKey(masked(trimmed).replaceAll(HIDDEN, '')).length < 4) continue
       const blank = best(candidates(trimmed, focus, quotes))
-      if (blank === undefined) continue
+      // Only a word worth recalling that the focus does not already give: else another sentence, or no blank at all.
+      if (blank === undefined || blank.weight <= 0) continue
       // Near the focus first; among sentences as near, one with a word worth recalling.
       const score =
         coverage(focus, trimmed) +
         Math.min(trimmed.length, 60) / 600 +
-        0.04 * Math.min(Math.max(blank.weight, 0), 4) -
+        0.04 * Math.min(blank.weight, 4) -
         (!item && TITLE_LIKE.test(trimmed) ? TITLE_PENALTY : 0) -
         (unbalanced(trimmed) ? TITLE_PENALTY / 2 : 0)
       if (chosen === undefined || score > chosen.score) {
@@ -291,7 +340,7 @@ export function clozeIn(focus: string, citations: readonly Citation[]): Question
   return {
     kind: 'cloze',
     // Read as the sentence reads: no emphasis marks, roles or link targets around the blank.
-    prompt: `填空：${plainMarkup(blanked(sentence, blank.text), 'tex')}`,
+    prompt: `填空：${plainMarkup(blanked(sentence, blank.text, SLOT), 'tex').replaceAll(SLOT, '____')}`,
     answer: blank.text,
     citation,
   }

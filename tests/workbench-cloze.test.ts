@@ -57,7 +57,7 @@ describe('the word a blank lands on', () => {
   it('never cuts into maths, code, links or reStructuredText roles', () => {
     const blank = blankOf(
       '值向量',
-      '值$\\mathbf{v} \\in \\mathbb{R}^{d_v}$由编码器给出，如 :numref:`sec_attention`中所述。',
+      '值$\\mathbf{v} \\in \\mathbb{R}^{d_v}$由编码器给出 :cite:`Vaswani.Shazeer.Parmar.ea.2017`。',
     )
     expect(blank).toBe('编码器')
     // A line that is only markup has nothing to ask.
@@ -90,8 +90,9 @@ describe('the word a blank lands on', () => {
     const question = clozeIn('子空间表示', [citation(quote)])
     expect(question?.prompt).toMatch(/^填空：因此，.*（representation subspaces）可能是有益的。$/u)
     expect(question?.prompt).not.toMatch(/[*`\n]|:numref:/u)
+    // A sentence led by a figure reference reads without its subject once the reference is gone: never asked.
     const roleLed = clozeIn('全连接层', [citation(quote)])?.prompt
-    expect(roleLed).toMatch(/^填空：展示了使用.*____.*。$/u)
+    expect(roleLed).not.toMatch(/展示了使用/u)
     // The sentence the answer points back to is the one asked, found through its markup.
     expect(readAgain(question!)?.text).toContain(
       '子空间表示（representation subspaces）可能是有益的',
@@ -124,6 +125,55 @@ describe('the word a blank lands on', () => {
       citation('若各分量独立、均值为 0、方差为 1，那么 d 维向量的内积方差是 d。'),
     ])
     expect(question?.prompt).not.toContain(String(question?.answer))
+  })
+
+  it('never lands on a plain word when the own words already hold every term of the sentence', () => {
+    // Before: `填空：因此，____注意力机制组合使用查询、键和值的不同…` blanked `允许`.
+    const passage =
+      '在实践中，当给定相同的查询、键和值的集合时，\n我们希望模型可以基于相同的注意力机制学习到不同的行为，\n' +
+      '然后将不同的行为作为知识组合起来。\n因此，允许注意力机制组合使用查询、键和值的不同\n' +
+      '*子空间表示*（representation subspaces）可能是有益的。\n'
+    const question = clozeIn('注意力机制要用子空间表示', [citation(passage)])
+    expect(question?.answer).toBe('查询')
+    expect(question?.prompt).toBe(
+      '填空：因此，允许注意力机制组合使用____、键和值的不同子空间表示（representation subspaces）可能是有益的。',
+    )
+  })
+
+  it('takes another sentence of the passage when the nearest one has nothing worth a blank, else asks nothing', () => {
+    const plainOnly = '因此，允许注意力机制组合使用子空间表示。'
+    expect(
+      blankOf('注意力机制用子空间表示', `${plainOnly}\n多头注意力把各个头的输出拼接起来。`),
+    ).toBe('多头注意力')
+    expect(blankOf('注意力机制用子空间表示', plainOnly)).toBeUndefined()
+    // A passage about something else that came back with it does not stand in.
+    expect(
+      blankOf(
+        '注意力用查询和键的点积决定权重',
+        '注意力用查询和键的点积决定权重。',
+        '训练循环要算交叉熵损失再反向传播。',
+      ),
+    ).toBeUndefined()
+  })
+
+  it('never asks a sentence that a figure or section reference leads, which reads without its subject', () => {
+    // Before: `填空：展示了使用____来实现可学习的线性变换的多头注意力。`
+    const quote =
+      ' :numref:`fig_multi-head-attention`\n展示了使用全连接层来实现可学习的线性变换的多头注意力。\n' +
+      '在 :numref:`sec_attention`中，我们学习了注意力汇聚。\n多头注意力把各个头的输出拼接起来。\n'
+    expect(clozeIn('全连接层', [citation(quote)])?.prompt).toBe(
+      '填空：____把各个头的输出拼接起来。',
+    )
+    expect(
+      blankOf('全连接层', ' :numref:`fig_x`\n展示了使用全连接层来实现线性变换。'),
+    ).toBeUndefined()
+  })
+
+  it('shows each place the word is cut as a whole blank', () => {
+    // Before: `填空：__越大，__对应的值越重要。`, the two blanks read as one bold span between them.
+    expect(clozeIn('值', [citation('注意力权重越大，注意力权重对应的值越重要。')])?.prompt).toBe(
+      '填空：____越大，____对应的值越重要。',
+    )
   })
 
   it('is the same every time for the same quotes', () => {

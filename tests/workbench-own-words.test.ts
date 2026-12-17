@@ -84,6 +84,23 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true, maxRetries: 5 })
 })
 
+it('says a round has only blanks because no model is set, in the words every step uses', async () => {
+  const at = NOTES.indexOf(PICKED)
+  const offered = await write(WORDS, at, at + PICKED.length)
+  const { suggestions } = offered.body as unknown as Offered
+  await call('/suggestions/decide', { id: suggestions[0]!.id, action: 'accept' })
+  // Only through the API: the page asks for blanks only when no model is set.
+  const round = await call<{ questions: { question: { kind: string } }[]; notice?: string }>(
+    `${scene}/quiz/start`,
+    { space: space.id, kinds: ['choice', 'short', 'cloze'] },
+  )
+  expect(round.questions.map((asked) => asked.question.kind)).toEqual(['cloze'])
+  // Before: `模型暂时不可用，这一轮只出了填空题。`, as if a model had been set and failed.
+  expect(round.notice).toMatch(/^还没有设置模型，所以这一轮只出了填空题。/u)
+  expect(round.notice).not.toContain('暂时不可用')
+  for (const works of ['填空题', 'Anki 卡片', '“模型”页']) expect(round.notice).toContain(works)
+})
+
 it('keeps words about a picked passage as the person’s own, resting on that passage, with no model', async () => {
   const at = NOTES.indexOf(PICKED)
   // A selection that takes in the line break before it: the passage is kept without it.
