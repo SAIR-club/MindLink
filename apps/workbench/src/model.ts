@@ -163,11 +163,23 @@ const UNWATCHED_TOTAL_MS = 300_000
 /** How many turns of a long conversation the agent keeps in context. Older turns stay in the graph, not the prompt. */
 const MAX_CONTEXT_MESSAGES = 40
 
-function piFailureOf(error: unknown, aborted = false): ModelFailure {
+/** What looks like a key in a service's words, whatever key the call used. */
+const KEY_LIKE = /\b(sk|key|bearer)[-_ ]?[A-Za-z0-9._-]{8,}/gi
+
+/**
+ * A service's words with the key the call used taken out, and anything else that looks like a key. A careless
+ * service can echo the key it was sent; whatever shows or keeps its words must not repeat it.
+ */
+export function withoutKeys(text: string, apiKey?: string): string {
+  const own = apiKey === undefined || apiKey === '' ? text : text.split(apiKey).join('***')
+  return own.replace(KEY_LIKE, '***')
+}
+
+function piFailureOf(error: unknown, aborted = false, apiKey?: string): ModelFailure {
   if (aborted) {
     return new ModelFailure('timeout', '模型超时没有回应。可以重试，或换一个更快的模型。')
   }
-  const message = error instanceof Error ? error.message : String(error)
+  const message = withoutKeys(error instanceof Error ? error.message : String(error), apiKey)
   if (/timeout|timed out|abort/i.test(message)) {
     return new ModelFailure('timeout', '模型超时没有回应。可以重试，或换一个更快的模型。', message)
   }
@@ -423,6 +435,7 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
         throw piFailureOf(
           new Error(lastAssistant.errorMessage ?? '模型服务没有回应。'),
           lastAssistant.stopReason === 'aborted',
+          options.apiKey,
         )
       }
       if (lastAssistant === undefined && aborted) {
@@ -441,7 +454,7 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
     } catch (error) {
       if (stopped()) throw stoppedFailure()
       if (error instanceof ModelFailure) throw error
-      throw piFailureOf(error, aborted)
+      throw piFailureOf(error, aborted, options.apiKey)
     } finally {
       quiet(undefined)
       if (total !== undefined) clearTimeout(total)

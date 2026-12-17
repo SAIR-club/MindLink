@@ -304,6 +304,10 @@ describe('trying the model on the page', () => {
         } else if (path.startsWith('/web-page/')) {
           response.writeHead(200, { 'content-type': 'text/html' })
           response.end('<html><body>a web page</body></html>')
+        } else if (path.startsWith('/echo/')) {
+          // A careless service that repeats the key it was sent, in words no pattern recognises as one.
+          const sent = String(request.headers['authorization'] ?? '').replace(/^Bearer /u, '')
+          json(500, { error: { message: `upstream failed while using ${sent} here` } })
         } else if (path.startsWith('/broken/')) {
           json(500, { error: { message: `upstream failed for sk-secret-${'x'.repeat(12)}` } })
         } else if (path.startsWith('/hold/')) {
@@ -446,6 +450,51 @@ describe('trying the model on the page', () => {
     expect(anonymous.status).toBe(401)
     expect(seen).toHaveLength(1)
   })
+
+  it('never repeats the key in use, wherever it was configured', async () => {
+    const secret = 'zq7Tv9Lm2Np4Rx8w'
+    const echo = `${oddUrl}/echo/v1`
+    const hidden = (said: unknown): void => {
+      expect(String(said)).not.toContain(secret)
+      expect(String(said)).not.toContain(secret.slice(0, 8))
+    }
+
+    // From the environment: the settings never see that key, yet the check must not show it.
+    const fromEnvironment = remoteModel({ baseUrl: echo, model: 'from-env', apiKey: secret })
+    const environment = await ModelSettings.open(join(directory, 'env.json'), fromEnvironment)
+    const envCheck = await environment.check()
+    expect(envCheck).toMatchObject({ ok: false, problem: 'unavailable' })
+    hidden(JSON.stringify(envCheck))
+
+    // Saved in the settings file: the check that keeps the saved key, and an answer's own failure.
+    const file = join(directory, 'model.json')
+    await writeFile(file, JSON.stringify({ baseUrl: echo, model: 'saved', apiKey: secret }))
+    const saved = await ModelSettings.open(file)
+    const savedCheck = await saved.check({ baseUrl: echo, model: 'saved' })
+    expect(savedCheck).toMatchObject({ ok: false, problem: 'unavailable' })
+    hidden(JSON.stringify(savedCheck))
+    const failed = await saved.complete([{ role: 'user', content: '你好' }]).then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    expect(failed).toBeInstanceOf(ModelFailure)
+    hidden((failed as ModelFailure).message)
+    hidden((failed as ModelFailure).detail)
+
+    // Typed into the form, through the page's own route, and when saving.
+    const running = await serve(await ModelSettings.open(join(directory, 'form.json')))
+    const typed = await check(running, { baseUrl: echo, model: 'typed', apiKey: secret })
+    expect(typed.body['check']).toMatchObject({ ok: false, problem: 'unavailable' })
+    hidden(JSON.stringify(typed.body))
+    const kept = await rest(
+      running.url,
+      '/api/v1/scene/workbench/model/settings',
+      { baseUrl: echo, model: 'typed', apiKey: secret },
+      running.humanToken,
+    )
+    expect(kept.body['failure']).toMatchObject({ code: 'unavailable' })
+    hidden(JSON.stringify(kept.body))
+  }, 30_000)
 
   it('says a slow service timed out, and a silent one gave no answer', () => {
     expect(diagnose(new ModelFailure('timeout', '模型超时没有回应。'))).toMatchObject({

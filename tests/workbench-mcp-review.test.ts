@@ -229,6 +229,31 @@ describe('review tools over MCP', () => {
     }
   })
 
+  it('refuses another person’s space even when its id is written into the caller’s own records', async () => {
+    const theirs = await spaceWith(lin.token, '林的复习', NOTES)
+    // Anyone, even an agent's credential, can keep a record of their own under any key. A copy of Lin's space record
+    // in Mei's records makes Mei no owner of that space or its materials.
+    const forged = await fetch(`${service.apiUrl}/scene-records/learn/space/${theirs.space.id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${mei.agent}` },
+      body: JSON.stringify({ value: theirs.space }),
+    })
+    expect(forged.status).toBe(200)
+    const meisAgent = agent(mei.agent)
+    const read = await meisAgent.call('read_material', {
+      space: theirs.space.id,
+      material: theirs.material,
+    })
+    expect(read.isError).toBe(true)
+    expect(textOf(read)).not.toContain('注意力让每个位置')
+    const found = await meisAgent.call('search_passages', {
+      space: theirs.space.id,
+      question: '查询和键的点积决定权重',
+    })
+    expect(JSON.stringify(found.structuredContent ?? {})).not.toContain('点积')
+    expect(textOf(found)).not.toContain('点积决定权重')
+  })
+
   it('reads a material in bounded stretches', async () => {
     const { space, material } = await spaceWith(lin.token, '林的复习', NOTES)
     const linsAgent = agent(lin.agent)

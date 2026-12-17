@@ -6,6 +6,7 @@ import {
   ModelFailure,
   NoModelFailure,
   remoteModel,
+  withoutKeys,
   type ModelClient,
 } from './model.js'
 
@@ -127,9 +128,8 @@ export function diagnose(
       message: '这个地址有回应，但不是兼容 OpenAI 的接口。请检查服务地址。',
     }
   }
-  const said = (apiKey === undefined || apiKey === '' ? detail : detail.split(apiKey).join('***'))
-    .replace(/\b(sk|key|bearer)[-_ ]?[A-Za-z0-9._-]{8,}/gi, '***')
-    .slice(0, 160)
+  // The client already took its own key out (`remoteModel`); this is for a key it never had, and for the pattern.
+  const said = withoutKeys(detail, apiKey).slice(0, 160)
   return {
     problem: 'unavailable',
     message: said === '' ? '服务暂时不可用，请稍后再试。' : `服务出错了：${said}`,

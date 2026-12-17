@@ -209,20 +209,6 @@ export class MaterialStore {
     )
   }
 
-  /**
-   * Whose material a space holds, or `undefined` when it holds none or, which never happens, more than one person's.
-   * A space's id is random and kept in its person's own records, so a caller that can read the space is its person;
-   * an MCP tool, which has no actor of its own to pass, names the owner this way.
-   */
-  ownerOf(space: string): string | undefined {
-    const owners = new Set(
-      [...this.#materials.values()]
-        .filter((material) => material.space === space)
-        .map((material) => material.owner),
-    )
-    return owners.size === 1 ? [...owners][0] : undefined
-  }
-
   /** Keeps a material, or finds the one in this space with the same words and keeps nothing new. */
   add(input: {
     readonly owner: string
