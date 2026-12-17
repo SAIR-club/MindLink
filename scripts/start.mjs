@@ -296,8 +296,9 @@ serve.on('exit', (code, signal) => {
 })
 // Ctrl+C reaches the workbench by itself, and it closes the graph before it exits; this process waits for that. On
 // Windows a signal sent by Node would end it abruptly, so it is only passed on elsewhere, when sent to this process
-// alone.
-for (const name of ['SIGINT', 'SIGTERM']) {
+// alone. Closing the console window (SIGHUP) and Ctrl+Break (SIGBREAK, Windows only) reach both processes too; without
+// a listener this one would end at once and leave the workbench writing into a closed pipe.
+for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP', ...(platform === 'win32' ? ['SIGBREAK'] : [])]) {
   process.on(name, () => {
     if (platform !== 'win32') serve.kill(name)
   })

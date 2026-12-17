@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,6 +8,7 @@ import MiniSearch, { type Options } from 'minisearch'
 import type { SceneLog, SceneWrites } from '@episteme/application'
 import { chunkText, headingPaths, proseOf, type Chunk, type PageSpan } from './chunk.js'
 import type { MaterialKind, NoteLink, ParsedMaterial } from './parse.js'
+import { replaceFile } from './replace-file.js'
 import { asksFor, pageKind, sectionKind, type SectionKind } from './sections.js'
 import { counterparts, glossaryWords, sharedWords, TERM_PREFIX } from './terms.js'
 import { isGeneric, tokenize } from './tokens.js'
@@ -971,7 +972,7 @@ export class MaterialStore {
       encoding: 'utf8',
       mode: 0o600,
     })
-    await rename(partial, file)
+    await replaceFile(partial, file)
   }
 
   /** Deletes a space's kept index, and any write of it still to come, once material of the space is gone. */

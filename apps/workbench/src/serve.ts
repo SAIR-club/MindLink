@@ -261,8 +261,11 @@ try {
       .then(() => process.exit(0))
       .catch(() => process.exit(1))
   }
-  process.on('SIGINT', stop)
-  process.on('SIGTERM', stop)
+  // Ctrl+C, a stop request, and the terminal going away. On Windows closing the console window arrives as SIGHUP,
+  // with a few seconds before Windows ends the process, and Ctrl+Break as SIGBREAK; without a listener either one
+  // ends it at once, before the indexes are written.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, stop)
+  if (process.platform === 'win32') process.on('SIGBREAK', stop)
   // The desktop app holds this process's input open while it runs. When the app goes away, even by crashing, the
   // input closes and the service stops with it instead of keeping the graph locked.
   if (process.env['EPISTEME_EXIT_WITH_STDIN'] === '1') {
@@ -279,6 +282,15 @@ try {
   }
   if (error instanceof EmbeddingSettingsError) {
     process.stderr.write(`语义检索的设置有误，服务没有启动：\n  ${error.message}\n`)
+    process.exit(1)
+  }
+  const { code, syscall } = error as NodeJS.ErrnoException
+  if (syscall === 'listen' && (code === 'EADDRINUSE' || code === 'EACCES')) {
+    // EACCES: on Windows, Hyper-V and WSL reserve ranges of ports that no program may listen on.
+    process.stderr.write(
+      `端口 ${port} ${code === 'EADDRINUSE' ? '已经被另一个程序占用' : '不能使用（在 Windows 上，它可能在系统保留的端口范围里）'}。\n` +
+        '换一个端口再启动，例如：--port 4323\n',
+    )
     process.exit(1)
   }
   if (!(error instanceof GraphLockedError)) throw error

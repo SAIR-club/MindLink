@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import {
   budgeted,
@@ -9,6 +9,7 @@ import {
   withoutKeys,
   type ModelClient,
 } from './model.js'
+import { replaceFile } from './replace-file.js'
 
 /**
  * The model the person chose on the page, kept in a small file beside the graph, and a client that follows it.
@@ -377,6 +378,6 @@ export class ModelSettings implements ModelClient {
     await writeFile(temporary, `${JSON.stringify(saved, null, 2)}\n`, { mode: 0o600 })
     // Windows does not apply the mode; the file then keeps its folder's permissions.
     await chmod(temporary, 0o600).catch(() => undefined)
-    await rename(temporary, this.file)
+    await replaceFile(temporary, this.file)
   }
 }
