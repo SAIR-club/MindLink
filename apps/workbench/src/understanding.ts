@@ -2,15 +2,19 @@ import { randomUUID } from 'node:crypto'
 import type { HostItem, Proposal, SceneView, SceneWrites, Turn } from '@episteme/application'
 import type { SceneRoute, SceneRouteContext } from '@episteme/service'
 import {
+  citationsOf,
   relevant,
   type Answer,
+  type Citation,
   type ElsewhereUnderstanding,
   type RecalledUnderstanding,
 } from './answer.js'
 import { placeAt } from './chunk.js'
+import { clozeCues, excerptOf } from './excerpt.js'
 import { buildExportNotes } from './export-notes.js'
 import type { MaterialStore, SearchHit } from './materials.js'
 import { ModelFailure, type ModelClient } from './model.js'
+import { clozeIn } from './practice.js'
 import {
   ANSWER_PREFIX,
   openSpaceOf,
@@ -34,6 +38,11 @@ import { coverage } from './tokens.js'
 
 const ORIGIN_PREFIX = 'origin/'
 const CHALLENGE_PREFIX = 'challenge/'
+/**
+ * When the person saved words of their own straight into a space. Such a node comes from no suggestion, so no review
+ * records when it was confirmed: saving it was the confirmation, and the page records the moment here.
+ */
+const SAVED_PREFIX = 'saved/'
 export const CANDIDATE_REF = 'cand:'
 export const REQUESTED_BY = 'workbench'
 export const MAX_WORDS = 400
@@ -304,6 +313,49 @@ export function quotesOf(view: SceneView, node: HeldNode): readonly Answer['cita
   return [...counted.values()]
     .sort((a, b) => b.count - a.count)
     .map(({ citation }, index) => ({ ...citation, n: index + 1 }))
+}
+
+/**
+ * What a practice question on a held item is cut from: the quotes it rests on, else what the material says about its
+ * words. The quiz, the Anki export and the Markdown export all read an item's passage here.
+ */
+export function groundOf(
+  view: SceneView,
+  store: MaterialStore,
+  actor: string,
+  space: string,
+  node: HeldNode,
+): readonly Citation[] {
+  const quoted = quotesOf(view, node)
+  if (quoted.length > 0) return quoted
+  return citationsOf(relevant(store.search(actor, space, node.label, 3)))
+}
+
+/**
+ * The part of an item's grounds its quiz question is cut from, narrowed to the sentences an Anki card shows, with the
+ * line and section of where they start. Undefined when there is nothing to quote.
+ */
+function passageOf(label: string, quotes: readonly Citation[]): Citation | undefined {
+  const cloze = clozeIn(label, quotes)
+  const citation = cloze?.citation ?? quotes[0]
+  if (citation === undefined) return undefined
+  const cues =
+    typeof cloze?.answer === 'string'
+      ? clozeCues(cloze.prompt, cloze.answer, label)
+      : { about: label }
+  const excerpt = excerptOf(citation.quote, cues, { math: 'text', neighbours: 'one' })
+  if (excerpt === undefined) return citation
+  const start = citation.start + excerpt.start
+  const section = sectionAt(citation, start)
+  const { section: _, ...rest } = citation
+  return {
+    ...rest,
+    start,
+    end: citation.start + excerpt.end,
+    line: citation.line + (citation.quote.slice(0, excerpt.start).match(/\n/gu)?.length ?? 0),
+    ...(section === undefined ? {} : { section }),
+    quote: excerpt.text,
+  }
 }
 
 const HEADING = /^#{1,6}[ \t]+(.+?)[ \t#]*$/gmu
@@ -1701,7 +1753,7 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
       if (node === undefined) refuse('unknown_node', '这个空间里没有这条理解。')
       return { node, trail: trailOf(view, node, nodes) }
     }),
-    route('GET', '/understanding/export', ({ view, writes, query }) => {
+    route('GET', '/understanding/export', async ({ view, writes, query }) => {
       const space = spaceOf(view, required(query, 'space'))
       const decided = new Map(
         view
@@ -1710,12 +1762,30 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
           .map(({ suggestionId, decidedAt }) => [suggestionId, decidedAt]),
       )
       const nodes = heldNodes(view, space.id)
-      const confirmedAt = new Map<string, number>()
-      for (const node of nodes) {
-        const at = decided.get(node.fromSuggestion ?? '')
+      const confirmedAt = new Map<string, number | true>()
+      const grounds = new Map<string, Citation>()
+      const own = nodes.filter((node) => node.author === writes.actor)
+      for (const node of own) {
+        const at =
+          node.fromSuggestion === undefined
+            ? // Saved by the person: confirmed, at the time the page recorded if it did (older saves have none).
+              (view.records.get(`${SAVED_PREFIX}${node.nodeId}`)?.at ?? true)
+            : decided.get(node.fromSuggestion)
         if (at !== undefined) confirmedAt.set(node.nodeId, at)
       }
+      // An item that quotes nothing gets the passage its quiz question is cut from, as on its Anki card.
+      const bare = own.filter(
+        (node) => node.origin?.passage === undefined && node.excerpt === undefined,
+      )
+      if (bare.length > 0) {
+        const store = await materialsOf(writes)
+        for (const node of bare) {
+          const ground = passageOf(node.label, groundOf(view, store, writes.actor, space.id, node))
+          if (ground !== undefined) grounds.set(node.nodeId, ground)
+        }
+      }
       return buildExportNotes({
+        grounds,
         spaceName: space.name,
         exportedAt: now(),
         actor: writes.actor,
@@ -1725,6 +1795,23 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
         // The scene can read cited items; display names live in /me. These hints only label citations already held.
         authorName: (id) => query.get(`author.${id}`)?.trim().slice(0, 200) || undefined,
       })
+    }),
+    // The page saved the person's own words into a space through the API's node route: keep when, once.
+    route('POST', '/understanding/saved', async ({ view, writes, body }) => {
+      const space = spaceOf(view, text(body, 'space'))
+      const id = text(body, 'node')
+      const node = heldNodes(view, space.id).find((candidate) => candidate.nodeId === id)
+      if (
+        node === undefined ||
+        node.author !== writes.actor ||
+        node.fromSuggestion !== undefined ||
+        node.adoptedFrom !== undefined
+      ) {
+        refuse('unknown_node', '这个空间里没有你直接保存的这条理解。')
+      }
+      const key = `${SAVED_PREFIX}${id}`
+      const kept = view.records.get(key) ?? (await view.records.put(key, { space: space.id }))
+      return { savedAt: kept.at }
     }),
     route('POST', '/candidates', fromAnswer),
     route('POST', '/candidates/turn', fromTurn),

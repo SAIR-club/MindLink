@@ -1,4 +1,5 @@
 import { EDGE } from '@episteme/domain-learn'
+import type { Citation } from './answer.js'
 import { plainMarkup } from './excerpt.js'
 import { sectionKind } from './sections.js'
 import type { HeldNode, Topic } from './understanding.js'
@@ -13,7 +14,10 @@ interface ExportInput {
   readonly exportedAt: number
   readonly actor: string
   readonly nodes: readonly HeldNode[]
-  readonly confirmedAt: ReadonlyMap<string, number>
+  /** When each own item was confirmed, or `true` for one confirmed at a time nothing recorded. */
+  readonly confirmedAt: ReadonlyMap<string, number | true>
+  /** The passage an own item that quotes nothing is practised from, found as the quiz finds it, cut to what to show. */
+  readonly grounds?: ReadonlyMap<string, Citation>
   readonly threadTitle: (thread: string) => string | undefined
   readonly authorName: (author: string) => string | undefined
 }
@@ -21,6 +25,23 @@ interface ExportInput {
 const iso = (at: number): string => new Date(at).toISOString()
 const day = (at: number): string => iso(at).slice(0, 10)
 const topicTitle = (topic: Topic): string => topic.section ?? topic.title
+
+/** The extensions a material is imported with (see `parse.ts`). */
+const MATERIAL_EXTENSION = /\.(?:md|markdown|txt|text|pdf)$/iu
+
+/**
+ * A topic hub's file name. A whole material is named by its path in the imported folder (`d2l/注意力.md`): its
+ * extension goes, and its folders stay readable as `d2l-注意力` instead of running together. No `.` or `..` survives.
+ */
+function hubLabel(topic: Topic): string {
+  if (topic.section !== undefined) return topic.section
+  return topic.title
+    .split(/[\\/]+/u)
+    .map((part) => part.trim())
+    .filter((part) => part !== '' && part !== '.' && part !== '..')
+    .join('-')
+    .replace(MATERIAL_EXTENSION, '')
+}
 
 /** Headings every chapter repeats. As topics they say nothing, so what is under them goes to the material's topic. */
 const boilerplate = (section: string): boolean => sectionKind(section) !== undefined
@@ -40,10 +61,20 @@ function cleanTopic(topic: Topic): Topic {
     : { materialId: topic.materialId, title, section }
 }
 
-/** A note's topics, cleaned, each once. */
-function topicsOf(node: HeldNode): Topic[] {
+/** A note's topics, cleaned, each once. An item learned from no answer takes the part its passage is in. */
+function topicsOf(node: HeldNode, ground?: Citation): Topic[] {
   const seen = new Set<string>()
-  return node.topics.map(cleanTopic).filter((topic) => {
+  const topics =
+    node.topics.length > 0 || ground === undefined
+      ? node.topics
+      : [
+          {
+            materialId: ground.materialId,
+            title: ground.title,
+            ...(ground.section === undefined ? {} : { section: ground.section }),
+          },
+        ]
+  return topics.map(cleanTopic).filter((topic) => {
     const key = JSON.stringify([topic.materialId, topic.section ?? null])
     if (seen.has(key)) return false
     seen.add(key)
@@ -117,6 +148,7 @@ function earlierWordings(node: HeldNode, byId: ReadonlyMap<string, HeldNode>): H
  */
 export function buildExportNotes(input: ExportInput): NotesExport {
   const { actor, spaceName, nodes, exportedAt, confirmedAt, threadTitle, authorName } = input
+  const grounds = input.grounds ?? new Map<string, Citation>()
   const included = nodes.filter((node) => node.author === actor || node.adoptedFrom !== undefined)
   const byId = new Map(included.map((node) => [node.nodeId, node]))
   const noteTitles = new Set<string>()
@@ -129,13 +161,13 @@ export function buildExportNotes(input: ExportInput): NotesExport {
   const topics = new Map<string, { topic: Topic; title: string; notes: Set<string> }>()
   for (const { node, title } of notes) {
     if (node.author !== actor) continue
-    for (const topic of topicsOf(node)) {
+    for (const topic of topicsOf(node, grounds.get(node.nodeId))) {
       const key = JSON.stringify([topic.materialId, topic.section ?? null])
       let hub = topics.get(key)
       if (hub === undefined) {
         hub = {
           topic,
-          title: uniqueTitle(topicTitle(topic), topicTitles, '主题'),
+          title: uniqueTitle(hubLabel(topic), topicTitles, '主题'),
           notes: new Set(),
         }
         topics.set(key, hub)
@@ -149,8 +181,12 @@ export function buildExportNotes(input: ExportInput): NotesExport {
     const key = nameKey(title)
     return key === 'readme' || topicTitles.has(key) ? `[[理解/${title}]]` : `[[${title}]]`
   }
-  const confirmation = (node: HeldNode): number | undefined =>
+  const confirmed = (node: HeldNode): number | true | undefined =>
     node.author === actor ? confirmedAt.get(node.nodeId) : node.adoptedFrom?.at
+  const confirmation = (node: HeldNode): number | undefined => {
+    const at = confirmed(node)
+    return at === true ? undefined : at
+  }
 
   const files: { path: string; text: string }[] = [
     {
@@ -165,17 +201,18 @@ export function buildExportNotes(input: ExportInput): NotesExport {
     },
   ]
   for (const { node, title } of notes) {
-    const at = confirmation(node)
+    const at = confirmed(node)
     const own = node.author === actor
-    const noteTopics = own ? topicsOf(node) : []
+    const ground = own ? grounds.get(node.nodeId) : undefined
+    const noteTopics = own ? topicsOf(node, ground) : []
     const source = [...new Set(noteTopics.map((topic) => topic.title))]
     const frontmatter = [
       '---',
       `id: ${JSON.stringify(node.nodeId)}`,
-      // A directly saved note can have no review in the scene view.
-      `confirmed: ${at === undefined ? 'null' : iso(at)}`,
+      // A field that is not known is left out, never written as null.
+      ...(at === undefined ? [] : [`confirmed: ${at === true ? 'true' : iso(at)}`]),
       `topics: ${JSON.stringify([...new Set(noteTopics.map(topicTitle))])}`,
-      `source: ${JSON.stringify(source)}`,
+      ...(source.length === 0 ? [] : [`source: ${JSON.stringify(source)}`]),
       ...(node.conflict ? ['conflict: true'] : []),
       ...(own ? [] : [`from: ${JSON.stringify(authorName(node.author) ?? '另一位用户')}`]),
       '---',
@@ -187,7 +224,7 @@ export function buildExportNotes(input: ExportInput): NotesExport {
     const origins = [
       ...(conversation === undefined ? [] : [`对话《${paragraph(conversation)}》`]),
       ...source.map((name) => {
-        const picked = node.origin?.passage
+        const picked = node.origin?.passage ?? ground
         const where =
           picked?.title !== name
             ? ''
@@ -199,7 +236,8 @@ export function buildExportNotes(input: ExportInput): NotesExport {
     ]
     // A citation carries the published wording. Its author's underlying quote and conversation stay with the author.
     // Words about a passage the person picked quote that passage: the words themselves are the note above.
-    const quote = own ? (node.origin?.passage?.quote ?? node.excerpt) : undefined
+    // An item that quotes nothing shows the passage its quiz question is cut from.
+    const quote = own ? (node.origin?.passage?.quote ?? node.excerpt ?? ground?.quote) : undefined
     if (origins.length > 0 || quote !== undefined) {
       sections.push('## 来源')
       if (quote !== undefined)

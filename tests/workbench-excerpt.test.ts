@@ -238,17 +238,15 @@ describe('Markdown export topics', () => {
     const files = new Map(result.files.map(({ path, text }) => [path, text]))
     const topics = [...files.keys()].filter((path) => path.startsWith('主题/')).sort()
     expect(topics).toEqual([
-      '主题/多头注意力.md.md',
-      '主题/注意力评分函数.md.md',
+      '主题/多头注意力.md',
+      '主题/注意力评分函数.md',
       '主题/缩放点积注意力.md',
     ])
     expect(files.get('主题/缩放点积注意力.md')).toBe('# 缩放点积注意力\n\n- [[点积要缩放]]\n')
-    expect(files.get('主题/注意力评分函数.md.md')).toBe(
+    expect(files.get('主题/注意力评分函数.md')).toBe(
       '# 注意力评分函数.md\n\n- [[小结一]]\n- [[总结]]\n',
     )
-    expect(files.get('主题/多头注意力.md.md')).toBe(
-      '# 多头注意力.md\n\n- [[小结二]]\n- [[练习题]]\n',
-    )
+    expect(files.get('主题/多头注意力.md')).toBe('# 多头注意力.md\n\n- [[小结二]]\n- [[练习题]]\n')
     expect(files.get('理解/练习题.md')).toContain('topics: ["多头注意力.md"]')
     expect(files.get('理解/点积要缩放.md')).toContain('topics: ["缩放点积注意力"]')
   })
