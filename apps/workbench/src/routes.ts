@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import type { SceneView, SceneWrites, Thread, Turn } from '@episteme/application'
 import type { SceneRoute, SceneRouteContext } from '@episteme/service'
-import { answerFrom, answerText, citationsOf, relevant, type Answer } from './answer.js'
+import {
+  answerFrom,
+  answerText,
+  citationsOf,
+  relevant,
+  type Answer,
+  type Citation,
+} from './answer.js'
 import {
   agentTools,
   clearRewind,
@@ -31,7 +38,7 @@ import {
 } from './evidence.js'
 import { learningRoutes } from './learning.js'
 import { materialTools } from './material-tools.js'
-import { MaterialStore, type SearchHit } from './materials.js'
+import { MaterialAccess, type MaterialStore, type SearchHit } from './materials.js'
 import {
   ModelFailure,
   NoModelFailure,
@@ -288,6 +295,34 @@ async function topicShiftOf(model: ModelClient, view: SceneView, thread: Thread,
 const NO_MODEL_PASSAGES = 5
 
 /**
+ * The passages a question finds in a space, as the ask route reads them before any model sees them: the space's own
+ * search, then only the ones on topic. Only a real follow-up borrows the previous question (`previous`): a new topic
+ * must answer as a new question, even when the conversation happens to be about material the space already holds.
+ */
+export function passagesFor(
+  store: MaterialStore,
+  owner: string,
+  space: string,
+  question: string,
+  previous: () => string | undefined = () => undefined,
+): readonly SearchHit[] {
+  let hits = store.search(owner, space, question)
+  const followUp = /^(为什么|为何|怎么|如何|继续|然后呢|还有呢|这个|那个|它|[?？]+)/u.test(
+    question.trim(),
+  )
+  if (followUp && relevant(hits).length === 0) {
+    const earlier = previous()
+    if (earlier !== undefined) hits = store.search(owner, space, `${earlier}\n${question}`)
+  }
+  return onTopic(question, hits, store.rarity(owner, space))
+}
+
+/** What the person can read when no answer is written: the passages that clear the bar, best first, numbered. */
+export function foundPassages(hits: readonly SearchHit[]): readonly Citation[] {
+  return citationsOf(relevant(hits).slice(0, NO_MODEL_PASSAGES))
+}
+
+/**
  * Why a question went unanswered with no model set, what works without one, and how to set one. On a shared
  * service the page cannot set the model, so it says who can.
  */
@@ -310,6 +345,8 @@ export interface WorkbenchRouteOptions {
   readonly saveFlow?: (flow: Workflow) => Promise<void>
   /** Lets the person choose the model on the page. `model` should then be this same object. */
   readonly modelSettings?: ModelSettings
+  /** The material store, shared with the MCP tools that read it. A new one unless the profile passes its own. */
+  readonly materials?: MaterialAccess
 }
 
 /** The routes over one graph. Make one set per service: its material store belongs to that graph's connection. */
@@ -332,11 +369,8 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
   const library = options.library ?? BUILT_IN_LIBRARY
   const problems = libraryProblems(library)
   if (problems.length > 0) throw new Error(`Invalid learning library: ${problems.join('; ')}`)
-  let opened: Promise<MaterialStore> | undefined
-  const materialsOf = (writes: SceneWrites): Promise<MaterialStore> => {
-    opened ??= MaterialStore.open(writes.log('materials'))
-    return opened
-  }
+  const access = options.materials ?? new MaterialAccess()
+  const materialsOf = (writes: SceneWrites): Promise<MaterialStore> => access.of(writes)
 
   /** Indexes the caller's spaces they can still ask in, in the background. */
   const warmFor = (view: SceneView, writes: SceneWrites, store: MaterialStore): Promise<void> => {
@@ -526,19 +560,15 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         },
       }
     }
-    let hits: SearchHit[] = [...store.search(writes.actor, space.id, question)]
-    // Only a real follow-up borrows the previous question. A new topic must answer as a new question, even
-    // when the conversation happens to be about material the space already holds.
-    const followUp = /^(为什么|为何|怎么|如何|继续|然后呢|还有呢|这个|那个|它|[?？]+)/u.test(
-      question.trim(),
-    )
-    if (followUp && relevant(hits).length === 0) {
-      const previous = earlier.findLast((candidate) => candidate.speaker === 'learner')
-      if (previous !== undefined) {
-        hits = [...store.search(writes.actor, space.id, `${previous.text}\n${question}`)]
-      }
-    }
-    hits = [...onTopic(question, hits, store.rarity(writes.actor, space.id))]
+    const hits = [
+      ...passagesFor(
+        store,
+        writes.actor,
+        space.id,
+        question,
+        () => earlier.findLast((candidate) => candidate.speaker === 'learner')?.text,
+      ),
+    ]
     const recalled = await recalledFor(view, space.id, question)
     let answer: Answer
     try {
@@ -613,7 +643,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       if (!(error instanceof ModelFailure)) throw error
       if (error instanceof NoModelFailure) {
         // The passages were found without a model: the person can still read the source, never as an answer.
-        const passages = citationsOf(relevant(hits).slice(0, NO_MODEL_PASSAGES))
+        const passages = foundPassages(hits)
         return {
           thread: threadId,
           turn: turn.id,

@@ -8,12 +8,14 @@ import { agentSessionRoutes } from './agent-sessions.js'
 import type { AgentEnvironment, Agents } from './agents.js'
 import { BUILT_IN_LIBRARY, type Library, type Workflow } from './blocks.js'
 import { hostLearningTools } from './host-learning.js'
+import { MaterialAccess } from './materials.js'
 import type { ModelClient } from './model.js'
 import type { ModelSettings } from './model-settings.js'
 import type { WorkflowCatalog } from './project/index.js'
 import { projectTools } from './project/mcp.js'
 import { projectRoutes } from './project/routes.js'
 import { checkFiling } from './requests.js'
+import { reviewTools } from './review-tools.js'
 import { workbenchRoutes } from './routes.js'
 import { builtinRegistry, type RegistryProvider } from './skills/index.js'
 import { workflowTools } from './skills/mcp.js'
@@ -108,6 +110,8 @@ export function workbenchProfile(options: {
   readonly agentEnvironment?: AgentEnvironment
 }): SceneProfile {
   const registry = options.registry ?? builtinRegistry
+  // One store for the routes and the review tools: only a route can open it, and the tools read the same one.
+  const materials = new MaterialAccess()
   // The project feature (L1) cannot see the flow library (L2), so it is handed the flows instead.
   const workflows: WorkflowCatalog = async (ports) =>
     (await registry(ports))
@@ -122,7 +126,7 @@ export function workbenchProfile(options: {
     seed: BLANK_TOPIC,
     scene: workbenchScene,
     routes: [
-      ...workbenchRoutes(options),
+      ...workbenchRoutes({ ...options, materials }),
       ...(options.agents === undefined ? [] : agentRoutes(options.agents)),
       ...(options.agentEnvironment === undefined
         ? []
@@ -138,6 +142,7 @@ export function workbenchProfile(options: {
       ...projectTools(workflows),
       ...workflowTools({ registry }),
       ...skillReadTools,
+      ...reviewTools(materials),
     ],
   }
 }
