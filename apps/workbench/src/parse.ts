@@ -30,6 +30,8 @@ export interface ParsedMaterial {
    * line; a note's front matter `title`, else its first top heading. {@link materialTitle} falls back to the file name.
    */
   readonly title?: string
+  /** Set only when a text file was not UTF-8 and was converted from this; the text is UTF-8 like any other. */
+  readonly encoding?: TextEncoding
 }
 
 /**
@@ -57,17 +59,73 @@ const KINDS: Readonly<Record<string, MaterialKind>> = {
   pdf: 'pdf',
 }
 
-function decode(bytes: Uint8Array): string {
-  let text: string
-  try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-  } catch {
-    throw new MaterialRefusal('not_utf8', '这个文件不是 UTF-8 编码的文本。请先转换编码再上传。')
+/** How a text file was read, when it was not UTF-8: Notepad's "Unicode" and PowerShell 5 save UTF-16, older notes GBK. */
+export type TextEncoding = 'UTF-16LE' | 'UTF-16BE' | 'GB18030'
+
+/** Of a GB18030 reading's visible characters, at least this share must be Chinese, ASCII or common punctuation. */
+const MIN_PLAIN_SHARE = 0.95
+
+/**
+ * Characters a Chinese note is made of: ASCII, Latin-1's signs (`·`, `×`, `°`), Greek and Cyrillic letters, general
+ * punctuation (`“”`, `—`, `…`), numbers, arrows, maths, box drawing and shapes, CJK punctuation, kana, bopomofo, the
+ * unified ideographs with extension A, and full-width forms. GB18030 maps almost any byte run to some character, so
+ * bytes that read as mostly something else were never a GBK note.
+ */
+const PLAIN =
+  /[\t\n\r\x20-\x7e\u00a0-\u00ff\u0391-\u03c9\u0401-\u0451\u2010-\u203b\u2100-\u22ff\u2460-\u26ff\u3000-\u312f\u3400-\u4dbf\u4e00-\u9fff\ufe30-\ufe4f\uff00-\uffef]/u
+
+function readsAsChineseText(text: string): boolean {
+  let visible = 0
+  let plain = 0
+  for (const character of text) {
+    if (/\s/u.test(character)) continue
+    visible += 1
+    if (PLAIN.test(character)) plain += 1
   }
-  if (text.includes('\0')) {
+  return visible > 0 && plain / visible >= MIN_PLAIN_SHARE
+}
+
+function strictly(encoding: string, bytes: Uint8Array): string | undefined {
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Reads a text file's bytes: UTF-16 by its byte order mark, else UTF-8 (a mark dropped), else GB18030 when the bytes
+ * read cleanly as it and come out as Chinese text. No other encoding is guessed. `encoding` is set only when the file
+ * was not UTF-8, so the person can be told it was converted.
+ */
+function decode(bytes: Uint8Array): { text: string; encoding?: TextEncoding } {
+  let text: string | undefined
+  let encoding: TextEncoding | undefined
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = 'UTF-16LE'
+  else if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = 'UTF-16BE'
+  if (encoding !== undefined) {
+    text = strictly(encoding.toLowerCase(), bytes)
+  } else {
+    text = strictly('utf-8', bytes)
+    if (text === undefined) {
+      const gb = strictly('gb18030', bytes)
+      if (gb !== undefined && readsAsChineseText(gb)) {
+        text = gb
+        encoding = 'GB18030'
+      }
+    }
+  }
+  // Outside UTF-16 a NUL byte is never text, so such a file is refused as binary rather than as an encoding.
+  if (text === undefined && (encoding !== undefined || !bytes.includes(0))) {
+    throw new MaterialRefusal(
+      'not_utf8',
+      '读不出这个文件的文字编码。支持 UTF-8、UTF-16（带 BOM）和 GBK；请另存为 UTF-8 再上传。',
+    )
+  }
+  if (text === undefined || text.includes('\0')) {
     throw new MaterialRefusal('not_text', '这个文件看起来是二进制文件，不是文本。')
   }
-  return canonicalText(text)
+  return { text: canonicalText(text), ...(encoding === undefined ? {} : { encoding }) }
 }
 
 interface PdfData {
@@ -262,10 +320,11 @@ export async function parseMaterial(fileName: string, bytes: Uint8Array): Promis
     throw new MaterialRefusal('too_large', '文件超过 20 MB。请拆分后再上传。')
   }
   if (kind === 'pdf') return readPdf(bytes)
-  const decoded = decode(bytes)
+  const { text: decoded, encoding } = decode(bytes)
+  const read = encoding === undefined ? {} : { encoding }
   if (kind === 'text') {
     if (decoded.trim() === '') throw new MaterialRefusal('empty', '这个文件没有内容。')
-    return { kind, text: decoded }
+    return { kind, text: decoded, ...read }
   }
   const { text, links } = readObsidianNote(decoded)
   if (text.trim() === '') throw new MaterialRefusal('empty', '这个文件没有内容。')
@@ -275,6 +334,7 @@ export async function parseMaterial(fileName: string, bytes: Uint8Array): Promis
     text,
     ...(links.length > 0 ? { links } : {}),
     ...(title === undefined ? {} : { title }),
+    ...read,
   }
 }
 

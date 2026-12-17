@@ -920,6 +920,8 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         return {
           id: material.id,
           duplicate,
+          // Named only when the file was converted, so the page can say how it was read.
+          ...(parsed.encoding === undefined ? {} : { encoding: parsed.encoding }),
           materials: store.list(writes.actor, space.id),
         }
       },
@@ -934,7 +936,11 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         const store = await materialsOf(writes)
         const material = await store.replace(writes.actor, text(body, 'id'), parsed)
         if (material === undefined) refuse('unknown_material', '这份材料不存在或已被删除。')
-        return { id: material.id, version: material.version }
+        return {
+          id: material.id,
+          version: material.version,
+          ...(parsed.encoding === undefined ? {} : { encoding: parsed.encoding }),
+        }
       },
       MAX_UPLOAD_BODY,
     ),

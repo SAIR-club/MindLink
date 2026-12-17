@@ -741,13 +741,15 @@ button:disabled {
   background: var(--red);
 }
 
-.upload-refusals {
+.upload-refusals,
+.upload-converted {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.upload-refused-title {
+.upload-refused-title,
+.upload-converted-title {
   color: var(--ink);
 }
 

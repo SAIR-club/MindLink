@@ -17,6 +17,7 @@ import {
 import { messageOf } from './turnLinks.js'
 import {
   COMPACT_FROM,
+  convertedLine,
   importable,
   progressLine,
   READ_AHEAD,
@@ -43,6 +44,8 @@ interface UploadStep {
   readonly title: string
   readonly state: UploadState
   readonly reason?: string
+  /** How the file was read, when it was not UTF-8. */
+  readonly converted?: string
 }
 
 const STEP_LABEL: Readonly<Record<UploadStep['state'], string>> = {
@@ -215,9 +218,15 @@ export function MaterialsPage(props: {
           async ({ title }, content, index) => {
             let step: UploadStep
             try {
-              const { duplicate } = await api.uploadRead(space.id, title, await content)
+              const { duplicate, encoding } = await api.uploadRead(space.id, title, await content)
+              const converted = encoding === undefined ? undefined : convertedLine(encoding)
               if (duplicate && !several) setNote(`“${title}”的内容已经在这个空间里了。`)
-              step = { title, state: duplicate ? 'duplicate' : 'kept' }
+              else if (converted !== undefined && !several) setNote(`“${title}”${converted}。`)
+              step = {
+                title,
+                state: duplicate ? 'duplicate' : 'kept',
+                ...(converted === undefined ? {} : { converted }),
+              }
               if (!duplicate) setAdded(true)
             } catch (error: unknown) {
               // One file is refused on its own; the rest of a folder still goes in.
@@ -438,6 +447,17 @@ export function MaterialsPage(props: {
               ))}
           </ul>
         )}
+      {!uploading && steps.some((step) => step.converted !== undefined) && (
+        <ul className="upload-converted">
+          {steps
+            .filter((step) => step.converted !== undefined)
+            .map((step) => (
+              <li key={step.title} className="hint">
+                <span className="upload-converted-title">{step.title}</span> {step.converted}
+              </li>
+            ))}
+        </ul>
+      )}
       {note !== undefined && <p className="hint">{note}</p>}
       {added && !uploading && props.onAsk !== undefined && (
         <p className="hint" role="status">
@@ -585,7 +605,10 @@ export function MaterialsPage(props: {
           event.target.value = ''
           if (file === undefined || id === undefined) return
           guard(async () => {
-            await api.replace(id, file)
+            const { encoding } = await api.replace(id, file)
+            setNote(
+              encoding === undefined ? undefined : `“${file.name}”${convertedLine(encoding)}。`,
+            )
             await props.onChanged()
           })
         }}
