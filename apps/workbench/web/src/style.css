@@ -5520,3 +5520,42 @@ li[data-status="skipped"] > span:first-child {
 .quiz-source {
   margin: 8px 0;
 }
+
+/* Long words, links and formulas wrap instead of pushing the page sideways on a phone. */
+.quiz .exercise,
+.quiz-result,
+.quiz-source blockquote {
+  overflow-wrap: anywhere;
+}
+
+.quiz .options label {
+  display: flex;
+  align-items: baseline;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+/* Which keys answer and move on: only where there is a keyboard and a mouse, never on a phone. */
+.quiz-keys {
+  display: none;
+  margin-top: 8px;
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+@media (pointer: fine) {
+  .quiz-keys {
+    display: block;
+  }
+}
+
+@media (pointer: coarse) {
+  .quiz .options label {
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .quiz .decisions button {
+    min-height: 40px;
+  }
+}

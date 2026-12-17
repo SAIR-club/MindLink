@@ -17,6 +17,7 @@ import {
   type WorkflowInfo,
 } from './api.js'
 import { AgentTurn, MarkdownPreview, LearnerTurn } from './Turns.js'
+import { optionForKey, sendsAnswer } from './quizKeys.js'
 import { messageOf } from './turnLinks.js'
 
 /** A plan on the page, and what the record says so far. The shelf's list of plans is in PlanShelf. */
@@ -515,15 +516,51 @@ export function QuestionForm(props: {
   onAnswer: (text: string) => void
   onSkip: () => void
   skipLabel?: string
+  /** Put the cursor in the answer, or on the first option, as soon as the question shows. */
+  focusOnShow?: boolean
 }) {
-  const { question } = props
+  const { question, focusOnShow } = props
   const [draft, setDraft] = useState('')
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (focusOnShow === true) form.current?.querySelector<HTMLElement>('textarea, input')?.focus()
+  }, [focusOnShow])
+  const send = (): void => {
+    if (draft.trim() !== '' && !props.working) props.onAnswer(draft.trim())
+  }
   return (
     <form
+      ref={form}
       className="control-form"
       onSubmit={(event) => {
         event.preventDefault()
-        if (draft.trim() !== '' && !props.working) props.onAnswer(draft.trim())
+        send()
+      }}
+      onKeyDown={(event) => {
+        const press = {
+          key: event.key,
+          shiftKey: event.shiftKey,
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          altKey: event.altKey,
+          isComposing: event.nativeEvent.isComposing,
+          keyCode: event.keyCode,
+        }
+        const target = event.target
+        // Buttons keep their own Enter and Space; only the answer field and the options send on Enter.
+        if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
+          if (sendsAnswer(press)) {
+            event.preventDefault()
+            send()
+            return
+          }
+        }
+        if (question.options === undefined || target instanceof HTMLTextAreaElement) return
+        const at = optionForKey(press, question.options.length)
+        if (at === undefined) return
+        event.preventDefault()
+        setDraft(String(at))
+        event.currentTarget.querySelectorAll<HTMLInputElement>('input[type="radio"]')[at]?.focus()
       }}
     >
       <p className="exercise">{question.prompt}</p>
