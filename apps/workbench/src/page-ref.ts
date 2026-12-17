@@ -37,7 +37,9 @@ function numberOf(written: string): number | undefined {
 const NUMBER = '(\\d{1,4}|[一二三四五六七八九两十]{1,3})'
 const PAGE = [
   new RegExp(`第\\s*${NUMBER}\\s*(?:页|张(?:幻灯片|PPT|ppt|slide)?|頁)`, 'u'),
-  new RegExp(`(?<![A-Za-z])(?:page|slide|p\\.|pp\\.|p)\\s*(\\d{1,4})(?!\\d)`, 'iu'),
+  new RegExp(`(?<![A-Za-z])(?:page|slide|p\\.|pp\\.)\\s*(\\d{1,4})(?!\\d)`, 'iu'),
+  // A bare `p12` only as a word of its own: never `P2P`, `p2p`, `mp3` or `GPT2`.
+  /(?<![A-Za-z0-9_-])p(\d{1,4})(?![A-Za-z0-9_-])/iu,
 ]
 const LECTURE = [
   new RegExp(`第\\s*${NUMBER}\\s*(?:讲|課|课|次课|章|周)`, 'u'),

@@ -101,6 +101,19 @@ describe('a page a question names', () => {
     expect(pageAsked('see p. 12')).toBe(12)
     expect(pageAsked('第 3 题怎么做')).toBeUndefined()
     expect(pageAsked('top 5 的意思')).toBeUndefined()
+    expect(pageAsked('p12 的公式')).toBe(12)
+    expect(pageAsked('p12的公式')).toBe(12)
+    expect(pageAsked('see p.3 and P 4')).toBe(3)
+    for (const words of [
+      'P2P 网络怎么工作',
+      'p2p 下载',
+      'GPT2 的结构',
+      'mp3 格式',
+      'x-p3 型号',
+      'p2-p5 讲的',
+    ]) {
+      expect(pageAsked(words)).toBeUndefined()
+    }
     expect(lectureAsked('第 2 讲第 14 页')).toBe(2)
     expect(lectureAsked('第二讲里的困惑度')).toBe(2)
     expect(lectureAsked('lecture 3 attention')).toBe(3)
