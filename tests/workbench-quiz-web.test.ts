@@ -129,6 +129,30 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
     await main.getByLabel('你的答案').waitFor()
   }, 60_000)
 
+  it('ends a skipped round with nothing answered, and leaves a disputed question out', async () => {
+    const main = await understandingWithOneItem()
+    const end = main.getByRole('region', { name: '这一轮' })
+
+    await main.getByRole('button', { name: '考考我', exact: true }).click()
+    await main.getByLabel('你的答案').waitFor()
+    await main.getByRole('button', { name: '跳过这题', exact: true }).click()
+    await end.getByText('这一轮没有作答。', { exact: true }).waitFor()
+
+    await main.getByRole('button', { name: '考考我', exact: true }).click()
+    await main.getByLabel('你的答案').fill('完全不对的词')
+    await main.getByRole('button', { name: '提交答案', exact: true }).click()
+    await main.getByRole('button', { name: '这道题有问题', exact: true }).click()
+    await main.getByText('你标记这道题有问题，不计入。', { exact: false }).waitFor()
+    await main.getByRole('button', { name: '结束', exact: true }).click()
+    // A disputed question is answered but not counted as missed: nothing to read again.
+    await end
+      .getByText('这一轮答了 1 题，1 题你标了有问题，不计入。没有答错或只对一部分的题。', {
+        exact: true,
+      })
+      .waitFor()
+    expect(await end.locator('li').count()).toBe(0)
+  }, 60_000)
+
   it('answers and moves on from the keyboard alone', async () => {
     const main = await understandingWithOneItem()
 
