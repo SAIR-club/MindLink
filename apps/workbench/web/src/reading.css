@@ -92,6 +92,33 @@
   font-size: 0.9em;
 }
 
+/* A wikilink to a note of the same space: words that open it, a little more than a word and less than a button. */
+.reading .note-link {
+  display: inline;
+  margin: 0;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  user-select: text;
+}
+
+.reading .note-link:hover,
+.reading .note-link:focus-visible {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* A wikilink to a note this space does not have: only a dotted underline says it was a link. */
+.reading .note-link-missing {
+  text-decoration: underline dotted var(--ink-faint);
+  text-underline-offset: 3px;
+}
+
 .reading .picture-missing {
   color: var(--ink-faint);
   font-size: 0.9em;
