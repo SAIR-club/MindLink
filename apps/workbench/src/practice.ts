@@ -303,6 +303,108 @@ export function wholeSentence(sentence: string): string | undefined {
   return DANGLING_VERB.test(rest) ? undefined : rest
 }
 
+/**
+ * Where the person's own words say what their subject is or does: `困惑度是…`, `Perplexity is …`. What stands before it
+ * is the item's subject, when it is short enough to be a term.
+ */
+const COPULA =
+  /(?:也?就|即)?是|指的是|指(?![数标出定令向针])|表示|定义为|称为|叫做|\bmeans\b|\bis\b|\bare\b|\brefers to\b/iu
+const HEAD_MAX = 12
+/** How far into the words a term may start and still be what they are about (`每个注意力头…`). */
+const LEAD_MAX = 4
+
+/**
+ * Every spelling of what the person's own words are about: the head term before `是`, `指`, `表示`, `定义为` or `is`
+ * (`困惑度` of `困惑度是…的指数`), else the term they open on (`多头注意力` of `多头注意力把…`, `Adam` of `Adam结合了…`).
+ * Empty when the words open on no term. A sentence that names it asks about the item's point; one that only shares
+ * other words of it (`下一个词元`) asks about something else.
+ */
+export function subjectOf(focus: string): readonly string[] {
+  const words = focus.trim()
+  const terms = glossaryIn(words).filter((term) => !isGeneric(term.text))
+  const copula = COPULA.exec(words)
+  const head =
+    copula !== null && copula.index > 0 && copula.index <= HEAD_MAX
+      ? words.slice(0, copula.index).trim()
+      : undefined
+  const spellings: string[] = []
+  if (head !== undefined) {
+    if (/[的，,、]/u.test(head)) {
+      // A head with `的` in it (`注意力汇聚的输出`) is about the terms it writes.
+      for (const term of terms) if (term.at < head.length) spellings.push(...term.spellings)
+    } else if (!isGeneric(head) && answerKey(head).length >= 2) {
+      // One phrase (`Bahdanau注意力`, `截断时间步`) is a spelling of its own, as is the term or name it opens on; a term
+      // further in (the `注意力` of `Bahdanau注意力`) is what it is a kind of, not what it is.
+      spellings.push(head)
+      const opening = terms.find((term) => term.at === 0)
+      if (opening !== undefined) spellings.push(...opening.spellings)
+      const latin = /^[A-Za-z][A-Za-z0-9-]+/u.exec(head)?.[0]
+      if (latin !== undefined && !FILLER.has(latin.toLowerCase())) spellings.push(latin)
+    }
+  }
+  if (spellings.length === 0) {
+    const lead = terms.find((term) => term.at <= LEAD_MAX)
+    if (lead !== undefined) spellings.push(...lead.spellings)
+    else {
+      const latin = /^[A-Za-z][A-Za-z0-9-]+/u.exec(words)?.[0]
+      if (latin !== undefined && !FILLER.has(latin.toLowerCase())) spellings.push(latin)
+    }
+  }
+  return [...new Set(spellings)]
+}
+
+/** Whether a sentence writes the subject in any of its spellings: Latin ones whole, in any case. */
+const names = (sentence: string, subject: readonly string[]): boolean => {
+  const lower = sentence.toLowerCase()
+  return subject.some((spelling) =>
+    isLatin(spelling)
+      ? new RegExp(
+          `(?<![a-z0-9])${spelling.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`,
+          'u',
+        ).test(lower)
+      : sentence.includes(spelling),
+  )
+}
+
+/** Whether a blank was cut from a sentence that names what the focus is about. */
+export function asksAbout(focus: string, question: Question): boolean {
+  const subject = subjectOf(focus)
+  const asked = question.prompt
+    .replace(/^填空：/u, '')
+    .replace('____', String(question.answer ?? ''))
+  return subject.length === 0 || names(asked, subject)
+}
+
+/**
+ * What a blank on words the person typed in is cut from: the passages nearest their words, and, when none of those
+ * says anything about the subject of the words but its name (a slide that defines it in a formula), also the passages
+ * that name it, so the blank is asked about the item and not about words it happens to share.
+ */
+export function clozeGround(
+  focus: string,
+  search: (query: string, limit: number) => readonly SearchHit[],
+): readonly Citation[] {
+  const near = relevant(search(focus, 3))
+  const cited = citationsOf(near)
+  const subject = subjectOf(focus)
+  const asked = clozeIn(focus, cited)
+  if (subject.length === 0 || (asked !== undefined && asksAbout(focus, asked))) return cited
+  const written = subject.find((spelling) => names(focus, [spelling])) ?? subject[0] ?? ''
+  const more = relevant(search(written, 3)).filter(
+    (hit) =>
+      !near.some(
+        (held) => held.material.id === hit.material.id && held.chunk.start === hit.chunk.start,
+      ),
+  )
+  if (more.length === 0) return cited
+  const widened = citationsOf([...near, ...more])
+  const again = clozeIn(focus, widened)
+  return again !== undefined && asksAbout(focus, again) ? widened : cited
+}
+
+/** A sentence that names the item's subject comes before one that only shares more of its words. */
+const SUBJECT_BONUS = 1
+
 const best = (found: readonly Candidate[]): Candidate | undefined =>
   [...found].sort(
     (left, right) =>
@@ -316,6 +418,7 @@ const best = (found: readonly Candidate[]): Candidate | undefined =>
  */
 export function clozeIn(focus: string, citations: readonly Citation[]): Question | undefined {
   const quotes = citations.map((citation) => citation.quote).join('\n')
+  const subject = subjectOf(focus)
   // A hard-wrapped paragraph breaks its sentences across lines; a blank is cut from the whole sentence.
   const read = citations.map((citation) => {
     const sentences = proseSentences(citation.quote)
@@ -330,7 +433,8 @@ export function clozeIn(focus: string, citations: readonly Citation[]): Question
   const nearest = Math.max(0, ...read.map((each) => each.near))
   let chosen: { sentence: string; citation: Citation; blank: Candidate; score: number } | undefined
   for (const { citation, sentences, near } of read) {
-    if (near < nearest / 2) continue
+    // A passage that names what the words are about stays, however few of their other words it shares.
+    if (near < nearest / 2 && !sentences.some((sentence) => names(sentence, subject))) continue
     for (const sentence of sentences) {
       // A list or quote marker is layout, not part of the sentence the person reads back.
       const item = LIST_MARK.test(sentence.trim())
@@ -347,6 +451,7 @@ export function clozeIn(focus: string, citations: readonly Citation[]): Question
       if (blank === undefined || blank.weight <= 0) continue
       // Near the focus first; among sentences as near, one with a word worth recalling.
       const score =
+        (names(trimmed, subject) ? SUBJECT_BONUS : 0) +
         coverage(focus, trimmed) +
         Math.min(trimmed.length, 60) / 600 +
         0.04 * Math.min(blank.weight, 4) -
