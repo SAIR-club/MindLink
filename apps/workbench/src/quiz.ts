@@ -6,7 +6,13 @@ import type { QuestionKind } from './blocks.js'
 import { buildAnkiExport } from './export-anki.js'
 import type { Excerpt } from './excerpt.js'
 import type { MaterialStore } from './materials.js'
-import { ModelFailure, type ModelClient } from './model.js'
+import {
+  ModelFailure,
+  NoModelFailure,
+  setModelHow,
+  WITHOUT_MODEL,
+  type ModelClient,
+} from './model.js'
 import {
   checkAnswer,
   clozeIn,
@@ -198,7 +204,12 @@ export async function quizQuestion(input: {
   readonly quotes: readonly Citation[]
   readonly kinds: readonly QuestionKind[]
   readonly model: ModelClient
-}): Promise<{ readonly question?: Question; readonly modelFailed?: boolean }> {
+}): Promise<{
+  readonly question?: Question
+  readonly modelFailed?: boolean
+  /** No model is set at all, rather than one that failed; and whether the page can set one. */
+  readonly noModel?: { readonly settable: boolean }
+}> {
   try {
     const question = await questionIn({
       focus: input.label,
@@ -210,8 +221,22 @@ export async function quizQuestion(input: {
   } catch (error) {
     if (!(error instanceof ModelFailure)) throw error
     const question = clozeIn(input.label, input.quotes)
-    return question === undefined ? { modelFailed: true } : { question, modelFailed: true }
+    const failed = {
+      modelFailed: true,
+      ...(error instanceof NoModelFailure ? { noModel: { settable: error.settable } } : {}),
+    }
+    return question === undefined ? failed : { question, ...failed }
   }
+}
+
+/**
+ * Why a round has only blanks. With no model set it says so in the same words as every other step that needs one,
+ * with what works without one and how to set one; a model that is set but failed is only unavailable for now.
+ */
+export function blanksOnlyNotice(noModel?: { readonly settable: boolean }): string {
+  return noModel === undefined
+    ? '模型暂时不可用，这一轮只出了填空题。'
+    : `还没有设置模型，所以这一轮只出了填空题。${WITHOUT_MODEL}${setModelHow(noModel.settable)}`
 }
 
 const MAX_QUESTIONS = 10
@@ -337,11 +362,19 @@ export function quizRoutes(options: QuizOptions): readonly SceneRoute[] {
       }[] = []
       const skipped: { node: string; label: string }[] = []
       let modelFailed = false
+      let noModel: { readonly settable: boolean } | undefined
       for (const node of chosen) {
         if (questions.length >= count) break
         const quotes = await groundOf(view, writes, space.id, node)
-        const made = await quizQuestion({ label: node.label, quotes, kinds, model })
+        // With no model set, the rest of the round is blanks only, without asking the model again.
+        const made = await quizQuestion({
+          label: node.label,
+          quotes,
+          kinds: noModel === undefined ? kinds : ['cloze'],
+          model,
+        })
         modelFailed ||= made.modelFailed === true
+        noModel ??= made.noModel
         if (made.question === undefined) {
           skipped.push({ node: node.nodeId, label: node.label })
           continue
@@ -368,7 +401,7 @@ export function quizRoutes(options: QuizOptions): readonly SceneRoute[] {
         questions,
         // Nothing in the material to ask from: the person's own words cannot check themselves.
         skipped,
-        ...(modelFailed ? { notice: '模型暂时不可用，这一轮只出了填空题。' } : {}),
+        ...(modelFailed ? { notice: blanksOnlyNotice(noModel) } : {}),
       }
     }),
     // The person's answer. A choice or a blank is checked against the quote; a free answer gets the model's estimate,
