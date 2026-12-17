@@ -71,6 +71,7 @@ pnpm start
   mindlink.db        你的空间、材料、对话和理解
   model.json         模型设置，包括密钥（明文保存在本机，请不要把这个文件发给别人）
   agents.json        接入的 Agent 设置
+  mindlink.db.search\ 材料的搜索索引，重启后直接读回；可以删除，下次会重新建立
   logs\service.log   服务日志，出问题时用
 ```
 

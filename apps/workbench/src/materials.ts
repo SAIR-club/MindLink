@@ -1,5 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
-import MiniSearch from 'minisearch'
+import { readFileSync } from 'node:fs'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import MiniSearch, { type Options } from 'minisearch'
 import type { SceneLog, SceneWrites } from '@episteme/application'
 import { chunkText, headingPaths, proseOf, type Chunk, type PageSpan } from './chunk.js'
 import type { MaterialKind, NoteLink, ParsedMaterial } from './parse.js'
@@ -108,6 +113,49 @@ const RERANKED = 8
 const WARM_PASSAGES = 30_000
 /** How long one turn of background indexing holds the event loop before letting requests in. */
 const WARM_SLICE_MS = 4
+/**
+ * How long a space's index goes unchanged before it is kept on disk. A folder arrives as hundreds of uploads in a row;
+ * the index is written once they stop, not after each.
+ */
+const KEEP_AFTER_MS = 2_000
+
+/**
+ * What a kept index was made by: the code that cuts and tokenizes passages, the index library, and the Unicode data
+ * the segmenter reads. A kept index made by anything else is not used. `undefined` when these cannot be read, and
+ * then no index is kept.
+ */
+const madeBy: () => string | undefined = (() => {
+  let made: string | undefined | null = null
+  return () => {
+    if (made === null) {
+      try {
+        const hash = createHash('sha256').update(
+          `${process.versions.icu ?? ''} ${process.versions.unicode ?? ''}\n`,
+        )
+        const files = ['materials.js', 'chunk.js', 'terms.js', 'tokens.js'].map((name) =>
+          fileURLToPath(new URL(`./${name}`, import.meta.url)),
+        )
+        for (const file of [...files, createRequire(import.meta.url).resolve('minisearch')]) {
+          hash.update(readFileSync(file))
+        }
+        made = hash.digest('hex')
+      } catch {
+        made = undefined
+      }
+    }
+    return made
+  }
+})()
+
+const INDEX_OPTIONS: Options<IndexedChunk> = {
+  fields: ['text', 'title', 'terms'],
+  storeFields: ['material', 'chunk'],
+  // `terms` holds the glossary terms a passage writes in Chinese, kept apart so they do not make `text` longer.
+  tokenize: (text, field) => (field === 'terms' ? glossaryWords(text) : tokenize(text)),
+  searchOptions: { tokenize, fields: ['text', 'title'] },
+  // `tokenize` has already lowercased and normalized.
+  processTerm: (term) => term,
+}
 
 function digestOf(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
@@ -124,6 +172,8 @@ interface IndexedChunk {
 
 /** An index being filled a few passages at a time, from the materials its space held when it began. */
 interface Build {
+  readonly owner: string
+  readonly space: string
   readonly index: MiniSearch<IndexedChunk>
   /** In the order they were kept; one kept while the build runs joins the end, as a fresh build would add it. */
   readonly materials: Material[]
@@ -139,6 +189,23 @@ export interface WarmOptions {
   readonly sliceMs?: number
 }
 
+export interface StoreOptions extends WarmOptions {
+  /**
+   * A folder to keep each space's index in between starts, so a large space is read back rather than indexed again.
+   * Without it indexes live only in memory.
+   */
+  readonly indexes?: string
+  /** See `KEEP_AFTER_MS`. */
+  readonly keepAfterMs?: number
+}
+
+/** What a kept index was made from: each material as `[id, version, digest, title, passages]`, in the order added. */
+type KeptMaterial = readonly [string, number, string, string, number]
+interface KeptHeader {
+  readonly madeBy: string
+  readonly materials: readonly KeptMaterial[]
+}
+
 const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
 export class MaterialStore {
@@ -147,8 +214,10 @@ export class MaterialStore {
   /**
    * Built in the background once a person is around (`warm`), or else on the first search of a space or the first
    * material added to it, then kept current as material arrives, so a folder of hundreds of files is not indexed again
-   * for every file. Replacing or removing a material drops it. Only ever in memory: the log is the one copy on disk, so
-   * a removed material leaves no words behind in the file, and an export carries no index.
+   * for every file. Replacing or removing a material drops it. With `indexes` given, each is also kept in a file of
+   * its own there, read back after a restart while its space holds the same material (more may have been added since),
+   * and deleted when a material of its space is replaced or removed, so a removed material leaves no words behind.
+   * The graph holds no index, so an export carries none.
    */
   readonly #indexes = new Map<string, MiniSearch<IndexedChunk>>()
   /** Indexes `warm` is filling. A search of the space finishes the same build rather than starting another. */
@@ -157,19 +226,32 @@ export class MaterialStore {
   #warming: Promise<void> | undefined
   readonly #warmOptions: Required<WarmOptions>
   #builds = 0
+  #reads = 0
+  readonly #keptIn: string | undefined
+  readonly #keepAfterMs: number
+  /** Each space's pending write of its index to `#keptIn`. */
+  readonly #keeping = new Map<string, ReturnType<typeof setTimeout>>()
   /** How many passages each material has, counted once: a list of hundreds would cut every file again each time. */
   readonly #chunkCounts = new WeakMap<Material, number>()
+  /**
+   * The passages and heading paths of the materials searches have found, cut once rather than again for every
+   * question: a large library's search spent a fifth of its time on them.
+   */
+  readonly #chunks = new WeakMap<Material, readonly Chunk[]>()
+  readonly #paths = new WeakMap<Material, (at: number) => readonly string[]>()
   #tail: Promise<unknown> = Promise.resolve()
 
-  private constructor(log: SceneLog, warm: WarmOptions) {
+  private constructor(log: SceneLog, options: StoreOptions) {
     this.#log = log
     this.#warmOptions = {
-      passages: warm.passages ?? WARM_PASSAGES,
-      sliceMs: warm.sliceMs ?? WARM_SLICE_MS,
+      passages: options.passages ?? WARM_PASSAGES,
+      sliceMs: options.sliceMs ?? WARM_SLICE_MS,
     }
+    this.#keptIn = options.indexes
+    this.#keepAfterMs = options.keepAfterMs ?? KEEP_AFTER_MS
   }
 
-  static async open(log: SceneLog, warm: WarmOptions = {}): Promise<MaterialStore> {
+  static async open(log: SceneLog, warm: StoreOptions = {}): Promise<MaterialStore> {
     const store = new MaterialStore(log, warm)
     for (const [index, body] of (await log.read()).entries()) {
       const record = JSON.parse(body) as { schemaVersion?: unknown; material?: Material }
@@ -258,6 +340,7 @@ export class MaterialStore {
       }
       await this.#rewrite(new Map(this.#materials).set(id, material))
       this.#drop(this.#spaceKey(material))
+      await this.#forgetKept(this.#spaceKey(material))
       return material
     })
   }
@@ -271,6 +354,7 @@ export class MaterialStore {
       next.delete(id)
       await this.#rewrite(next)
       this.#drop(this.#spaceKey(kept))
+      await this.#forgetKept(this.#spaceKey(kept))
       return true
     })
   }
@@ -278,6 +362,11 @@ export class MaterialStore {
   /** Indexes begun so far, warmed or not: one per space until material is replaced or removed. For diagnostics. */
   get builds(): number {
     return this.#builds
+  }
+
+  /** Indexes read back from `indexes` rather than built. For diagnostics. */
+  get reads(): number {
+    return this.#reads
   }
 
   /** Whether background indexing is still running. */
@@ -367,17 +456,10 @@ export class MaterialStore {
     // `v_bias_corr`, `bias=False`). A passage that holds some of the question's words only in its code keeps less of
     // its score, down to `CODE_PENALTY` when its prose holds none of them.
     const prose = !/[`_=]|[a-z]\.[a-z]|\w\(/iu.test(query)
-    const chunksOf = new Map<string, readonly Chunk[]>()
-    const pathsOf = new Map<string, (at: number) => readonly string[]>()
     const passageOf = (result: (typeof results)[number]) => {
       const material = this.#materials.get(result['material'] as string)
       if (material === undefined) return undefined
-      let chunks = chunksOf.get(material.id)
-      if (chunks === undefined) {
-        chunks = chunkText(material.text, material.pages)
-        chunksOf.set(material.id, chunks)
-      }
-      const chunk = chunks[result['chunk'] as number]
+      const chunk = this.#chunksOf(material)[result['chunk'] as number]
       return chunk === undefined ? undefined : { material, chunk }
     }
     // A passage in a chapter's exercises, summary or references keeps less of its score, unless the question asks for
@@ -386,10 +468,10 @@ export class MaterialStore {
     const weightOf = (kind: SectionKind | undefined): number =>
       kind === undefined || asksFor(query, kind) ? 1 : SECTION_WEIGHT[kind]
     const sectionWeight = ({ material, chunk }: { material: Material; chunk: Chunk }): number => {
-      let paths = pathsOf.get(material.id)
+      let paths = this.#paths.get(material)
       if (paths === undefined) {
         paths = headingPaths(material.text)
-        pathsOf.set(material.id, paths)
+        this.#paths.set(material, paths)
       }
       const kindAt = (at: number) =>
         paths(at)
@@ -490,6 +572,16 @@ export class MaterialStore {
     return count
   }
 
+  #chunksOf(material: Material): readonly Chunk[] {
+    let chunks = this.#chunks.get(material)
+    if (chunks === undefined) {
+      chunks = chunkText(material.text, material.pages)
+      this.#chunks.set(material, chunks)
+      this.#chunkCounts.set(material, chunks.length)
+    }
+    return chunks
+  }
+
   #documentsOf(material: Material): IndexedChunk[] {
     const chunks = chunkText(material.text, material.pages)
     this.#chunkCounts.set(material, chunks.length)
@@ -517,7 +609,10 @@ export class MaterialStore {
     try {
       const index = this.#indexes.get(key)
       if (index === undefined) this.#indexOf(material.owner, material.space)
-      else index.addAll(this.#documentsOf(material))
+      else {
+        index.addAll(this.#documentsOf(material))
+        this.#keepLater(material.owner, material.space)
+      }
     } catch {
       // The material is kept already. Half an index answers wrongly, so none: the next search builds it again.
       this.#drop(key)
@@ -528,13 +623,20 @@ export class MaterialStore {
     const key = this.#spaceKey({ owner, space })
     const existing = this.#indexes.get(key)
     if (existing !== undefined) return existing
-    const build = this.#building.get(key) ?? this.#begin(owner, space)
+    let build = this.#building.get(key)
+    if (build === undefined) {
+      const kept = this.#readKept(owner, space)
+      if (kept !== undefined) return kept
+      build = this.#begin(owner, space)
+    }
     this.#fill(key, build, Number.POSITIVE_INFINITY)
     return build.index
   }
 
   #begin(owner: string, space: string): Build {
     const build: Build = {
+      owner,
+      space,
       index: this.#emptyIndex(),
       materials: [...this.#of(owner, space)],
       next: 0,
@@ -563,6 +665,7 @@ export class MaterialStore {
         } else {
           this.#building.delete(key)
           this.#indexes.set(key, build.index)
+          this.#keepLater(build.owner, build.space)
           return true
         }
         if (performance.now() >= deadline) return false
@@ -596,6 +699,11 @@ export class MaterialStore {
       await nextTurn()
       const key = this.#spaceKey(entry)
       if (this.#indexes.has(key)) continue
+      // A kept index is read back instead, unless it would take the store past its budget.
+      if (!this.#building.has(key) && (await this.#readKeptLater(entry.owner, entry.space))) {
+        continue
+      }
+      if (this.#indexes.has(key)) continue
       let build = this.#building.get(key)
       if (build === undefined) {
         const passages = this.#of(entry.owner, entry.space).reduce(
@@ -618,15 +726,163 @@ export class MaterialStore {
   }
 
   #emptyIndex(): MiniSearch<IndexedChunk> {
-    return new MiniSearch<IndexedChunk>({
-      fields: ['text', 'title', 'terms'],
-      storeFields: ['material', 'chunk'],
-      // `terms` holds the glossary terms a passage writes in Chinese, kept apart so they do not make `text` longer.
-      tokenize: (text, field) => (field === 'terms' ? glossaryWords(text) : tokenize(text)),
-      searchOptions: { tokenize, fields: ['text', 'title'] },
-      // `tokenize` has already lowercased and normalized.
-      processTerm: (term) => term,
+    return new MiniSearch<IndexedChunk>(INDEX_OPTIONS)
+  }
+
+  /** Where a space's index is kept, if anywhere: a name that says nothing of whose space it is. */
+  #keptFile(key: string): string | undefined {
+    return this.#keptIn === undefined
+      ? undefined
+      : join(this.#keptIn, `${digestOf(key).slice(0, 32)}.json`)
+  }
+
+  #keptMaterials(owner: string, space: string): KeptMaterial[] {
+    return this.#of(owner, space).map((material) => [
+      material.id,
+      material.version,
+      material.digest,
+      material.title,
+      this.#chunkCount(material),
+    ])
+  }
+
+  /**
+   * The kept index of a space, as a file's text holds it, if it was made by this build from material the space still
+   * holds in the same order; with how many of the space's materials it holds (any after them were added since).
+   */
+  #usableKept(
+    owner: string,
+    space: string,
+    body: string,
+  ): { readonly json: string; readonly header: KeptHeader } | undefined {
+    const made = madeBy()
+    const end = body.indexOf('\n')
+    if (made === undefined || end < 0) return undefined
+    const header = JSON.parse(body.slice(0, end)) as KeptHeader
+    if (header.madeBy !== made) return undefined
+    const now = this.#of(owner, space)
+    if (header.materials.length > now.length) return undefined
+    const same = header.materials.every(([id, version, digest, title], at) => {
+      const material = now[at]
+      return (
+        material?.id === id &&
+        material.version === version &&
+        material.digest === digest &&
+        material.title === title
+      )
     })
+    return same ? { json: body.slice(end + 1), header } : undefined
+  }
+
+  /** Makes a kept index the space's, adding what arrived after it was kept, as `#indexAdded` would have. */
+  #adopt(
+    owner: string,
+    space: string,
+    header: KeptHeader,
+    index: MiniSearch<IndexedChunk>,
+  ): MiniSearch<IndexedChunk> {
+    const materials = this.#of(owner, space)
+    for (const [at, kept] of header.materials.entries()) {
+      const material = materials[at]
+      if (material !== undefined) this.#chunkCounts.set(material, kept[4])
+    }
+    for (const material of materials.slice(header.materials.length)) {
+      index.addAll(this.#documentsOf(material))
+    }
+    this.#reads += 1
+    this.#indexes.set(this.#spaceKey({ owner, space }), index)
+    if (materials.length > header.materials.length) this.#keepLater(owner, space)
+    return index
+  }
+
+  /** Reads a space's kept index back, on the spot. A file that cannot be read or used is as good as none. */
+  #readKept(owner: string, space: string): MiniSearch<IndexedChunk> | undefined {
+    const file = this.#keptFile(this.#spaceKey({ owner, space }))
+    if (file === undefined) return undefined
+    try {
+      const usable = this.#usableKept(owner, space, readFileSync(file, 'utf8'))
+      if (usable === undefined) return undefined
+      const index = MiniSearch.loadJSON<IndexedChunk>(usable.json, INDEX_OPTIONS)
+      return this.#adopt(owner, space, usable.header, index)
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * Reads a space's kept index back a little at a time, for `warm`. True when there was one to read, whether it is
+   * now the space's or would have taken the store past its passage budget.
+   */
+  async #readKeptLater(owner: string, space: string): Promise<boolean> {
+    const key = this.#spaceKey({ owner, space })
+    const file = this.#keptFile(key)
+    if (file === undefined) return false
+    try {
+      const body = await readFile(file, 'utf8')
+      const usable = this.#usableKept(owner, space, body)
+      if (usable === undefined) return false
+      const passages = usable.header.materials.reduce((sum, kept) => sum + kept[4], 0)
+      if (this.#held() + passages > this.#warmOptions.passages) return true
+      const index = await MiniSearch.loadJSONAsync<IndexedChunk>(usable.json, INDEX_OPTIONS)
+      // A search may have built or read the index, or material changed, while this read.
+      if (this.#indexes.has(key) || this.#building.has(key)) return true
+      const still = this.#usableKept(owner, space, body)
+      if (still === undefined) return false
+      this.#adopt(owner, space, still.header, index)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** Keeps a space's index on disk once it has gone `KEEP_AFTER_MS` unchanged. */
+  #keepLater(owner: string, space: string): void {
+    const key = this.#spaceKey({ owner, space })
+    if (this.#keptFile(key) === undefined || madeBy() === undefined) return
+    clearTimeout(this.#keeping.get(key))
+    const timer = setTimeout(() => {
+      this.#keeping.delete(key)
+      void this.#exclusive(() => this.#keep(owner, space)).catch(() => undefined)
+    }, this.#keepAfterMs)
+    timer.unref()
+    this.#keeping.set(key, timer)
+  }
+
+  /**
+   * Writes a space's index as it stands, between writes of material (`#exclusive`), so it matches the material it
+   * names. Into the folder only if the folder or the one holding it is there: a store whose graph was deleted makes
+   * none.
+   */
+  async #keep(owner: string, space: string): Promise<void> {
+    const key = this.#spaceKey({ owner, space })
+    const index = this.#indexes.get(key)
+    const file = this.#keptFile(key)
+    const made = madeBy()
+    if (
+      index === undefined ||
+      file === undefined ||
+      made === undefined ||
+      this.#keptIn === undefined
+    ) {
+      return
+    }
+    const header: KeptHeader = { madeBy: made, materials: this.#keptMaterials(owner, space) }
+    await mkdir(this.#keptIn).catch((error: unknown) => {
+      if ((error as { code?: unknown }).code !== 'EEXIST') throw error
+    })
+    const partial = `${file}.partial`
+    await writeFile(partial, `${JSON.stringify(header)}\n${JSON.stringify(index)}`, 'utf8')
+    await rename(partial, file)
+  }
+
+  /** Deletes a space's kept index, and any write of it still to come, once material of the space is gone. */
+  async #forgetKept(key: string): Promise<void> {
+    clearTimeout(this.#keeping.get(key))
+    this.#keeping.delete(key)
+    const file = this.#keptFile(key)
+    if (file === undefined) return
+    await rm(file, { force: true })
+    await rm(`${file}.partial`, { force: true })
   }
 
   #line(material: Material): string {
@@ -648,8 +904,14 @@ export class MaterialStore {
 export class MaterialAccess {
   #opened: Promise<MaterialStore> | undefined
 
+  readonly #options: StoreOptions
+
+  constructor(options: StoreOptions = {}) {
+    this.#options = options
+  }
+
   of(writes: SceneWrites): Promise<MaterialStore> {
-    this.#opened ??= MaterialStore.open(writes.log('materials'))
+    this.#opened ??= MaterialStore.open(writes.log('materials'), this.#options)
     return this.#opened
   }
 

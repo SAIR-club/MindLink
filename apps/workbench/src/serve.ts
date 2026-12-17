@@ -211,6 +211,8 @@ try {
       ...(modelSettings === undefined ? {} : { modelSettings }),
       ...(agents === undefined ? {} : { agents }),
       ...(computer === undefined ? {} : { agentEnvironment: computer }),
+      // Beside the graph, so a large library is read back after a restart rather than indexed again.
+      materialIndexes: `${graph}.search`,
     }),
     ...(agents === undefined ? {} : { onMcpActivity: (activity) => agents.note(activity) }),
     workspace: page,

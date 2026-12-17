@@ -108,10 +108,14 @@ export function workbenchProfile(options: {
   readonly agents?: Agents
   /** This computer, for reading the conversations its agents keep. Without it there is no such page. */
   readonly agentEnvironment?: AgentEnvironment
+  /** A folder to keep the search index of each space in between starts. Without it each start indexes again. */
+  readonly materialIndexes?: string
 }): SceneProfile {
   const registry = options.registry ?? builtinRegistry
   // One store for the routes and the review tools: only a route can open it, and the tools read the same one.
-  const materials = new MaterialAccess()
+  const materials = new MaterialAccess(
+    options.materialIndexes === undefined ? {} : { indexes: options.materialIndexes },
+  )
   // The project feature (L1) cannot see the flow library (L2), so it is handed the flows instead.
   const workflows: WorkflowCatalog = async (ports) =>
     (await registry(ports))
