@@ -40,6 +40,21 @@ function plainMath(text: string): string {
 /** The searchable words of `text`, lowercased, in order, with repeats. */
 export function tokenize(text: string): string[] {
   const normalized = plainMath(text.normalize('NFKC').toLowerCase())
+  const tokens = segmented(normalized)
+  // The segmenter cuts a term it does not know into single characters (`缩放点积` as `缩/放/点/积`), and may cut a
+  // question and a passage differently. Character pairs over the whole run meet either way.
+  for (const [run] of normalized.matchAll(CJK_RUN)) {
+    for (let index = 0; index + 2 <= run.length; index += 1) {
+      const pair = run.slice(index, index + 2)
+      if (PARTICLES.test(pair) || STOP_WORDS.has(pair)) continue
+      tokens.push(pair)
+    }
+  }
+  return tokens
+}
+
+/** The words the segmenter finds in already normalized text, without stop words, with the parts of names in code. */
+function segmented(normalized: string): string[] {
   const tokens: string[] = []
   for (const { segment, isWordLike } of SEGMENTER.segment(normalized)) {
     if (isWordLike !== true || STOP_WORDS.has(segment)) continue
@@ -51,16 +66,49 @@ export function tokenize(text: string): string[] {
       }
     }
   }
-  // The segmenter cuts a term it does not know into single characters (`缩放点积` as `缩/放/点/积`), and may cut a
-  // question and a passage differently. Character pairs over the whole run meet either way.
-  for (const [run] of normalized.matchAll(CJK_RUN)) {
-    for (let index = 0; index + 2 <= run.length; index += 1) {
-      const pair = run.slice(index, index + 2)
-      if (PARTICLES.test(pair) || STOP_WORDS.has(pair)) continue
-      tokens.push(pair)
-    }
-  }
   return tokens
+}
+
+/**
+ * Words that are not stop words but still name no one idea (`model`, `方法`, `讲`), so they never carry a question to a
+ * passage on their own, however rarely a space happens to write them.
+ */
+const GENERIC_WORDS: ReadonlySet<string> = new Set(
+  (
+    'model models method methods data example examples problem problems result results thing things way ways work ' +
+    'works use used using mean means meaning question questions answer answers chapter section part parts content ' +
+    'contents summary summarize introduction introduce overview idea ideas concept concepts difference differences ' +
+    'different explain explanation define definition purpose role function value values number numbers time step ' +
+    'steps type types kind kinds case cases point points also need needs make makes get gets one two first new good ' +
+    'best like just more most other some any each many much very well really still even only learn learning study ' +
+    'text book paper article note notes topic topics talk talks say says said tell main important help ' +
+    '模型 方法 数据 问题 结果 例子 东西 内容 意思 作用 区别 原理 概念 定义 介绍 总结 讲讲 讲解 解释 部分 章节 本章 ' +
+    '这章 这节 文章 材料 笔记 学习 理解 知道 应该 需要 时候 情况 不同 一样 主要 重要 用途 用处 功能 目的 关系 影响 ' +
+    '优点 缺点 步骤 过程 计算 使用 实现 代码 例如 比如 可能 为何 哪里 哪儿 多少 几个 怎么样 有用 看看 一下 下面 ' +
+    '上面 文中 书中 这里 讲了 说了 意义 用法 作者 知识 主题 话题'
+  ).split(' '),
+)
+
+/**
+ * The words of a question that say what it is about: what the segmenter finds, less stop words and generic words.
+ * Each one is marked `strong` when it could name one idea by itself: a word in code or English of three letters or
+ * more, or a Chinese word of two characters or more found whole. Character pairs are left out, since a pair can
+ * straddle two words. Whether a strong word is rare enough to count is the caller's to judge.
+ */
+export function contentWords(text: string): { readonly word: string; readonly strong: boolean }[] {
+  const normalized = plainMath(text.normalize('NFKC').toLowerCase())
+  const kept = new Set(
+    segmented(normalized).filter(
+      (word) =>
+        !GENERIC_WORDS.has(word) &&
+        /[a-z]{2}|[㐀-鿿]/u.test(word) &&
+        !(word.length === 1 && PARTICLES.test(word)),
+    ),
+  )
+  return [...kept].map((word) => ({
+    word,
+    strong: /^(?=.*[a-z])[a-z0-9_.+-]{3,}$/u.test(word) || /^[㐀-鿿]{2,}$/u.test(word),
+  }))
 }
 
 /** How many of `query`'s distinct words appear in `text`, from 0 to 1; 0 for a query with no words. */

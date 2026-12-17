@@ -1,4 +1,4 @@
-import { tokenize } from './tokens.js'
+import { contentWords, tokenize } from './tokens.js'
 
 /**
  * The same study term in English and in Chinese, so a question in one finds a passage in the other.
@@ -278,6 +278,42 @@ export function sharedWords(
     if (chinese.some((spelling) => plain.includes(spelling))) found += 1
   }
   return { found: Math.min(found, wanted.size), of: wanted.size }
+}
+
+/**
+ * Whether a passage holds everything a short question asks about and one of those words is strong: precise enough
+ * that, alone, it says what the question is about. A glossary term is strong in either language (`perplexity` meets
+ * `困惑度`); any other word is strong when it could name an idea (see `contentWords`) and `rare` says the space seldom
+ * writes it. Generic words (`model`, `是什么`) are never strong and are not asked for, so `什么是 perplexity` is
+ * carried by `困惑度` alone, while `梯度裁剪是什么` is not carried by a passage that only writes `梯度`.
+ */
+export function sharesStrongWord(
+  question: string,
+  text: string,
+  rare: (word: string) => boolean,
+): boolean {
+  const plain = normalized(text)
+  const times = (spelling: string): number =>
+    LATIN.test(spelling)
+      ? [...plain.matchAll(new RegExp(patternOf(spelling).source, 'gu'))].length
+      : plain.split(spelling).length - 1
+  const timesOf = (spellings: readonly string[]): number =>
+    spellings.reduce((sum, spelling) => sum + times(spelling), 0)
+  const terms = glossaryIn(question)
+  if (!terms.every((term) => timesOf(term.spellings) > 0)) return false
+  // The words a glossary term spells are that term, already looked for in all its spellings.
+  let rest = question
+  for (const term of terms) {
+    rest = `${rest.slice(0, term.at)}${' '.repeat(term.text.length)}${rest.slice(term.at + term.text.length)}`
+  }
+  const words = contentWords(rest)
+  const present = new Set(tokenize(text))
+  if (!words.every(({ word }) => present.has(word))) return false
+  // Written once, a word is only mentioned (`…语言、视觉、语音和强化学习领域`); a passage about it writes it again.
+  return (
+    terms.some((term) => timesOf(term.spellings) >= 2) ||
+    words.some(({ word, strong }) => strong && rare(word) && timesOf([word]) >= 2)
+  )
 }
 
 /** A glossary term written in a text: where, as the text spells it, and every spelling the term has. */

@@ -44,6 +44,8 @@ export interface SearchHit {
 const SCHEMA_VERSION = 1
 /** Passages one material gives an answer when the space has several; a space of one or two files gives more. */
 const MAX_HITS_PER_MATERIAL = 3
+/** The share of a space's passages a word may appear in and still be rare enough to carry a question alone. */
+const RARE_SHARE = 0.15
 /** The Chinese spelling of an English term of the question weighs half as much as the question's own words. */
 const COUNTERPART_WEIGHT = 0.5
 /**
@@ -315,6 +317,30 @@ export class MaterialStore {
       if (hits.length >= limit) break
     }
     return hits
+  }
+
+  /**
+   * Whether a word is rare in a space: written by at most `RARE_SHARE` of its passages, or by one passage in a space
+   * too small for a share to mean anything. Read from the space's index, each word once per predicate.
+   */
+  rarity(owner: string, space: string): (word: string) => boolean {
+    const index = this.#indexOf(owner, space)
+    const most = Math.max(1, Math.floor(index.documentCount * RARE_SHARE))
+    const known = new Map<string, boolean>()
+    return (word) => {
+      let rare = known.get(word)
+      if (rare === undefined) {
+        const passages = index.search(word, {
+          fields: ['text', 'title'],
+          tokenize: (term: string) => [term],
+          prefix: false,
+          fuzzy: false,
+        }).length
+        rare = passages > 0 && passages <= most
+        known.set(word, rare)
+      }
+      return rare
+    }
   }
 
   #of(owner: string, space: string): readonly Material[] {
