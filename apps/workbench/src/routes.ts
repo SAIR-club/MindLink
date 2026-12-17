@@ -936,7 +936,10 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         const fileName = text(body, 'fileName', 255)
         const parsed = await parsing(() => parseMaterial(fileName, bytesOf(body)))
         const store = await materialsOf(writes)
-        const material = await store.replace(writes.actor, text(body, 'id'), parsed)
+        const material = await store.replace(writes.actor, text(body, 'id'), parsed, {
+          name: fileName,
+          title: materialTitle(fileName, parsed),
+        })
         if (material === undefined) refuse('unknown_material', '这份材料不存在或已被删除。')
         return {
           id: material.id,

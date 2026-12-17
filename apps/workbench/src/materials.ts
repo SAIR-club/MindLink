@@ -31,6 +31,8 @@ export interface Material {
    * material kept before titles were read has none; its title is its file name.
    */
   readonly fileName?: string
+  /** Set once the person gave it a title of their own, which a new version of its file then keeps. */
+  readonly named?: true
   readonly kind: MaterialKind
   readonly text: string
   readonly pages?: readonly PageSpan[]
@@ -379,14 +381,30 @@ export class MaterialStore {
     })
   }
 
-  /** New content under the same id. The old text leaves the database, and the next search sees only the new. */
-  replace(owner: string, id: string, parsed: ParsedMaterial): Promise<Material | undefined> {
+  /**
+   * New content under the same id. The old text leaves the database, and the next search sees only the new. `file` is
+   * the new file's name and the title it gives itself: its name is what links and lecture numbers go by from now on,
+   * kept in the old file's folder when it names none, and its title replaces the old unless the person named this one.
+   */
+  replace(
+    owner: string,
+    id: string,
+    parsed: ParsedMaterial,
+    file?: { readonly name: string; readonly title: string },
+  ): Promise<Material | undefined> {
     return this.#exclusive(async () => {
       const kept = this.get(owner, id)
       if (kept === undefined) return undefined
       const { pages: _pages, links: _links, ...rest } = kept
+      const folder = /^(.*[\\/])/u.exec(fileNameOf(kept))?.[1] ?? ''
       const material: Material = {
         ...rest,
+        ...(file === undefined
+          ? {}
+          : {
+              fileName: /[\\/]/u.test(file.name) ? file.name : `${folder}${file.name}`,
+              ...(kept.named === true ? {} : { title: file.title }),
+            }),
         kind: parsed.kind,
         text: parsed.text,
         ...(parsed.pages === undefined ? {} : { pages: parsed.pages }),
@@ -413,6 +431,7 @@ export class MaterialStore {
       const material: Material = {
         ...kept,
         title,
+        named: true,
         // One kept before titles were read is named by its file, which its links and lecture number still go by.
         ...(kept.fileName === undefined ? { fileName: kept.title } : {}),
       }

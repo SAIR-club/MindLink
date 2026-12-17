@@ -317,6 +317,34 @@ describe('material through the API', () => {
     expect((await ask(space.id, '位置编码')).body.answer?.status).toBe('insufficient_evidence')
     expect((await ask(space.id, '注意力机制')).body.answer?.status).toBe('answered')
   })
+
+  it('goes by the new file name after a replace, and keeps a title the person gave', async () => {
+    await start()
+    const space = await newSpace()
+    const { body: added } = await upload(
+      space.id,
+      '第3章/lecture01.txt',
+      '位置编码把序列的顺序告诉模型。',
+    )
+    const replace = (fileName: string, words: string) =>
+      call(`${scene}/materials/replace`, {
+        id: added.id,
+        fileName,
+        contentBase64: Buffer.from(words).toString('base64'),
+      })
+    const read = async () =>
+      (
+        await call<{ material: { title: string; fileName?: string } }>(
+          `${scene}/material?id=${added.id}`,
+        )
+      ).body.material
+    await replace('lecture02.txt', '注意力机制让词元彼此关联。')
+    // The new file's name, in the folder the old one was in, and the title it gives.
+    expect(await read()).toMatchObject({ title: 'lecture02', fileName: '第3章/lecture02.txt' })
+    await call(`${scene}/materials/rename`, { id: added.id, title: '我的注意力笔记' })
+    await replace('lecture03.txt', '残差连接让梯度直达底层。')
+    expect(await read()).toMatchObject({ title: '我的注意力笔记', fileName: '第3章/lecture03.txt' })
+  })
 })
 
 describe('spaces', () => {
