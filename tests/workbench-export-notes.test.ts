@@ -256,3 +256,33 @@ it('names a topic after a material in a folder without its extension, keeping th
   expect(files.get('理解/另一份同名材料.md')).toContain('confirmed: true')
   expect(files.get('理解/往上走的路径.md')).not.toMatch(/confirmed|null/u)
 })
+
+it('keeps a slide’s title literal where a note says which page it is from', () => {
+  // A slide's title is read off the PDF's own text, which the person did not write.
+  const ground = {
+    n: 1,
+    materialId: 'm1',
+    title: '第 2 讲',
+    materialVersion: 1,
+    start: 0,
+    end: 40,
+    line: 1,
+    page: 3,
+    slide: '注意力 [[秘密]] <img src=x onerror=alert(1)>',
+    quote: '注意力把查询和键的相似度变成权重。',
+  }
+  const result = buildExportNotes({
+    spaceName: '期末',
+    exportedAt: at(5),
+    actor: 'mine',
+    nodes: [node('a', '注意力把相似度变成权重')],
+    confirmedAt: new Map<string, number | true>([['a', at(1)]]),
+    grounds: new Map([['a', ground]]),
+    threadTitle: () => undefined,
+    authorName: () => undefined,
+  })
+  const note = result.files.find(({ path }) => path === '理解/注意力把相似度变成权重.md')?.text
+  expect(note).toContain('材料《第 2 讲》第 3 页 · 注意力')
+  expect(note).not.toContain('[[秘密]]')
+  expect(note).not.toMatch(/<img/u)
+})

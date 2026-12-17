@@ -47,6 +47,9 @@ export function fileNameOf(material: Pick<Material, 'title' | 'fileName'>): stri
   return material.fileName ?? material.title
 }
 
+/** What may follow a material's name after `@`: the end, a space or punctuation, never more of a longer name. */
+const MENTION_END = /^$|^[\s，。！？、（）"“”,.!?;:；：()]/u
+
 /** What a list shows: everything but the text. */
 export type MaterialSummary = Omit<Material, 'text' | 'pages' | 'links' | 'owner'> & {
   readonly characters: number
@@ -305,17 +308,43 @@ export class MaterialStore {
     return material?.owner === owner ? material : undefined
   }
 
-  /** Finds one of this person's materials by the title or the file name a person might type in a question. */
-  findByTitle(owner: string, title: string): Material | undefined {
-    const wanted = title.replace(/^@/u, '').trim().toLowerCase()
-    return [...this.#materials.values()].find(
-      (material) =>
-        material.owner === owner &&
-        (material.title.toLowerCase() === wanted || fileNameOf(material).toLowerCase() === wanted),
+  /**
+   * The material of this person's a question names, when it is in another space than the one asked in: a file name it
+   * writes (`lecture02.pdf`, `@笔记.md`), or a title or file name after an `@` (`@Attention Mechanisms`), as the page
+   * puts it in. A name that a material of this space also has is this space's, whatever other spaces hold one by it.
+   */
+  mentionedElsewhere(owner: string, space: string, question: string): Material | undefined {
+    const own = [...this.#materials.values()].filter((material) => material.owner === owner)
+    const lower = question.toLowerCase()
+    const named = new Set(
+      [...lower.matchAll(/@?([^\s@，。！？、（）"“”]+\.(?:pdf|md|txt))/gu)].map(
+        (match) => match[1] ?? '',
+      ),
     )
+    const names = [...new Set(own.flatMap((material) => [material.title, fileNameOf(material)]))]
+      .map((name) => name.toLowerCase())
+      .filter((name) => name !== '')
+      .sort((left, right) => right.length - left.length)
+    for (let at = lower.indexOf('@'); at !== -1; at = lower.indexOf('@', at + 1)) {
+      const name = names.find(
+        (candidate) =>
+          lower.startsWith(candidate, at + 1) &&
+          MENTION_END.test(lower.charAt(at + 1 + candidate.length)),
+      )
+      if (name !== undefined) named.add(name)
+    }
+    for (const name of named) {
+      const matching = own.filter(
+        (material) =>
+          material.title.toLowerCase() === name || fileNameOf(material).toLowerCase() === name,
+      )
+      if (matching.length > 0 && !matching.some((material) => material.space === space)) {
+        return matching[0]
+      }
+    }
+    return undefined
   }
 
-  /** Keeps a material, or finds the one in this space with the same words and keeps nothing new. */
   add(input: {
     readonly owner: string
     readonly space: string

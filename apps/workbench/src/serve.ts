@@ -231,21 +231,6 @@ try {
   })
   mcpUrl = service.mcpUrl
   const webUrl = service.workspaceUrl ?? service.url
-  process.stdout.write(
-    `\nMindLink · 学习工作台\n\n  打开：${webUrl}\n  登录页：${webUrl.replace(/\/$/, '')}/#/login\n  图谱：${service.graph}\n` +
-      `  模型：${model.name === '未设置' ? '未设置（请到“模型”页配置）' : model.name}\n` +
-      `  ${describeEmbeddings(service.embeddings)}\n` +
-      `  分享：${values.sharing === true ? '已开启，发布前都会让你确认' : '关闭'}\n\n  按 Ctrl+C 停止。\n\n`,
-  )
-  // Once the page can open, index the person's spaces in the background, so the first question after a restart need
-  // not wait for it. A shared service has no one person to ask for; each person's own page asks when they arrive.
-  if (service.humanToken !== undefined) {
-    void fetch(`${service.apiUrl}/scene/${WORKBENCH_SCENE}/materials/warm`, {
-      headers: { authorization: `Bearer ${service.humanToken}` },
-    })
-      .then((reply) => reply.body?.cancel())
-      .catch(() => undefined)
-  }
   let stopping = false
   const stop = (): void => {
     if (stopping) return
@@ -272,6 +257,22 @@ try {
     process.stdin.once('end', stop)
     process.stdin.once('close', stop)
     process.stdin.resume()
+  }
+  // Said once stopping is in hand: a launcher that reads this line as ready may stop the service at once.
+  process.stdout.write(
+    `\nMindLink · 学习工作台\n\n  打开：${webUrl}\n  登录页：${webUrl.replace(/\/$/, '')}/#/login\n  图谱：${service.graph}\n` +
+      `  模型：${model.name === '未设置' ? '未设置（请到“模型”页配置）' : model.name}\n` +
+      `  ${describeEmbeddings(service.embeddings)}\n` +
+      `  分享：${values.sharing === true ? '已开启，发布前都会让你确认' : '关闭'}\n\n  按 Ctrl+C 停止。\n\n`,
+  )
+  // Once the page can open, index the person's spaces in the background, so the first question after a restart need
+  // not wait for it. A shared service has no one person to ask for; each person's own page asks when they arrive.
+  if (service.humanToken !== undefined) {
+    void fetch(`${service.apiUrl}/scene/${WORKBENCH_SCENE}/materials/warm`, {
+      headers: { authorization: `Bearer ${service.humanToken}` },
+    })
+      .then((reply) => reply.body?.cancel())
+      .catch(() => undefined)
   }
 } catch (error) {
   if (error instanceof UnreadableGraphError) {

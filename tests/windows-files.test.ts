@@ -157,13 +157,16 @@ describe('the workbench as a process', () => {
     async () => {
       directory = await mkdtemp(join(tmpdir(), 'mindlink-hangup-'))
       const run = serve(0)
-      for (let waited = 0; !run.out().includes('打开：') && waited < 15_000; waited += 50) {
-        if (run.child.exitCode !== null) break
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-      expect(run.out()).toContain('打开：')
-      run.child.kill('SIGHUP')
+      // The moment it says it is ready, as a launcher that reads that line may: stopping is in hand by then.
+      let sent = false
+      run.child.stdout.on('data', () => {
+        if (!sent && run.out().includes('打开：')) {
+          sent = true
+          run.child.kill('SIGHUP')
+        }
+      })
       expect(await run.exited).toBe(0)
+      expect(sent).toBe(true)
     },
   )
 })

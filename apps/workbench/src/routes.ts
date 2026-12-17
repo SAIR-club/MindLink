@@ -62,7 +62,13 @@ import {
   saveOutline,
 } from './outline.js'
 import type { ModelSettings } from './model-settings.js'
-import { MAX_MATERIAL_BYTES, MaterialRefusal, materialTitle, parseMaterial } from './parse.js'
+import {
+  cleanTitle,
+  MAX_MATERIAL_BYTES,
+  MaterialRefusal,
+  materialTitle,
+  parseMaterial,
+} from './parse.js'
 import { sharingRoutes } from './sharing.js'
 import { sseResponse } from './sse.js'
 import { chaptersOf } from './chunk.js'
@@ -577,12 +583,7 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     onAsked(threadId, turn.id)
 
     const store = await materialsOf(writes)
-    const namedFiles = [...asked.matchAll(/@?([^\s@，。！？、（）"“”]+\.(?:pdf|md|txt))/giu)].map(
-      (match) => match[1] ?? '',
-    )
-    const elsewhere = namedFiles
-      .map((title) => store.findByTitle(writes.actor, title))
-      .find((material) => material !== undefined && material.space !== space.id)
+    const elsewhere = store.mentionedElsewhere(writes.actor, space.id, asked)
     if (elsewhere !== undefined) {
       return {
         thread: threadId,
@@ -947,7 +948,8 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     // The person names their material as they like; the file it came from stays beside it. Not named in profile.ts,
     // so an agent's credential cannot rename one.
     route('POST', '/materials/rename', async ({ writes, body }) => {
-      const title = text(body, 'title', MAX_NAME).trim().replace(/\s+/gu, ' ')
+      const title = cleanTitle(text(body, 'title', MAX_NAME))
+      if (title === '') refuse('invalid_request', '"title" must be a non-empty string')
       const store = await materialsOf(writes)
       const material = await store.rename(writes.actor, text(body, 'id'), title)
       if (material === undefined) refuse('unknown_material', '这份材料不存在或已被删除。')

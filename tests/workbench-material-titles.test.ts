@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startService, type EpistemeService } from '@episteme/service'
 import {
+  cleanTitle,
   ModelSettings,
   materialTitle,
   parseMaterial,
@@ -62,6 +63,19 @@ describe('the title a material keeps', () => {
     )
     expect(await titled('代码.md', bytes('```\n# 不是标题\n```\n\n正文。'))).toBe('代码')
     expect(await titled('读书笔记.txt', bytes('# 纯文本不读标题\n正文。'))).toBe('读书笔记')
+  })
+})
+
+describe('a title read from the file or given by the person', () => {
+  it('keeps no mark that reorders or hides its words, and no control character', async () => {
+    const pages = ['Lecture 2 Attention\nDr. Lin', SLIDE]
+    const spoofed = 'Attention\u202Efdp.exe\u200B'
+    expect(await titled('lecture02.pdf', pdfOf(pages, { title: spoofed }))).toBe('Attentionfdp.exe')
+    expect(
+      await titled('a.md', bytes('---\ntitle: "注意力\u2067机制\u2069\u0085"\n---\n正文。')),
+    ).toBe('注意力机制')
+    expect(cleanTitle('\u202B 第 2 讲\u0007注意力 \uFEFF')).toBe('第 2 讲 注意力')
+    expect(await titled('笔记/\u202E笔记\u200F.txt', bytes('正文。'))).toBe('笔记')
   })
 })
 
@@ -146,6 +160,28 @@ describe('titles through the API', () => {
     expect((await ask()).passages?.[0]).toMatchObject({ title: '第 2 讲 注意力', page: 3 })
   })
 
+  it('tells a material named in another space by its title, and never one whose name this space also has', async () => {
+    await upload('lecture01.pdf', lecture('Language Models', 'Perplexity'))
+    const other = (await call<{ space: Space }>(`${scene}/spaces`, { name: '另一门课' })).space
+    const ask = (question: string, at = other) =>
+      call<{ failure?: { code: string } }>(`${scene}/ask`, { space: at.id, question })
+    // Another course's first lecture has the same file name.
+    await call(`${scene}/materials`, {
+      space: other.id,
+      fileName: 'lecture01.pdf',
+      contentBase64: Buffer.from(lecture('Compilers', 'Parsing')).toString('base64'),
+    })
+    expect((await ask('@lecture01.pdf 讲了什么')).failure?.code).not.toBe('material_elsewhere')
+    expect((await ask('@Compilers 讲了什么')).failure?.code).not.toBe('material_elsewhere')
+    // The title the page puts after `@` names the material as its file name did.
+    expect((await ask('@Language Models 讲了什么')).failure?.code).toBe('material_elsewhere')
+    expect((await ask('@language models，讲了什么')).failure?.code).toBe('material_elsewhere')
+    expect((await ask('@Language Modelsxyz 讲了什么')).failure?.code).not.toBe('material_elsewhere')
+    expect((await ask('@Language Models 讲了什么', space)).failure?.code).not.toBe(
+      'material_elsewhere',
+    )
+  })
+
   it('renames only the person’s own material, never to nothing', async () => {
     const { id } = await upload('笔记.md', bytes('# 位置编码\n\n位置编码把序列的顺序告诉模型。\n'))
     expect(await listed()).toMatchObject([{ id, title: '位置编码', fileName: '笔记.md' }])
@@ -157,6 +193,21 @@ describe('titles through the API', () => {
       token,
     )
     expect(blank.status).toBe(422)
+    const unseen = await rest(
+      service.apiUrl,
+      `${scene}/materials/rename`,
+      { id, title: '\u202E\u200B\u0007' },
+      token,
+    )
+    expect(unseen.status).toBe(422)
+    await rest(
+      service.apiUrl,
+      `${scene}/materials/rename`,
+      { id, title: '位置\u202E编码\u0000笔记' },
+      token,
+    )
+    expect((await listed())[0]?.title).toBe('位置编码 笔记')
+    await rest(service.apiUrl, `${scene}/materials/rename`, { id, title: '位置编码' }, token)
     const missing = await rest(
       service.apiUrl,
       `${scene}/materials/rename`,
