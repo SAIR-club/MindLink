@@ -1,11 +1,34 @@
-import { excerptOf, proseSentences } from '@mindlink/workbench'
-import { describe, expect, it } from 'vitest'
+import { CognitiveSession } from '@episteme/application'
+import {
+  excerptOf,
+  lectureAsked,
+  MaterialStore,
+  pageAsked,
+  passagesFor,
+  proseSentences,
+  titleNumbers,
+  workbenchScene,
+  type PageSpan,
+} from '@mindlink/workbench'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 /**
  * Reviewing lecture slides for an exam: a page per slide, a title on each, short points, a formula or a figure on a
  * page of its own. The title names a slide and says nothing; a question names the page it is about; a point picked off
  * a slide is short enough that the person's own words hold all of it.
  */
+
+/** A deck as a PDF reads once its running header and footer are gone: one string per page. */
+function deck(pages: readonly string[]): { text: string; pages: PageSpan[] } {
+  let text = ''
+  const spans: PageSpan[] = []
+  pages.forEach((page, index) => {
+    if (index > 0) text += '\n'
+    spans.push({ page: index + 1, start: text.length, end: text.length + page.length })
+    text += page
+  })
+  return { text, pages: spans }
+}
 
 const ATTENTION = [
   '第 2 讲 注意力机制',
@@ -16,6 +39,13 @@ const ATTENTION = [
   '多头注意力\n• 这种设计被称为多头注意力（multihead attention）。\n• 对于h个注意力汇聚输出，每一个注意力汇聚都被称作一个头（head）。\n• 每个头的输出拼接后再经过一个全连接层。',
   '多头注意力\n图 2 多头注意力：多个头连结然后线性变换',
 ]
+const RNN = [
+  '第 1 讲 循环神经网络',
+  '困惑度（Perplexity）\n• 一个更好的语言模型应该能让我们更准确地预测下一个词元。',
+  '困惑度（Perplexity）\n• 困惑度是下一个词元的平均交叉熵的指数。',
+  '加性注意力的前身\n• 序列到序列学习中，编码器把整个输入压成一个向量。',
+]
+
 describe('a slide title', () => {
   const slide = ATTENTION[5]!
 
@@ -46,5 +76,66 @@ describe('a slide title', () => {
     expect(proseSentences('注意力机制通过查询和键\n计算权重，再加权求和。')).toEqual([
       '注意力机制通过查询和键计算权重，再加权求和。',
     ])
+  })
+})
+
+describe('a page a question names', () => {
+  it('reads the page and the lecture from the question', () => {
+    expect(pageAsked('第 2 讲第 14 页的公式是什么意思')).toBe(14)
+    expect(pageAsked('第十四页那张图')).toBe(14)
+    expect(pageAsked('What does slide 7 say?')).toBe(7)
+    expect(pageAsked('see p. 12')).toBe(12)
+    expect(pageAsked('第 3 题怎么做')).toBeUndefined()
+    expect(pageAsked('top 5 的意思')).toBeUndefined()
+    expect(lectureAsked('第 2 讲第 14 页')).toBe(2)
+    expect(lectureAsked('第二讲里的困惑度')).toBe(2)
+    expect(lectureAsked('lecture 3 attention')).toBe(3)
+    expect(lectureAsked('L2 正则化是什么')).toBeUndefined()
+    expect(titleNumbers('lecture02.pdf')).toContain(2)
+    expect(titleNumbers('第三讲 注意力.pdf')).toContain(3)
+  })
+
+  let session: CognitiveSession
+  let store: MaterialStore
+
+  beforeEach(async () => {
+    session = await CognitiveSession.open({ scene: workbenchScene })
+    store = await MaterialStore.open(session.sceneLog('materials'))
+    for (const [title, pages] of [
+      ['lecture01.pdf', RNN],
+      ['lecture02.pdf', ATTENTION],
+    ] as const) {
+      await store.add({
+        owner: 'me',
+        space: 's',
+        title,
+        parsed: { kind: 'pdf', ...deck(pages) },
+        at: 0,
+      })
+    }
+  })
+
+  afterEach(async () => {
+    await session.close()
+  })
+
+  const first = (question: string) => {
+    const hit = passagesFor(store, 'me', 's', question)[0]
+    return hit === undefined ? undefined : `${hit.material.title} ${hit.chunk.page}`
+  }
+
+  it('comes first, though a formula shares no words with the question', () => {
+    expect(first('第 2 讲第 4 页加性注意力的公式是什么意思')).toBe('lecture02.pdf 4')
+    // With no lecture named, from the material the question's own words find.
+    expect(first('加性注意力第 4 页的公式是什么意思')).toBe('lecture02.pdf 4')
+    expect(first('slide 3 of lecture 1: what is perplexity?')).toBe('lecture01.pdf 3')
+  })
+
+  it('puts the lecture named before the others, and changes nothing without one', () => {
+    expect(first('加性注意力')).toBe('lecture02.pdf 3')
+    expect(first('第 1 讲里的加性注意力')).toBe('lecture01.pdf 4')
+    expect(
+      passagesFor(store, 'me', 's', '第 9 讲里的加性注意力').map((hit) => hit.chunk.start),
+    ).toEqual(passagesFor(store, 'me', 's', '加性注意力').map((hit) => hit.chunk.start))
   })
 })

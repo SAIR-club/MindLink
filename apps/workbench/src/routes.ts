@@ -52,6 +52,7 @@ import {
 } from './model.js'
 import { noModelPassages } from './no-model.js'
 import { mergedBranchIds, organizerRoutes, ownTurns } from './organizer.js'
+import { lectureAsked, pageAsked, withPagesAsked } from './page-ref.js'
 import {
   OUTLINE_RULES,
   outlineMessage,
@@ -325,6 +326,7 @@ const NO_MODEL_PASSAGES = 5
  * The passages a question finds in a space, as the ask route reads them before any model sees them: the space's own
  * search, then only the ones on topic. Only a real follow-up borrows the previous question (`previous`): a new topic
  * must answer as a new question, even when the conversation happens to be about material the space already holds.
+ * A page or a lecture the question names (`第 2 讲第 14 页`) comes first ({@link withPagesAsked}).
  */
 export function passagesFor(
   store: MaterialStore,
@@ -341,7 +343,12 @@ export function passagesFor(
     const earlier = previous()
     if (earlier !== undefined) hits = store.search(owner, space, `${earlier}\n${question}`)
   }
-  return onTopic(question, hits, store.rarity(owner, space))
+  const found = onTopic(question, hits, store.rarity(owner, space))
+  if (pageAsked(question) === undefined && lectureAsked(question) === undefined) return found
+  const materials = store
+    .list(owner, space)
+    .flatMap((summary) => store.get(owner, summary.id) ?? [])
+  return withPagesAsked(question, found, materials)
 }
 
 /** What the person can read when no answer is written: the passages that clear the bar, best first, numbered. */
