@@ -8,7 +8,7 @@ import { useMath } from './math.js'
 import { texDelimiters } from './texDelimiters.js'
 import { Links, messageOf } from './turnLinks.js'
 import { InlineMarkdown, plainText } from './Markdown.js'
-import { placeOf, sectionName } from './passagePlace.js'
+import { locationOf, placeOf, sectionName } from './passagePlace.js'
 
 /** What the agent said, shared by a conversation and a plan. */
 
@@ -395,11 +395,6 @@ function rangeLabel(numbers: readonly number[]): string {
   if (numbers.length === 0) return ''
   if (numbers.length === 1) return String(numbers[0])
   return `${Math.min(...numbers)}..${Math.max(...numbers)}`
-}
-
-/** “第 520 页” for a PDF, “第 318 行” for a text file. Never a mixed “页/行”. */
-export function locationOf(citation: Citation): string {
-  return citation.page === undefined ? `第 ${citation.line} 行` : `第 ${citation.page} 页`
 }
 
 const SHOWN_QUOTE = 240

@@ -4,12 +4,17 @@ import { join } from 'node:path'
 import { CognitiveSession } from '@episteme/application'
 import { startService, type EpistemeService } from '@episteme/service'
 import {
+  asksFor,
+  chunkText,
   excerptOf,
   lectureAsked,
   MaterialStore,
   ModelSettings,
   pageAsked,
+  pageKind,
+  pageName,
   passagesFor,
+  placeAt,
   proseSentences,
   titleNumbers,
   workbenchProfile,
@@ -18,6 +23,7 @@ import {
   type Space,
 } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { pdfOf } from './pdf.js'
 import { pageBody } from './rest.js'
 
 /**
@@ -206,5 +212,142 @@ describe('a point picked off a slide', () => {
     expect(round.questions).toHaveLength(1)
     expect(round.questions[0]!.question.kind).toBe('cloze')
     expect(round.questions[0]!.question.prompt).not.toContain('multihead')
+  })
+})
+
+describe("a slide's name", () => {
+  it('is the title its page opens with, on every passage of the page and beside its number', () => {
+    const { text, pages } = deck(ATTENTION)
+    const named = chunkText(text, pages).map((chunk) => [chunk.page, chunk.slide ?? null])
+    expect(named).toEqual([
+      [1, null],
+      [2, '本讲内容'],
+      [3, '加性注意力'],
+      [4, '加性注意力'],
+      [5, '加性注意力'],
+      [6, '多头注意力'],
+      [7, '多头注意力'],
+    ])
+    // Never a section: a title such as `模型` repeats across lectures and would make a poor topic.
+    expect(chunkText(text, pages).every((chunk) => chunk.section === undefined)).toBe(true)
+    const picked = text.indexOf('每个头的输出')
+    expect(placeAt(text, pages, picked)).toEqual({ line: 14, page: 6, slide: '多头注意力' })
+    expect(pageName(6, '多头注意力')).toBe('第 6 页 · 多头注意力')
+    expect(pageName(4, '$\\mathbf q$ 的投影')).toBe('第 4 页 · \\mathbf q 的投影')
+    expect(pageName(1)).toBe('第 1 页')
+  })
+
+  it('is not read off a page of prose or a Markdown text', () => {
+    const { text, pages } = deck(['注意力机制通过查询和键\n计算权重，再加权求和。'])
+    expect(chunkText(text, pages)[0]?.slide).toBeUndefined()
+    expect(chunkText(ATTENTION[5]!)[0]?.slide).toBeUndefined()
+  })
+})
+
+describe('a page that only finds the way', () => {
+  it('is an agenda, a title page or a part divider, not a slide of points', () => {
+    expect(pageKind(ATTENTION[0]!)).toBe('outline')
+    expect(pageKind(ATTENTION[1]!)).toBe('outline')
+    expect(pageKind('第二部分 多头注意力')).toBe('outline')
+    expect(pageKind('Outline\n- Perplexity\n- Attention')).toBe('outline')
+    expect(pageKind('第 2 讲 注意力机制 Attention\n主讲：张老师')).toBe('outline')
+    expect(pageKind('小结\n• 多头注意力')).toBe('summary')
+    for (const slide of [...ATTENTION.slice(2), ...RNN.slice(1)])
+      expect(pageKind(slide)).toBeUndefined()
+    expect(pageKind('一个短句就是全部内容。')).toBeUndefined()
+  })
+
+  it('is asked for by a question about the outline', () => {
+    expect(asksFor('第 2 讲讲了哪些内容', 'outline')).toBe(true)
+    expect(asksFor('这门课的大纲是什么', 'outline')).toBe(true)
+    expect(asksFor('What is in lecture 3?', 'outline')).toBe(true)
+    expect(asksFor('多头注意力是什么', 'outline')).toBe(false)
+  })
+
+  let session: CognitiveSession
+  let store: MaterialStore
+
+  beforeEach(async () => {
+    session = await CognitiveSession.open({ scene: workbenchScene })
+    store = await MaterialStore.open(session.sceneLog('materials'))
+    const pages = [
+      '第 2 讲 注意力机制',
+      '本讲内容\n• 一、注意力评分函数\n• 二、多头注意力',
+      '第一部分 注意力评分函数',
+      '注意力评分函数\n• 选择不同的注意力评分函数会导致不同的注意力汇聚操作。',
+      '第二部分 多头注意力',
+      ATTENTION[5]!,
+    ]
+    await store.add({
+      owner: 'me',
+      space: 's',
+      title: 'lecture02.pdf',
+      parsed: { kind: 'pdf', ...deck(pages) },
+      at: 0,
+    })
+  })
+
+  afterEach(async () => {
+    await session.close()
+  })
+
+  const pagesFound = (question: string) =>
+    store.search('me', 's', question).map((hit) => hit.chunk.page)
+
+  it('comes after the slides that explain, unless the question asks for the outline', () => {
+    expect(pagesFound('注意力评分函数').slice(0, 1)).toEqual([4])
+    expect(pagesFound('多头注意力').slice(0, 1)).toEqual([6])
+    expect(pagesFound('多头注意力').indexOf(5)).toBeGreaterThan(pagesFound('多头注意力').indexOf(6))
+    expect(pagesFound('第 2 讲讲了哪些内容 注意力评分函数 多头注意力')[0]).toBe(2)
+  })
+})
+
+describe('a deck read over the service', () => {
+  const scene = '/scene/workbench'
+  let directory: string
+  let service: EpistemeService
+  const call = <T>(path: string, body?: unknown) => pageBody<T>(service, path, body)
+
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'mindlink-slides-'))
+    const settings = await ModelSettings.open(join(directory, 'model.json'))
+    service = await startService({
+      graph: join(directory, 'graph.db'),
+      port: 0,
+      profile: workbenchProfile({ model: settings, modelSettings: settings }),
+    })
+  })
+
+  afterEach(async () => {
+    await service.close()
+    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  })
+
+  it('names each passage by its slide, and keeps the agenda and dividers behind the slides', async () => {
+    const { space } = await call<{ space: Space }>(`${scene}/spaces`, { name: 'exam' })
+    const bytes = pdfOf([
+      'Lecture 2 Language models',
+      'Outline\n- Perplexity\n- Attention',
+      'Part 1 Perplexity',
+      'Perplexity\n- Perplexity is the exponential of the average cross-entropy.',
+      'Perplexity\n- A perfect model has a perplexity of 1.',
+    ])
+    await call(`${scene}/materials`, {
+      space: space.id,
+      fileName: 'lecture02.pdf',
+      contentBase64: Buffer.from(bytes).toString('base64'),
+    })
+    const asked = await call<{
+      passages: readonly { page?: number; slide?: string; section?: string }[]
+    }>(`${scene}/ask`, { space: space.id, question: 'What is perplexity?' })
+    const places = asked.passages.map((passage) => [passage.page, passage.slide ?? null])
+    expect(places.slice(0, 2)).toEqual([
+      [4, 'Perplexity'],
+      [5, 'Perplexity'],
+    ])
+    expect(places.filter(([page]) => page === 3 || page === 2)).toEqual(
+      places.slice(places.length - places.filter(([page]) => page === 3 || page === 2).length),
+    )
+    expect(asked.passages.every((passage) => passage.section === undefined)).toBe(true)
   })
 })

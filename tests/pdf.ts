@@ -1,6 +1,9 @@
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
 
-/** A minimal, valid PDF with one line of Latin text on each page, an empty string for a page with no text. */
+/**
+ * A minimal, valid PDF with Latin text on each page, one line for each line of its string, an empty string for a page
+ * with no text.
+ */
 export function pdfOf(pages: readonly string[]): Uint8Array {
   const objects: string[] = []
   objects[1] = '<< /Type /Catalog /Pages 2 0 R >>'
@@ -8,7 +11,11 @@ export function pdfOf(pages: readonly string[]): Uint8Array {
   const font = 3 + pages.length * 2
   pages.forEach((text, index) => {
     const page = 3 + index * 2
-    const stream = text === '' ? '' : `BT /F1 12 Tf 50 700 Td (${text}) Tj ET`
+    const lines = text
+      .split('\n')
+      .map((line) => `(${line}) Tj`)
+      .join(' T* ')
+    const stream = text === '' ? '' : `BT /F1 12 Tf 14 TL 50 700 Td ${lines} ET`
     objects[page] =
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${page + 1} 0 R /Resources << /Font << /F1 ${font} 0 R >> >> >>`
     objects[page + 1] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`

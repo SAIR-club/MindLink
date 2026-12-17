@@ -1,5 +1,5 @@
 import type { Citation } from './answer.js'
-import { clozeCues, excerptOf, plainMarkup } from './excerpt.js'
+import { clozeCues, excerptOf, pageName, plainMarkup } from './excerpt.js'
 import { fileStem } from './export-notes.js'
 import type { Question } from './practice.js'
 import type { QuizStatus } from './quiz.js'
@@ -56,7 +56,7 @@ export function ankiTag(name: string): string {
 }
 
 const sourceOf = (citation: Citation): string =>
-  `《${citation.title}》${citation.page === undefined ? '' : ` 第 ${citation.page} 页`}`
+  `《${citation.title}》${citation.page === undefined ? '' : ` ${pageName(citation.page, citation.slide)}`}`
 
 /**
  * What a card shows of a quote: the sentence holding the blank, or the one nearest the item, with at most one

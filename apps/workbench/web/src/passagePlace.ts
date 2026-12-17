@@ -22,6 +22,16 @@ export function sectionName(section: string): string {
 }
 
 /**
+ * “第 520 页” for a PDF, “第 318 行” for a text file, never a mixed “页/行”. A slide's title follows its page
+ * (`第 29 页 · 困惑度（Perplexity）`), so a page of a deck says what is on it.
+ */
+export function locationOf(citation: Pick<Citation, 'line' | 'page' | 'slide'>): string {
+  if (citation.page === undefined) return `第 ${citation.line} 行`
+  const slide = citation.slide === undefined ? '' : plainText(citation.slide).trim()
+  return slide === '' ? `第 ${citation.page} 页` : `第 ${citation.page} 页 · ${slide}`
+}
+
+/**
  * The line and section of the sentence at `at` in a passage's quote. A passage can start in one section and hold the
  * sentence in the next (the end of `Yogi`'s code, then `## 小结`), and its own place would send the reader to the
  * wrong part. A `#` inside a code block is a comment, not a heading. A page of a PDF stays the passage's page.
