@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { startService, type EpistemeService } from '@episteme/service'
+import { addPerson, addToken, startService, type EpistemeService } from '@episteme/service'
 import {
   ModelFailure,
   remoteModel,
@@ -62,12 +62,13 @@ async function stream(
   body: Record<string, unknown>,
   onEvent: (event: string, data: Record<string, unknown>) => void = () => undefined,
   signal?: AbortSignal,
+  token = service.humanToken,
 ): Promise<void> {
   const response = await fetch(`${service.apiUrl}${scene}/ask/stream`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      authorization: `Bearer ${service.humanToken ?? ''}`,
+      authorization: `Bearer ${token ?? ''}`,
     },
     body: JSON.stringify(body),
     ...(signal === undefined ? {} : { signal }),
@@ -161,6 +162,53 @@ describe('a slow answer on the page', () => {
     expect((await call(`${scene}/ask/stop`, { id: 'gone' })).body).toMatchObject({
       stopped: false,
     })
+  })
+
+  it('on a shared service, stops only the person’s own answer, never another person’s', async () => {
+    const users = join(directory, 'users.json')
+    const lin = await addToken(users, await addPerson(users, 'Lin'), 'human', 'workspace')
+    const wei = await addToken(users, await addPerson(users, 'Wei'), 'human', 'workspace')
+    const model = new SimulatedModel({ chunkMs: 40 })
+    service = await startService({
+      graph: join(directory, 'graph.db'),
+      port: 0,
+      mode: 'shared',
+      users,
+      publicOrigin: 'http://127.0.0.1',
+      profile: workbenchProfile({ model }),
+    })
+    const as = <T = Record<string, unknown>>(token: string, path: string, body?: unknown) =>
+      restOf<T>(service.apiUrl, path, body, token)
+    const space = (await as<{ space: Space }>(lin, `${scene}/spaces`, { name: '机器学习' })).body
+      .space
+    await as(lin, `${scene}/materials`, {
+      space: space.id,
+      fileName: '编码笔记.md',
+      contentBase64: Buffer.from(NOTE).toString('base64'),
+    })
+    let done: Asked | undefined
+    let byWei: Record<string, unknown> | undefined
+    await stream(
+      { space: space.id, question: QUESTION },
+      (event, data) => {
+        if (event === 'open') {
+          setTimeout(
+            () =>
+              void as(wei, `${scene}/ask/stop`, { id: data['id'] }).then((reply) => {
+                byWei = reply.body
+              }),
+            100,
+          )
+        }
+        if (event === 'done') done = data as unknown as Asked
+      },
+      undefined,
+      lin,
+    )
+    await until(() => byWei !== undefined)
+    expect(byWei).toMatchObject({ stopped: false })
+    expect(done?.answer?.status).toBe('answered')
+    expect(model.aborts).toBe(0)
   })
 
   it('cancels the model call when the page goes away, and keeps nothing', async () => {
