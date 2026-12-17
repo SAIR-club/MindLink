@@ -935,6 +935,11 @@ export const api = {
     for (const [id, name] of authors) query.set(`author.${id}`, name)
     return scene(`/understanding/export?${query}`) as Promise<NotesExport>
   },
+  /** The person's own confirmed items as an Anki plain-text import, optionally only the shaky ones. */
+  exportAnki: (space: string, onlyShaky: boolean) => {
+    const query = new URLSearchParams({ space, ...(onlyShaky ? { only: 'shaky' } : {}) })
+    return scene(`/understanding/anki?${query}`) as Promise<{ fileName: string; text: string }>
+  },
   unfiled: () =>
     scene('/understanding/unfiled') as Promise<{ pending: readonly UnfiledCandidate[] }>,
   // The person's decision, through the API's own decision route. The workbench has no other way to make one.

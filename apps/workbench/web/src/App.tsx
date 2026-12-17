@@ -383,6 +383,7 @@ function Desk({
   const [understanding, setUnderstanding] = useState<Understanding>(NO_UNDERSTANDING)
   const [outline, setOutline] = useState<OutlineRecord>({ topics: [] })
   const [exportingNotes, setExportingNotes] = useState(false)
+  const [ankiShakyOnly, setAnkiShakyOnly] = useState(false)
   const [pane, setPane] = useState<Pane>(() =>
     opensSide(panel) ? 'side' : place.kind === 'home' ? 'shelf' : 'talk',
   )
@@ -512,6 +513,23 @@ function Desk({
         link.download = fileName
         link.click()
         // Give the browser time to start reading the object after the click.
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      } finally {
+        setExportingNotes(false)
+      }
+    })
+  }
+
+  function exportAnki(space: string): void {
+    setExportingNotes(true)
+    guard(async () => {
+      try {
+        const { fileName, text } = await api.exportAnki(space, ankiShakyOnly)
+        const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+        const link = document.createElement('a')
+        link.href = url
+        link.download = fileName
+        link.click()
         setTimeout(() => URL.revokeObjectURL(url), 1000)
       } finally {
         setExportingNotes(false)
@@ -1515,13 +1533,30 @@ function Desk({
                 <div className="page understanding">
                   <h2 className="space-title">我的理解</h2>
                   {understanding.nodes.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={exportingNotes}
-                      onClick={() => exportNotes(place.space)}
-                    >
-                      {exportingNotes ? '正在导出…' : '导出为 Markdown 笔记'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={exportingNotes}
+                        onClick={() => exportNotes(place.space)}
+                      >
+                        {exportingNotes ? '正在导出…' : '导出为 Markdown 笔记'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exportingNotes}
+                        onClick={() => exportAnki(place.space)}
+                      >
+                        导出为 Anki 卡片
+                      </button>
+                      <label className="hint">
+                        <input
+                          type="checkbox"
+                          checked={ankiShakyOnly}
+                          onChange={(event) => setAnkiShakyOnly(event.target.checked)}
+                        />
+                        只导出不稳的
+                      </label>
+                    </>
                   )}
                   <UnderstandingPanel
                     space={place.space}

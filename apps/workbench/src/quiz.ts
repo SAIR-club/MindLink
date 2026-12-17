@@ -3,6 +3,7 @@ import type { SceneView, SceneWrites } from '@episteme/application'
 import type { SceneRoute } from '@episteme/service'
 import { checkReply, citationsOf, relevant, type Answer, type Citation } from './answer.js'
 import type { QuestionKind } from './blocks.js'
+import { buildAnkiExport } from './export-anki.js'
 import type { MaterialStore } from './materials.js'
 import { ModelFailure, type ModelClient } from './model.js'
 import {
@@ -212,6 +213,28 @@ export function quizRoutes(options: QuizOptions): readonly SceneRoute[] {
       const space = spaceOf(view, required(query, 'space'))
       const nodes = stillHeld(heldNodes(view, space.id))
       return { standings: [...standingsIn(view, space.id, nodes).values()] }
+    }),
+    // What the person confirmed here, as Anki cards: their own items only, each tagged with how it stands.
+    route('GET', '/understanding/anki', ({ view, writes, query }) => {
+      const space = spaceOf(view, required(query, 'space'))
+      const nodes = stillHeld(heldNodes(view, space.id)).filter(
+        (node) => node.author === writes.actor && node.adoptedFrom === undefined,
+      )
+      const standings = standingsIn(view, space.id, nodes)
+      return buildAnkiExport({
+        spaceName: space.name,
+        onlyShaky: query.get('only') === 'shaky',
+        items: nodes.map((node) => {
+          const quotes = quotesOf(view, node)
+          const cloze = clozeIn(node.label, quotes)
+          return {
+            label: node.label,
+            quotes,
+            status: standings.get(node.nodeId)?.status ?? 'untested',
+            ...(cloze === undefined ? {} : { cloze }),
+          }
+        }),
+      })
     }),
     // A round of questions on what the person confirmed: all of it, a selection, one part of the material, or only
     // the shaky ones. Shaky and untested first.

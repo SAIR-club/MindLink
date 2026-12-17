@@ -22,7 +22,7 @@ const topicTitle = (topic: Topic): string => topic.section ?? topic.title
 const nameKey = (name: string): string => name.normalize('NFC').toLowerCase()
 
 /** Truncate by Unicode code point, and keep filenames that Windows can extract. */
-function fileStem(label: string, fallback: string, limit = 40): string {
+export function fileStem(label: string, fallback: string, limit = 40): string {
   const clean = label.replace(/[<>:"/\\|?*\p{Cc}]/gu, '').trim()
   const short = [...clean]
     .slice(0, limit)
