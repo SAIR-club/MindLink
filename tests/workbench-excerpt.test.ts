@@ -128,6 +128,23 @@ describe('excerptOf', () => {
   })
 })
 
+describe('a slide', () => {
+  const SLIDE = [
+    'RMSProp',
+    '• 用梯度平方的指数加权平均代替累加',
+    '◦ 解决了 AdaGrad 学习率过早变小的问题',
+    '- 常用衰减率 0.9',
+  ].join('\n')
+
+  it('reads back one point, without its bullet or the title', () => {
+    const cues = clozeCues('填空：解决了 ____ 学习率过早变小的问题', 'AdaGrad', '学习率')
+    expect(excerptOf(SLIDE, cues, { math: 'text', neighbours: 'one' })?.text).toBe(
+      '解决了 AdaGrad 学习率过早变小的问题',
+    )
+    expect(plainMarkup('▪ 常用衰减率 0.9')).toBe('常用衰减率 0.9')
+  })
+})
+
 describe('Anki backs', () => {
   it('show the sentence that matters, markup off, with the title and page, never a cut code block', () => {
     const quote = citation(PASSAGE)
