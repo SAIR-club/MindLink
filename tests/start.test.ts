@@ -1,12 +1,19 @@
-import { describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   browserCommand,
+  buildReason,
   epistemeSetupReason,
+  fingerprint,
   installReason,
-  needsBuild,
+  listInputs,
   nodeSatisfies,
+  outputState,
   parseStartArgs,
   pnpmCommand,
+  pnpmFromUserAgent,
   readyUrl,
 } from '../scripts/start-plan.mjs'
 
@@ -36,14 +43,20 @@ describe('parseStartArgs', () => {
     ).toEqual({
       open: false,
       help: false,
+      rebuild: false,
       passthrough: ['--port', '4398', '--graph', 'C:\\My Notes\\g.db'],
     })
     expect(parseStartArgs(['--', '-p', '4323'])).toEqual({
       open: true,
       help: false,
+      rebuild: false,
       passthrough: ['-p', '4323'],
     })
     expect(parseStartArgs(['-h']).help).toBe(true)
+    expect(parseStartArgs(['--rebuild', '--port', '4323'])).toMatchObject({
+      rebuild: true,
+      passthrough: ['--port', '4323'],
+    })
   })
 })
 
@@ -62,6 +75,9 @@ describe('epistemeSetupReason', () => {
     expect(epistemeSetupReason({ exists: true, head: REF, ref: REF, built: false })).toContain(
       '构建',
     )
+    expect(
+      epistemeSetupReason({ exists: true, head: REF, ref: REF, built: true, force: true }),
+    ).toBe('--rebuild')
   })
 })
 
@@ -79,15 +95,96 @@ describe('installReason', () => {
     expect(
       installReason({ hasNodeModules: true, lockHash: 'a', stampedLockHash: undefined }),
     ).toBeDefined()
+    expect(
+      installReason({ hasNodeModules: true, lockHash: 'a', stampedLockHash: 'a', force: true }),
+    ).toBe('--rebuild')
   })
 })
 
-describe('needsBuild', () => {
-  it('skips the build only for the same clean source with outputs in place', () => {
-    expect(needsBuild({ key: 'k', stampedKey: 'k', outputsExist: true })).toBe(false)
-    expect(needsBuild({ key: 'k', stampedKey: 'k', outputsExist: false })).toBe(true)
-    expect(needsBuild({ key: 'k2', stampedKey: 'k', outputsExist: true })).toBe(true)
-    expect(needsBuild({ key: undefined, stampedKey: undefined, outputsExist: true })).toBe(true)
+describe('build inputs', () => {
+  let root = ''
+  const put = (path: string, text: string) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+  const key = () => fingerprint(root, listInputs(root, ['package.json', 'app'], ['app/web']))
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'mindlink-start-'))
+    put('package.json', '{}')
+    put('app/src/a.ts', 'export const a = 1\n')
+    put('app/src/b.ts', 'export const b = 2\n')
+    put('app/tsconfig.json', '{}')
+  })
+  afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+  it('lists source and config as sorted / paths, without outputs, packages or excluded folders', () => {
+    put('app/dist/serve.js', '')
+    put('app/node_modules/x/index.js', '')
+    put('app/tsconfig.tsbuildinfo', '')
+    put('app/web/src/main.ts', '')
+    expect(listInputs(root, ['package.json', 'app', 'missing'], ['app/web'])).toEqual([
+      'app/src/a.ts',
+      'app/src/b.ts',
+      'app/tsconfig.json',
+      'package.json',
+    ])
+    expect(listInputs(root, ['app\\src'])).toEqual(['app/src/a.ts', 'app/src/b.ts'])
+  })
+
+  it('changes with any edit, new, deleted or renamed file, and with nothing else', () => {
+    const before = key()
+    put('app/dist/serve.js', 'built')
+    put('app/web/src/main.ts', 'excluded')
+    put('app/src/a.ts', 'export const a = 1\n')
+    utimesSync(join(root, 'app/src/b.ts'), new Date(), new Date(Date.now() + 60_000))
+    expect(key()).toBe(before)
+
+    put('app/src/a.ts', 'export const a = 3\n')
+    const edited = key()
+    expect(edited).not.toBe(before)
+    put('app/src/a.ts', 'export const a = 1\n')
+    expect(key()).toBe(before)
+
+    put('app/src/c.ts', '')
+    expect(key()).not.toBe(before)
+    rmSync(join(root, 'app/src/c.ts'))
+    expect(key()).toBe(before)
+
+    renameSync(join(root, 'app/src/b.ts'), join(root, 'app/src/z.ts'))
+    expect(key()).not.toBe(before)
+    renameSync(join(root, 'app/src/z.ts'), join(root, 'app/src/b.ts'))
+    rmSync(join(root, 'app/tsconfig.json'))
+    expect(key()).not.toBe(before)
+  })
+
+  it('records the outputs, and tells a rebuild by hand or a missing output', () => {
+    put('dist/serve.js', 'one')
+    const first = outputState(root, ['dist/serve.js'])
+    expect(first).toContain('dist/serve.js@')
+    utimesSync(join(root, 'dist/serve.js'), new Date(), new Date(Date.now() + 60_000))
+    expect(outputState(root, ['dist/serve.js'])).not.toBe(first)
+    expect(outputState(root, ['dist/serve.js', 'dist/index.html'])).toBeUndefined()
+  })
+})
+
+describe('buildReason', () => {
+  const done = { key: 'k', outputs: 'o', stampedKey: 'k', stampedOutputs: 'o' }
+  it('skips a build only for the same inputs with the outputs it left', () => {
+    expect(buildReason(done)).toBeUndefined()
+    expect(buildReason({ ...done, key: 'k2' })).toContain('变了')
+    expect(buildReason({ ...done, outputs: undefined })).toContain('还没有构建')
+    expect(buildReason({ ...done, outputs: 'o2' })).toContain('别处')
+    expect(buildReason({ key: 'k', outputs: 'o' })).toContain('记录')
+    expect(buildReason({ ...done, force: true })).toBe('--rebuild')
+  })
+})
+
+describe('pnpmFromUserAgent', () => {
+  it('reads the version pnpm passes to its scripts', () => {
+    expect(pnpmFromUserAgent('pnpm/11.5.0 npm/? node/v22.23.5 win32 x64')).toBe('11.5.0')
+    expect(pnpmFromUserAgent('npm/10.9.0 node/v22.23.5 linux x64 workspaces/false')).toBeUndefined()
+    expect(pnpmFromUserAgent(undefined)).toBeUndefined()
   })
 })
 

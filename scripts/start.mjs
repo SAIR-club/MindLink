@@ -2,13 +2,14 @@
 /**
  * Starts MindLink with one command, from a fresh clone to an open page.
  *
- *   pnpm start [--no-open] [workbench options, e.g. --port 4323]
+ *   pnpm start [--no-open] [--rebuild] [workbench options, e.g. --port 4323]
  *   node scripts/start.mjs ...          (the same, before pnpm is installed: it says how to get it)
  *
  * Checks Node.js and pnpm, puts Episteme beside this repository when it is missing or at another commit than
- * `episteme.ref`, installs dependencies when `pnpm-lock.yaml` changed, builds when the source changed, then starts the
- * workbench and opens the page once it answers. Every step that has nothing to do is skipped, so running it again is
- * quick. What was installed and built is noted in `node_modules/.mindlink-start.json`.
+ * `episteme.ref`, installs dependencies when `pnpm-lock.yaml` changed, builds the service and the web page each only
+ * when a hash of its source and config differs from the last build, then starts the workbench and opens the page once
+ * it answers. Every step that has nothing to do is skipped, so running it again is quick. What was installed and built
+ * is noted in `node_modules/.mindlink-start.json`; `--rebuild` ignores that note and does every step again.
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -17,12 +18,16 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   browserCommand,
+  buildReason,
   epistemeSetupReason,
+  fingerprint,
   installReason,
-  needsBuild,
+  listInputs,
   nodeSatisfies,
+  outputState,
   parseStartArgs,
   pnpmCommand,
+  pnpmFromUserAgent,
   readyUrl,
 } from './start-plan.mjs'
 
@@ -83,6 +88,7 @@ if (options.help) {
   say(
     'MindLink · 一键启动\n\n  用法：pnpm start [--no-open] [工作台选项]\n\n' +
       '    --no-open                  启动后不自动打开浏览器\n' +
+      '    --rebuild                  不管有没有变化，重新准备 Episteme、安装依赖并完整构建\n' +
       '    其他选项原样交给工作台，例如 --port 4323、--graph <文件>；\n' +
       '    工作台的全部选项见 pnpm workbench --help。\n',
   )
@@ -104,6 +110,8 @@ step(1, `Node.js ${process.version}，符合要求（${range}）。`)
 
 // 2. pnpm
 const pnpmVersion = (() => {
+  const fromPnpm = pnpmFromUserAgent(process.env.npm_config_user_agent)
+  if (fromPnpm !== undefined) return fromPnpm
   const { command, args, shell } = pnpmCommand(platform, ['--version'])
   const result = spawnSync(command, args, { cwd: root, shell, encoding: 'utf8' })
   return result.status === 0 ? result.stdout.trim() : undefined
@@ -126,6 +134,7 @@ const setupReason = epistemeSetupReason({
   head: epistemeExists ? git(['rev-parse', 'HEAD'], episteme) : undefined,
   ref,
   built: existsSync(join(episteme, 'apps', 'service', 'dist', 'index.js')),
+  force: options.rebuild,
 })
 if (setupReason === undefined) {
   step(3, `Episteme 已在 ${ref.slice(0, 7)}，跳过。`)
@@ -162,6 +171,7 @@ const reason = installReason({
   hasNodeModules: existsSync(join(root, 'node_modules')),
   lockHash,
   stampedLockHash: readStamp().lockHash,
+  force: options.rebuild,
 })
 if (reason === undefined) {
   step(4, '依赖没有变化，跳过安装。')
@@ -172,20 +182,71 @@ if (reason === undefined) {
   writeStamp({ lockHash })
 }
 
-// 5. Build
-const head = git(['rev-parse', 'HEAD'], root)
-const clean = git(['status', '--porcelain'], root) === ''
-const buildKey = head !== undefined && clean ? `${head} ${ref} ${lockHash}` : undefined
-const outputsExist =
-  existsSync(join(root, 'apps', 'workbench', 'dist', 'serve.js')) &&
-  existsSync(join(root, 'apps', 'workbench', 'web', 'dist', 'index.html'))
-if (!needsBuild({ key: buildKey, stampedKey: readStamp().buildKey, outputsExist })) {
+// 5. Build: the service (`tsc -b` of the workbench and the packages it references) and the web page (`vite build`),
+// each keyed by a hash of its own source plus the shared config, the lockfile and the Episteme commit. The tests and
+// the web page's type check are left to `pnpm build`, `pnpm test` and `pnpm check`; starting only needs the outputs.
+const shared = listInputs(root, [
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'tsconfig.json',
+  'tsconfig.base.json',
+  'episteme.ref',
+])
+// `tsc -b` judges what is up to date by the project's own files, so it would not see Episteme or a dependency change
+// underneath; when either changed since the last build, the service is compiled from scratch.
+const deps = fingerprint(root, listInputs(root, ['pnpm-lock.yaml', 'episteme.ref']))
+const recompile = options.rebuild || readStamp().server?.deps !== deps
+const web = join('apps', 'workbench', 'web')
+const parts = [
+  {
+    name: 'server',
+    label: '服务',
+    inputs: ['packages/domain-learn', 'packages/platform', 'packages/skills', 'apps/workbench'],
+    exclude: ['apps/workbench/web'],
+    outputs: ['apps/workbench/dist/serve.js', 'apps/workbench/tsconfig.tsbuildinfo'],
+    bin: join(root, 'node_modules', 'typescript', 'bin', 'tsc'),
+    args: ['-b', join('apps', 'workbench'), ...(recompile ? ['--force'] : [])],
+    cwd: root,
+    pnpm: ['--filter', '@mindlink/workbench', 'build'],
+  },
+  {
+    name: 'web',
+    label: '网页',
+    inputs: ['apps/workbench/web', 'packages/ui'],
+    exclude: [],
+    outputs: ['apps/workbench/web/dist/index.html'],
+    bin: join(root, web, 'node_modules', 'vite', 'bin', 'vite.js'),
+    args: ['build'],
+    cwd: join(root, web),
+    pnpm: ['--filter', '@mindlink/workbench-web', 'build'],
+  },
+]
+const toBuild = []
+for (const part of parts) {
+  const key = fingerprint(root, [...shared, ...listInputs(root, part.inputs, part.exclude)])
+  const stamp = readStamp()[part.name] ?? {}
+  const why = buildReason({
+    key,
+    outputs: outputState(root, part.outputs),
+    stampedKey: stamp.key,
+    stampedOutputs: stamp.outputs,
+    force: options.rebuild,
+  })
+  if (why !== undefined) toBuild.push({ ...part, key, why })
+}
+if (toBuild.length === 0) {
   step(5, '代码没有变化，跳过构建。')
 } else {
-  step(5, '构建 MindLink……')
-  const code = await runPnpm(['build'])
-  if (code !== 0) fail(`构建失败（退出码 ${code}）。上面是它的输出。\n${again}`)
-  writeStamp({ buildKey: buildKey ?? null })
+  step(5, `构建 MindLink：${toBuild.map((part) => `${part.label}（${part.why}）`).join('，')}……`)
+  for (const part of toBuild) {
+    // The tools run straight from node_modules, which saves starting pnpm (a shell on Windows) for each.
+    const code = existsSync(part.bin)
+      ? await run(process.execPath, [part.bin, ...part.args], { cwd: part.cwd })
+      : await runPnpm(part.pnpm)
+    if (code !== 0) fail(`构建${part.label}失败（退出码 ${code}）。上面是它的输出。\n${again}`)
+    writeStamp({ [part.name]: { key: part.key, outputs: outputState(root, part.outputs), deps } })
+  }
 }
 
 // 6. Start

@@ -17,8 +17,11 @@ pnpm start                        # or: node scripts/start.mjs
 
 It checks Node.js and pnpm (and says how to get pnpm with `corepack enable` if it is missing), puts Episteme in
 `../Episteme` at the pinned commit, installs, builds, starts the workbench and opens http://127.0.0.1:4322 in the
-default browser. Steps with nothing to do are skipped, so later starts are quick. `--no-open` skips the browser;
-other options go to the workbench, e.g. `pnpm start --port 4323`.
+default browser. Steps with nothing to do are skipped, so later starts take about a second: Episteme is left alone
+while it is at `episteme.ref`, dependencies are installed only when `pnpm-lock.yaml` changed, and the service and the
+web page are each rebuilt only when a hash of their source and config (with the lockfile and `episteme.ref`) differs
+from the last build. `pnpm start --rebuild` does every step again regardless. `--no-open` skips the browser; other
+options go to the workbench, e.g. `pnpm start --port 4323`.
 
 The same, step by step:
 
