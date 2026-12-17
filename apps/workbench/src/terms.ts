@@ -197,10 +197,45 @@ interface Term {
   readonly patterns: readonly RegExp[]
 }
 
-function patternOf(form: string): RegExp {
+/**
+ * `compute` remembering its last `size` answers, for work asked again and again of one question while its passages are
+ * weighed. Each answer is shared, so it must never be changed.
+ */
+function remembered<T>(compute: (key: string) => T, size: number): (key: string) => T {
+  const known = new Map<string, T>()
+  return (key) => {
+    if (known.has(key)) return known.get(key) as T
+    const value = compute(key)
+    if (known.size >= size) known.delete(known.keys().next().value as string)
+    known.set(key, value)
+    return value
+  }
+}
+
+/** A spelling's pattern; the same object each time, so `everyOf` keeps its global copy. */
+const patternOf = remembered((form: string): RegExp => {
   const words = form.split(/[\s-]+/u).map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
   // A plural (`attention heads`, `transformers`) is the same term.
-  return new RegExp(`(?<![a-z0-9])${words.join('[\\s_-]*')}(?:e?s)?(?![a-z0-9])`, 'u')
+  const source = `(?<![a-z0-9])${words.join('[\\s_-]*')}(?:e?s)?(?![a-z0-9])`
+  return new RegExp(source, 'u')
+}, 1024)
+
+/**
+ * Every place a pattern matches `text`. `matchAll` works on a copy, so the shared global pattern is never moved on.
+ */
+function matchesOf(pattern: RegExp, text: string): IterableIterator<RegExpExecArray> {
+  return text.matchAll(everyOf(pattern))
+}
+
+const GLOBAL = new WeakMap<RegExp, RegExp>()
+
+function everyOf(pattern: RegExp): RegExp {
+  let every = GLOBAL.get(pattern)
+  if (every === undefined) {
+    every = new RegExp(pattern.source, 'gu')
+    GLOBAL.set(pattern, every)
+  }
+  return every
 }
 
 /**
@@ -216,7 +251,7 @@ function inName(text: string, at: number, end: number): boolean {
 
 /** The first place a term's pattern matches `text` outside a name in code. */
 function firstMatch(pattern: RegExp, text: string): RegExpExecArray | undefined {
-  for (const match of text.matchAll(new RegExp(pattern.source, 'gu'))) {
+  for (const match of matchesOf(pattern, text)) {
     if (!inName(text, match.index, match.index + match[0].length)) return match
   }
   return undefined
@@ -250,6 +285,19 @@ function blanked(text: string, match: RegExpExecArray): string {
  * names something else: `attention head` (`注意力头`) inside `multiple attention heads` (`多头注意力`) is one head.
  */
 function partsOf(
+  form: string,
+  chinese: readonly string[],
+): readonly { readonly term: Term; readonly form: string }[] {
+  return partsRemembered(JSON.stringify([form, chinese]))
+}
+
+/** `partsOf`, read once for each term and its Chinese spellings: it tries every spelling of the glossary. */
+const partsRemembered = remembered((key: string) => {
+  const [form, chinese] = JSON.parse(key) as [string, string[]]
+  return findParts(form, chinese)
+}, 256)
+
+function findParts(
   form: string,
   chinese: readonly string[],
 ): readonly { readonly term: Term; readonly form: string }[] {
@@ -312,6 +360,13 @@ export interface Counterpart {
  * a longer one that matched (`attention` inside `self-attention`) is not counted again.
  */
 export function counterparts(question: string): readonly Counterpart[] {
+  return counterpartsRemembered(question)
+}
+
+/** `counterparts`, read once for a question asked of many passages: it tries every spelling of the glossary. */
+const counterpartsRemembered = remembered(findCounterparts, 32)
+
+function findCounterparts(question: string): readonly Counterpart[] {
   const whole = normalized(question)
   let rest = whole
   const found: { readonly at: number; readonly term: Term; readonly form: string }[] = []
@@ -366,9 +421,9 @@ export function sharedWords(
   question: string,
   text: string,
 ): { readonly found: number; readonly of: number } {
-  const wanted = new Set(tokenize(question))
+  const wanted = wordsOf(question)
   if (wanted.size === 0) return { found: 0, of: 0 }
-  const present = new Set(tokenize(text))
+  const present = wordsOf(text)
   let found = 0
   for (const word of wanted) if (present.has(word)) found += 1
   const plain = normalized(text)
@@ -383,6 +438,12 @@ export function sharedWords(
   }
   return { found: Math.min(found, wanted.size), of: wanted.size }
 }
+
+/**
+ * The distinct words of a text, read once for a question weighed against many passages and for a passage weighed again
+ * by each question that finds it.
+ */
+const wordsOf = remembered((text: string): ReadonlySet<string> => new Set(tokenize(text)), 512)
 
 /** Whether a passage writes a term of a question: as one of its words in English or code, whole in Chinese. */
 function writesTerm(term: string, plain: string, present: ReadonlySet<string>): boolean {
@@ -403,7 +464,7 @@ export function sharedTerms(question: string, text: string): number {
   const plain = normalized(text)
   const writes = (spelling: string): boolean =>
     LATIN.test(spelling) ? patternOf(spelling).test(plain) : plain.includes(spelling)
-  const present = new Set(tokenize(text))
+  const present = wordsOf(text)
   const english = glossaryIn(question).filter((term) => LATIN.test(term.text.toLowerCase()))
   let found = english.filter(
     (term) =>
@@ -451,7 +512,7 @@ export function sharesStrongWord(
   const plain = normalized(text)
   const times = (spelling: string): number =>
     LATIN.test(spelling)
-      ? [...plain.matchAll(new RegExp(patternOf(spelling).source, 'gu'))].length
+      ? [...matchesOf(patternOf(spelling), plain)].length
       : plain.split(spelling).length - 1
   const timesOf = (spellings: readonly string[]): number =>
     spellings.reduce((sum, spelling) => sum + times(spelling), 0)
@@ -462,7 +523,7 @@ export function sharesStrongWord(
   for (const term of terms) {
     rest = `${rest.slice(0, term.at)}${' '.repeat(term.text.length)}${rest.slice(term.at + term.text.length)}`
   }
-  const present = new Set(tokenize(text))
+  const present = wordsOf(text)
   if (!questionTerms(rest).every((term) => writesTerm(term, plain, present))) return false
   const words = contentWords(rest)
   // Written once, a word is only mentioned (`…语言、视觉、语音和强化学习领域`); a passage about it writes it again.
@@ -489,7 +550,7 @@ export function aboutTermOf(question: string, text: string, chapter: string): bo
   const whole = normalized(chapter)
   const times = (spelling: string, within: string): number =>
     LATIN.test(spelling)
-      ? [...within.matchAll(new RegExp(patternOf(spelling).source, 'gu'))].length
+      ? [...matchesOf(patternOf(spelling), within)].length
       : within.split(spelling).length - 1
   return glossaryIn(question).some(
     (term) =>
@@ -512,6 +573,13 @@ const spellingsOfTerm = (term: Term): readonly string[] => [...term.english, ...
  * (`缩放点积注意力`, not the `注意力` inside it), so each place in the text is one term.
  */
 export function glossaryIn(text: string): readonly GlossaryMatch[] {
+  return glossaryRemembered(text)
+}
+
+/** `glossaryIn`, read once for a question weighed against many passages. */
+const glossaryRemembered = remembered(findGlossary, 256)
+
+function findGlossary(text: string): readonly GlossaryMatch[] {
   const plain = text.toLowerCase()
   const found: { readonly at: number; readonly end: number; readonly term: Term }[] = []
   for (const term of ALL) {
@@ -521,7 +589,7 @@ export function glossaryIn(text: string): readonly GlossaryMatch[] {
       }
     }
     for (const pattern of term.patterns) {
-      for (const match of plain.matchAll(new RegExp(pattern.source, 'gu'))) {
+      for (const match of matchesOf(pattern, plain)) {
         if (inName(plain, match.index, match.index + match[0].length)) continue
         found.push({ at: match.index, end: match.index + match[0].length, term })
       }
