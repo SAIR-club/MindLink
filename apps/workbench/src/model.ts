@@ -49,6 +49,8 @@ export interface CompletionOptions {
   readonly onToolUpdate?: (label: string, detail: string) => void
   /** The conversation this call belongs to, forwarded to providers that cache by session. */
   readonly sessionId?: string
+  /** Aborted when the person stops the answer or leaves: the request to the model is cancelled too. */
+  readonly signal?: AbortSignal
 }
 
 export interface ModelClient {
@@ -65,6 +67,7 @@ export type ModelFailureCode =
   | 'unavailable'
   | 'budget_exhausted'
   | 'empty_reply'
+  | 'stopped'
 
 /** A model call that did not produce a reply. Nothing the person said is lost; they can retry. */
 export class ModelFailure extends Error {
@@ -80,9 +83,18 @@ export class ModelFailure extends Error {
 
   /** Whether trying again, unchanged, could work. */
   get retryable(): boolean {
-    return this.code === 'timeout' || this.code === 'rate_limited' || this.code === 'unavailable'
+    return (
+      this.code === 'timeout' ||
+      this.code === 'rate_limited' ||
+      this.code === 'unavailable' ||
+      this.code === 'stopped'
+    )
   }
 }
+
+/** The person stopped the answer, or the page went away, before it was done. Nothing of it is kept. */
+export const stoppedFailure = (): ModelFailure =>
+  new ModelFailure('stopped', '回答已停止，写了一半的内容没有保存。')
 
 /** What works with no model set, said the same way wherever a step needed one. */
 export const WITHOUT_MODEL =
@@ -325,7 +337,12 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
     })
     let timer: ReturnType<typeof setTimeout> | undefined
     let aborted = false
+    const signal = completion.signal
+    const stop = (): void => agent.abort()
+    const stopped = (): boolean => signal?.aborted === true
+    signal?.addEventListener('abort', stop, { once: true })
     try {
+      if (stopped()) throw stoppedFailure()
       timer = setTimeout(() => {
         aborted = true
         agent.abort()
@@ -361,6 +378,7 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
       ]
       await agent.prompt(prompt)
       await agent.waitForIdle()
+      if (stopped()) throw stoppedFailure()
       const assistant = agent.state.messages.filter((message) => message.role === 'assistant')
       const lastAssistant = assistant.at(-1)
       if (
@@ -386,10 +404,12 @@ export function remoteModel(options: RemoteModelOptions): ModelClient {
         ...(lastAssistant === undefined ? {} : { stopReason: lastAssistant.stopReason }),
       }
     } catch (error) {
+      if (stopped()) throw stoppedFailure()
       if (error instanceof ModelFailure) throw error
       throw piFailureOf(error, aborted)
     } finally {
       if (timer !== undefined) clearTimeout(timer)
+      signal?.removeEventListener('abort', stop)
       unsubscribe()
     }
   }

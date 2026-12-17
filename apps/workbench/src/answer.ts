@@ -388,6 +388,8 @@ export interface AskInput {
   readonly images?: readonly ModelImage[]
   /** Receives the live Agent, so a route can steer or follow up while the answer runs. */
   readonly onAgent?: (control: AgentControl) => void
+  /** Stops the model call when the person stops the answer. */
+  readonly signal?: AbortSignal
 }
 
 /** Answers from `hits`, or reports that the material does not cover the question. A model failure propagates. */
@@ -406,6 +408,7 @@ export async function answerFrom({
   sessionId,
   images,
   onAgent,
+  signal,
 }: AskInput): Promise<Answer> {
   const cleanPreview = (text: string): string =>
     text
@@ -421,7 +424,8 @@ export async function answerFrom({
     onToolUpdate === undefined &&
     sessionId === undefined &&
     images === undefined &&
-    onAgent === undefined
+    onAgent === undefined &&
+    signal === undefined
       ? undefined
       : {
           ...(onText === undefined ? {} : { onText: (text: string) => onText(cleanPreview(text)) }),
@@ -432,6 +436,7 @@ export async function answerFrom({
           ...(sessionId === undefined ? {} : { sessionId }),
           ...(images === undefined ? {} : { images }),
           ...(onAgent === undefined ? {} : { onAgent }),
+          ...(signal === undefined ? {} : { signal }),
         }
   const withRecalled = (answer: Answer): Answer =>
     recalled.length === 0 ? answer : { ...answer, recalled }
