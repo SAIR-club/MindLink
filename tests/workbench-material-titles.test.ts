@@ -75,6 +75,7 @@ describe('a title read from the file or given by the person', () => {
       await titled('a.md', bytes('---\ntitle: "注意力\u2067机制\u2069\u0085"\n---\n正文。')),
     ).toBe('注意力机制')
     expect(cleanTitle('\u202B 第 2 讲\u0007注意力 \uFEFF')).toBe('第 2 讲 注意力')
+    expect(await titled('笔记/\u202E笔记\u200F.txt', bytes('正文。'))).toBe('笔记')
   })
 })
 

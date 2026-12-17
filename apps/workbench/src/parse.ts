@@ -304,8 +304,8 @@ function noteTitle(markdown: string, text: string): string | undefined {
 export function materialTitle(fileName: string, parsed: ParsedMaterial): string {
   if (parsed.title !== undefined) return parsed.title
   const base = fileName.split(/[\\/]/u).pop() ?? fileName
-  const stem = base.replace(/\.[A-Za-z0-9]{1,8}$/u, '')
-  return stem.trim() === '' ? fileName : stem
+  const stem = cleanTitle(base.replace(/\.[A-Za-z0-9]{1,8}$/u, ''))
+  return stem === '' ? cleanTitle(fileName) || fileName : stem
 }
 
 /**
