@@ -256,16 +256,18 @@ describe('a vault through the API', () => {
       '训练/注意力-副本.md': true,
     })
 
-    const listed = await call<{ materials: { id: string; title: string }[] }>(
+    const listed = await call<{ materials: { id: string; title: string; fileName?: string }[] }>(
       `${scene}/materials?space=${space.id}`,
     )
-    const attention = listed.body.materials.find((material) => material.title === '基础/注意力.md')
+    const attention = listed.body.materials.find(
+      (material) => material.fileName === '基础/注意力.md',
+    )
     const read = await call<{ material: { text: string } }>(`${scene}/material?id=${attention?.id}`)
     expect(read.body.material.text).not.toMatch(/!\[\[|%%/u)
     expect(read.body.material.text).toContain('见 缩放的理由 和 分词。')
     expect(read.body.material.text).toContain('# [[这里不是链接]]')
     const review = listed.body.materials.find(
-      (material) => material.title === '训练/Transformer复习.md',
+      (material) => material.fileName === '训练/Transformer复习.md',
     )
     const reviewText = (
       await call<{ material: { text: string } }>(`${scene}/material?id=${review?.id}`)

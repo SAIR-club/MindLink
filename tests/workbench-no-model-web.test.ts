@@ -66,7 +66,13 @@ describe.skipIf(browser === undefined)('asking without a model in a browser', ()
     expect(errors).toEqual([])
   }, HOOK_TIMEOUT)
 
-  const askAbout = async (fileName: string, text: string | Uint8Array, question: string) => {
+  /** Uploads a file, waits for it under the title it is listed by, and asks. */
+  const askAbout = async (
+    fileName: string,
+    title: string,
+    text: string | Uint8Array,
+    question: string,
+  ) => {
     await page.getByLabel('新空间的名字').fill('机器学习')
     await page.getByRole('button', { name: '新建', exact: true }).click()
     await page.getByRole('heading', { name: '机器学习' }).waitFor()
@@ -76,17 +82,14 @@ describe.skipIf(browser === undefined)('asking without a model in a browser', ()
       mimeType: typeof text === 'string' ? 'text/plain' : 'application/pdf',
       buffer: Buffer.from(text),
     })
-    await page
-      .locator('.material-list')
-      .getByRole('button', { name: fileName, exact: true })
-      .waitFor()
+    await page.locator('.material-list').getByRole('button', { name: title, exact: true }).waitFor()
     await page.getByRole('button', { name: '学习', exact: true }).click()
     await page.getByLabel('你的问题').fill(question)
     await page.getByRole('button', { name: '提问' }).click()
   }
 
   it('shows the nearest three passages by their key sentences, each to open whole, and the rest on request', async () => {
-    await askAbout('位置编码.md', CHAPTER, '位置编码有什么用')
+    await askAbout('位置编码.md', '位置编码', CHAPTER, '位置编码有什么用')
     const main = page.getByRole('main')
     await main.getByText('这些是你的材料里的原文，不是回答', { exact: false }).waitFor()
     const passages = main.getByRole('list', { name: '材料里相关的原文（不是回答）', exact: true })
@@ -123,11 +126,15 @@ describe.skipIf(browser === undefined)('asking without a model in a browser', ()
       'Outline\n- Perplexity\n- Attention',
       'Perplexity\n- Perplexity is the exponential of the average cross-entropy.',
     ])
-    await askAbout('lecture02.pdf', deck, 'What is perplexity?')
+    // Named by its title page, the file's name beside it.
+    await askAbout('lecture02.pdf', 'Lecture 2 Language models', deck, 'What is perplexity?')
+    await page.locator('.material-list').getByText('lecture02.pdf', { exact: false }).waitFor()
     const main = page.getByRole('main')
     const passages = main.getByRole('list', { name: '材料里相关的原文（不是回答）', exact: true })
     const first = passages.getByRole('listitem').first()
-    await first.getByText('《lecture02.pdf》第 3 页 · Perplexity', { exact: true }).waitFor()
+    await first
+      .getByText('《Lecture 2 Language models》第 3 页 · Perplexity', { exact: true })
+      .waitFor()
     await first.getByRole('button', { name: '打开原文', exact: true }).click()
     await page
       .getByRole('complementary', { name: '原文', exact: true })
@@ -147,7 +154,7 @@ describe.skipIf(browser === undefined)('asking without a model in a browser', ()
     })
     await page
       .locator('.material-list')
-      .getByRole('button', { name: '编码笔记.md', exact: true })
+      .getByRole('button', { name: '编码笔记', exact: true })
       .waitFor()
     await page.getByRole('button', { name: '学习', exact: true }).click()
     await page.getByLabel('你的问题').fill('位置编码有什么用')
@@ -162,7 +169,7 @@ describe.skipIf(browser === undefined)('asking without a model in a browser', ()
 
     // The passages are the material's words, labelled as not an answer, and each opens in the source column.
     const passages = main.getByRole('list', { name: '材料里相关的原文（不是回答）', exact: true })
-    await passages.getByText('《编码笔记.md》', { exact: false }).first().waitFor()
+    await passages.getByText('《编码笔记》', { exact: false }).first().waitFor()
     await passages.getByRole('button', { name: '打开原文', exact: true }).first().click()
     await page
       .getByRole('complementary', { name: '原文', exact: true })

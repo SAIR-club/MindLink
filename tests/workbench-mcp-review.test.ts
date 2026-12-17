@@ -165,7 +165,7 @@ describe('review tools over MCP', () => {
       quote: string
     }[]
     expect(passages.length).toBeGreaterThan(0)
-    expect(passages[0]).toMatchObject({ materialId: material, title: '林的复习.md' })
+    expect(passages[0]).toMatchObject({ materialId: material, title: '大模型入门' })
     expect(passages[0]?.quote).toContain('点积决定权重')
     expect(NOTES.slice(passages[0]?.start, passages[0]?.end)).toBe(passages[0]?.quote)
     expect(passages[0]?.line).toBeGreaterThan(0)

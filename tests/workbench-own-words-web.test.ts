@@ -117,12 +117,12 @@ describe.skipIf(browser === undefined)('own words from the source column', () =>
     })
     await page
       .locator('.material-list')
-      .getByRole('button', { name: '编码笔记.md', exact: true })
+      .getByRole('button', { name: '编码笔记', exact: true })
       .waitFor()
     await page.getByRole('button', { name: '学习', exact: true }).click()
     await page.getByLabel('你的问题').fill('位置编码有什么用')
     await page.getByRole('button', { name: '提问' }).click()
-    await page.getByRole('button', { name: /查看引用 1：编码笔记\.md/ }).click()
+    await page.getByRole('button', { name: /查看引用 1：编码笔记/ }).click()
 
     // The note reads as Markdown: headings, bold and a list, not the marks they are written with; the quote is marked.
     await side().getByRole('heading', { name: '注意力', exact: true }).waitFor()
@@ -155,7 +155,7 @@ describe.skipIf(browser === undefined)('own words from the source column', () =>
     await page.getByRole('button', { name: '我的理解 1' }).click()
     await page.locator('.node-row', { hasText: WORDS }).click()
     await page.locator('.node-label', { hasText: WORDS }).waitFor()
-    await page.getByRole('button', { name: '回去看《编码笔记.md》里的这段', exact: true }).click()
+    await page.getByRole('button', { name: '回去看《编码笔记》里的这段', exact: true }).click()
     await side().locator('mark', { hasText: PICKED }).first().waitFor()
   }, 90_000)
 })

@@ -166,7 +166,7 @@ describe('Anki backs', () => {
     const back = first!.split('\t')[1]!
     expect(back).toBe(
       '答案：暂退法<br><br>' +
-        '下面的缩放点积注意力的实现使用了暂退法进行模型正则化，丢弃率取 0.5 时效果最好！见的说明。' +
+        '下面的缩放点积注意力的实现使用了暂退法进行模型正则化，丢弃率取 0.5 时效果最好！见图的说明。' +
         '<br>—— 《注意力评分函数.md》 第 3 页',
     )
     expect(back).toContain('—— 《注意力评分函数.md》 第 3 页')
@@ -190,7 +190,7 @@ describe('read again', () => {
     }
     const focus = readAgain(question)!
     expect(focus.text).toBe(
-      '下面的缩放点积注意力的实现使用了暂退法进行模型正则化，丢弃率取 0.5 时效果最好！见的说明。',
+      '下面的缩放点积注意力的实现使用了暂退法进行模型正则化，丢弃率取 0.5 时效果最好！见图的说明。',
     )
     expect(PASSAGE.slice(focus.start, focus.end)).toBe(
       '下面的缩放点积注意力的实现使用了暂退法进行模型正则化，丢弃率取 0.5 时效果最好！\n见 :numref:`fig_qkv` 的说明。',

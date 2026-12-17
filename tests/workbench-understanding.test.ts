@@ -672,7 +672,7 @@ describe('topics', () => {
     })
     const { node } = await hold(space, '多头注意力让模型同时关注不同位置的不同关系')
     expect(node.topics[0]).toMatchObject({
-      title: '长笔记.md',
+      title: '长笔记',
       section: '多头注意力',
     })
     // A candidate waiting on the person already knows where it belongs.

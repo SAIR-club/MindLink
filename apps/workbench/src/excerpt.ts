@@ -205,7 +205,22 @@ const formula = (tex: string, display: boolean, math: MathStyle): string => {
 
 // A reStructuredText role such as `:numref:` or `:cite:`: a reference the reader cannot follow from here.
 const ROLE =
-  /[ \t]*:(?:cite|citet|citep|numref|eqref|ref|label|eqlabel|width|height):`[^`]*`[ \t]*/gu
+  /[ \t]*:(cite|citet|citep|numref|eqref|ref|label|eqlabel|width|height):`([^`]*)`[ \t]*/gu
+
+/**
+ * What a cross-reference names, said in Chinese without its number, so the sentence keeps its subject
+ * (`如 :numref:`fig_x` 所示` reads `如图所示`, `在 :numref:`sec_y` 中` reads `在前文中`). A citation, a label or a
+ * size names nothing the sentence leans on.
+ */
+function referenceWord(role: string, label: string): string {
+  if (role === 'eqref') return '公式'
+  if (role !== 'numref' && role !== 'ref') return ''
+  if (/^fig/iu.test(label)) return '图'
+  if (/^tab/iu.test(label)) return '表'
+  if (/^eq/iu.test(label)) return '公式'
+  if (/^(?:sec|subsec|chap)/iu.test(label)) return '前文'
+  return ''
+}
 
 /**
  * Lines with a note's block markup taken off, line by line: quote marks (`> `), an Obsidian callout's type with its
@@ -238,21 +253,27 @@ export function plainMarkup(text: string, math: MathStyle = 'text'): string {
         const display = part.startsWith('$$')
         return formula(part.slice(display ? 2 : 1, display ? -2 : -1), display, math)
       }
-      return part
-        .replace(/<!--[\s\S]*?-->/gu, '')
-        .replace(ROLE, (_, offset: number, all: string) =>
-          CJK_EDGE.test(all.charAt(offset - 1)) || CJK_EDGE.test(all.charAt(offset + _.length))
-            ? ''
-            : ' ',
-        )
-        .replace(/!\[[^\]]*\]\([^)]*\)/gu, '')
-        .replace(/\[\*\*([\s\S]+?)\*\*\]/gu, '$1')
-        .replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1')
-        .replace(/<\/?[A-Za-z][^>]*>/gu, '')
-        .replace(/\*\*([^*]+)\*\*|__([^_]+)__/gu, '$1$2')
-        .replace(/(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])/gu, '$1')
-        .replace(/`([^`]*)`/gu, '$1')
-        .replace(LIST_MARK, '')
+      return (
+        part
+          .replace(/<!--[\s\S]*?-->/gu, '')
+          .replace(
+            ROLE,
+            (whole: string, role: string, label: string, offset: number, all: string) =>
+              CJK_EDGE.test(all.charAt(offset - 1)) ||
+              CJK_EDGE.test(all.charAt(offset + whole.length))
+                ? referenceWord(role, label)
+                : ' ',
+          )
+          .replace(/!\[[^\]]*\]\([^)]*\)/gu, '')
+          .replace(/\[\*\*([\s\S]+?)\*\*\]/gu, '$1')
+          .replace(/\[([^\]]+)\]\([^)]*\)/gu, '$1')
+          .replace(/<\/?[A-Za-z][^>]*>/gu, '')
+          // Bold, but never two blanks (`____`) a sentence asks for twice, with the words between them.
+          .replace(/\*\*([^*]+)\*\*|(?<!_)__([^_]+)__(?!_)/gu, '$1$2')
+          .replace(/(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])/gu, '$1')
+          .replace(/`([^`]*)`/gu, '$1')
+          .replace(LIST_MARK, '')
+      )
     })
     .join('')
     .replace(/[ \t]{2,}/gu, ' ')

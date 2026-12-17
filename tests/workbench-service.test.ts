@@ -91,7 +91,7 @@ describe('a learner in the workbench', () => {
     const first = await ask(space.id, '位置编码有什么用')
     expect(first.status).toBe(200)
     expect(first.body.answer?.status).toBe('answered')
-    expect(first.body.answer?.citations[0]).toMatchObject({ title: '编码笔记.md', line: 1 })
+    expect(first.body.answer?.citations[0]).toMatchObject({ title: '位置', line: 1 })
 
     // Nothing is the person's understanding yet.
     const before = await call<{ nodes: unknown[]; pending: unknown[] }>(
@@ -134,7 +134,7 @@ describe('a learner in the workbench', () => {
     const kept = await call<{ materials: { title: string }[] }>(
       `${scene}/materials?space=${space.id}`,
     )
-    expect(kept.body.materials[0]?.title).toBe('编码笔记.md')
+    expect(kept.body.materials[0]).toMatchObject({ title: '位置', fileName: '编码笔记.md' })
     const sessions = await call<{ sessions: { id: string }[] }>(
       `${scene}/sessions?space=${space.id}`,
     )
@@ -143,7 +143,7 @@ describe('a learner in the workbench', () => {
       turns: { speaker: string; text: string; answer?: Answer }[]
     }>(`${scene}/session?thread=${first.body.thread}`)
     expect(session.body.turns.map((turn) => turn.speaker)).toEqual(['learner', 'agent'])
-    expect(session.body.turns[1]?.answer?.citations[0]?.title).toBe('编码笔记.md')
+    expect(session.body.turns[1]?.answer?.citations[0]?.title).toBe('位置')
     const restored = await call<{ nodes: { label: string }[] }>(
       `${scene}/understanding?space=${space.id}`,
     )

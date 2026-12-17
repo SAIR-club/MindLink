@@ -1,5 +1,5 @@
 import { chunkText } from './chunk.js'
-import type { Material, SearchHit } from './materials.js'
+import { fileNameOf, type Material, type SearchHit } from './materials.js'
 
 /**
  * A question that names a page of a lecture's slides: `第 2 讲第 14 页的公式`, `第14页那张图`, `slide 14`, `p. 14`.
@@ -75,6 +75,15 @@ export function titleNumbers(title: string): readonly number[] {
 }
 
 /**
+ * The lecture numbers a material carries: its file's name says them (`lecture02.pdf`) whatever it is titled now; a file
+ * name with no number leaves them to the title (`第 2 讲 注意力机制`).
+ */
+function lectureNumbers(material: Material): readonly number[] {
+  const fromFile = titleNumbers(fileNameOf(material))
+  return fromFile.length > 0 ? fromFile : titleNumbers(material.title)
+}
+
+/**
  * The search's passages with the page and lecture a question names put first. Undefined parts of the question change
  * nothing. A named page comes from the named lecture, else from the material the question's own passages come from,
  * else from the only material that has such a page; when none of these singles one out, nothing is added.
@@ -91,7 +100,7 @@ export function withPagesAsked(
   const named =
     lecture === undefined
       ? []
-      : paged.filter((material) => titleNumbers(material.title).includes(lecture))
+      : paged.filter((material) => lectureNumbers(material).includes(lecture))
   const inNamed = (hit: SearchHit): boolean =>
     named.some((material) => material.id === hit.material.id)
   // The lecture named first, in the search's order; a lecture no title carries changes nothing.

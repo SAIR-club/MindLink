@@ -283,6 +283,26 @@ const LINK_ONLY = /^\[[^\]]*\]\([^)]*\)$/u
  */
 const REFERENCE = /:(?:numref|ref|eqref):`/u
 
+/**
+ * What is left of a clause whose figure or section the source took out before it came here, as a slide made from
+ * such text is (`所示，卷积神经网络是分层的`, `在中，我们了解了…`): the clause reads as nothing and goes, and the rest of the
+ * sentence stands whole.
+ */
+const DANGLING_CLAUSE = /^(?:(?:正如|如)?(?:上|下)?所示|在?中)[，,][ \t]*/u
+
+/**
+ * A sentence whose subject was such a reference (`展示了使用全连接层来实现…`): it opens on what the missing figure
+ * does, so it reads without a subject and is never asked from, like a sentence with a {@link REFERENCE}.
+ */
+const DANGLING_VERB =
+  /^(?:所示|展示了|描述了|说明了|显示了|给出了|列出了|表明了|总结了|比较了|演示了|描绘了|可视化了|阐述了)/u
+
+/** A sentence as it can be asked from: whole, its empty leading clause gone, or nothing when it has no subject. */
+export function wholeSentence(sentence: string): string | undefined {
+  const rest = sentence.replace(DANGLING_CLAUSE, '')
+  return DANGLING_VERB.test(rest) ? undefined : rest
+}
+
 const best = (found: readonly Candidate[]): Candidate | undefined =>
   [...found].sort(
     (left, right) =>
@@ -315,7 +335,9 @@ export function clozeIn(focus: string, citations: readonly Citation[]): Question
       // A list or quote marker is layout, not part of the sentence the person reads back.
       const item = LIST_MARK.test(sentence.trim())
       // So is a note's block markup: a callout's type, a highlight's marks, a block id.
-      const trimmed = plainBlocks(sentence.trim()).trim().replace(LIST_MARK, '')
+      const read = wholeSentence(plainBlocks(sentence.trim()).trim().replace(LIST_MARK, ''))
+      if (read === undefined) continue
+      const trimmed = read
       if (trimmed.length < 8 || trimmed.startsWith('#') || LINK_ONLY.test(trimmed)) continue
       if (REFERENCE.test(trimmed)) continue
       // A line that is all markup (a label, a link, a formula) has no prose to blank.

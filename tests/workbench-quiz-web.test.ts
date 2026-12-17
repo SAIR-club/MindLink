@@ -111,7 +111,7 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
       .first()
       .waitFor()
     // What to read again: the material the question came from, and a way to open it at that passage.
-    await main.getByText('回去看：《大模型入门.md》', { exact: false }).waitFor()
+    await main.getByText('回去看：《大模型入门》', { exact: false }).waitFor()
     await main.getByRole('button', { name: '打开原文', exact: true }).click()
     await page
       .getByRole('complementary', { name: '原文' })
@@ -122,7 +122,7 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
     // The round ends with what went wrong in it and where to read, and no score.
     const end = main.getByRole('region', { name: '这一轮' })
     await end.getByText('这一轮答了 1 题。答错或只对一部分的有 1 题：').waitFor()
-    await end.getByText('回去看：《大模型入门.md》', { exact: false }).waitFor()
+    await end.getByText('回去看：《大模型入门》', { exact: false }).waitFor()
 
     await mark.waitFor()
     await main.getByRole('button', { name: '只考不稳的', exact: true }).click()
@@ -149,7 +149,7 @@ describe.skipIf(browser === undefined)('the quiz in a browser', () => {
     await main.getByRole('button', { name: '考考我', exact: true }).click()
     await main.getByLabel('你的答案').fill('完全不对的词')
     await main.getByRole('button', { name: '提交答案', exact: true }).click()
-    await main.getByText('回去看：《优化.md》第 12 行 · 小结', { exact: true }).waitFor()
+    await main.getByText('回去看：《优化》第 12 行 · 小结', { exact: true }).waitFor()
     expect(await main.getByText('[**小结**]', { exact: false }).count()).toBe(0)
   }, 60_000)
 

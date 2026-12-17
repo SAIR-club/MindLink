@@ -791,6 +791,9 @@ export const api = {
       contentBase64: await base64Of(file),
     })
   },
+  /** The person's own name for a material; the file it came from stays beside it. */
+  renameMaterial: (id: string, title: string) =>
+    scene('/materials/rename', { id, title }) as Promise<{ id: string; title: string }>,
   deleteMaterial: (id: string) => scene('/materials/delete', { id }),
   sessions: (space: string) =>
     scene(`/sessions?space=${encoded(space)}`) as Promise<{ sessions: readonly Session[] }>,

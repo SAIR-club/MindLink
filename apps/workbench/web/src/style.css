@@ -1244,6 +1244,18 @@ button:disabled {
   margin: 2px 0 0;
 }
 
+.material-file {
+  margin-left: 8px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.material-rename input {
+  flex: 1;
+  min-width: 0;
+}
+
 [role="tab"] {
   padding: 12px 0 9px;
   border: 0;

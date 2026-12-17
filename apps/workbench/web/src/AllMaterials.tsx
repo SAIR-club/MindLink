@@ -62,7 +62,9 @@ export function AllMaterialsPage(props: {
         words === ''
           ? group.materials
           : group.materials.filter((material) =>
-              `${group.space.name} ${material.title}`.toLowerCase().includes(words),
+              `${group.space.name} ${material.title} ${material.fileName ?? ''}`
+                .toLowerCase()
+                .includes(words),
             ),
     }))
     .filter((group) => (words === '' ? true : group.materials.length > 0))

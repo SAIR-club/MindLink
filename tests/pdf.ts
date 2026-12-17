@@ -2,9 +2,12 @@ const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
 
 /**
  * A minimal, valid PDF with Latin text on each page, one line for each line of its string, an empty string for a page
- * with no text.
+ * with no text, and the document title given, if any (Latin only).
  */
-export function pdfOf(pages: readonly string[]): Uint8Array {
+export function pdfOf(
+  pages: readonly string[],
+  info: { readonly title?: string } = {},
+): Uint8Array {
   const objects: string[] = []
   objects[1] = '<< /Type /Catalog /Pages 2 0 R >>'
   objects[2] = `<< /Type /Pages /Kids [${pages.map((_, index) => `${3 + index * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`
@@ -21,6 +24,7 @@ export function pdfOf(pages: readonly string[]): Uint8Array {
     objects[page + 1] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
   })
   objects[font] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'
+  if (info.title !== undefined) objects[font + 1] = `<< /Title (${info.title}) >>`
   let body = '%PDF-1.4\n'
   const offsets: number[] = []
   for (let id = 1; id < objects.length; id += 1) {
@@ -32,6 +36,7 @@ export function pdfOf(pages: readonly string[]): Uint8Array {
   for (let id = 1; id < objects.length; id += 1) {
     body += `${String(offsets[id]).padStart(10, '0')} 00000 n \n`
   }
-  body += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  const infoRef = info.title === undefined ? '' : ` /Info ${font + 1} 0 R`
+  body += `trailer\n<< /Size ${objects.length} /Root 1 0 R${infoRef} >>\nstartxref\n${xref}\n%%EOF\n`
   return bytes(body)
 }

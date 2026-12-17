@@ -71,7 +71,11 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
   /** Adds a material on the materials page and goes back to learning, the way a person would. */
   const addMaterial = async (name: string, content: string): Promise<void> => {
     await upload(name, content)
-    await page.locator('.material-list').getByRole('button', { name, exact: true }).waitFor()
+    // The notes here have several top headings, so each is titled by its file's name.
+    await page
+      .locator('.material-list')
+      .getByRole('button', { name: name.replace(/\.md$/u, ''), exact: true })
+      .waitFor()
     await page.getByRole('button', { name: /^材料 [1-9]/ }).waitFor()
     await page.getByRole('button', { name: '学习', exact: true }).click()
   }
@@ -115,7 +119,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await addMaterial('编码笔记.md', NOTES)
 
     await ask('位置编码有什么用')
-    const cite = page.getByRole('button', { name: /查看引用 1：编码笔记\.md/ })
+    const cite = page.getByRole('button', { name: /查看引用 1：编码笔记/ })
     await cite.waitFor()
 
     // The citation opens the source at the very passage.
@@ -147,7 +151,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await page.getByRole('button', { name: '材料 1' }).click()
     await page
       .locator('.material-list')
-      .getByRole('button', { name: '编码笔记.md', exact: true })
+      .getByRole('button', { name: '编码笔记', exact: true })
       .waitFor()
     await page.getByRole('button', { name: '概览', exact: true }).click()
     await page.getByRole('button', { name: '位置编码有什么用', exact: true }).waitFor()
@@ -246,16 +250,44 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await cite.waitFor()
 
     await page.getByRole('button', { name: '材料 1' }).click()
-    const remove = page.getByRole('button', { name: '删除 a.md' })
+    const remove = page.getByRole('button', { name: '删除 a', exact: true })
     await remove.click()
     await remove.click()
-    await expect.poll(() => page.getByRole('button', { name: 'a.md', exact: true }).count()).toBe(0)
+    await expect.poll(() => page.getByRole('button', { name: 'a', exact: true }).count()).toBe(0)
     await page.getByRole('button', { name: '材料 0' }).waitFor()
     await page.getByRole('button', { name: '学习', exact: true }).click()
 
     await cite.click()
     await page.getByText('这份材料已被删除').waitFor()
     await page.locator('.kept-quote', { hasText: '位置编码' }).waitFor()
+  }, 60_000)
+
+  it('names a material by its own title, keeps the file beside it, and lets the person rename it', async () => {
+    await open()
+    await newSpace('机器学习')
+    await upload(
+      'lecture-notes.md',
+      '# 第 2 讲 注意力\n\n注意力让每个位置按相关程度汇总其他位置的信息。\n',
+    )
+    const list = page.locator('.material-list')
+    await list.getByRole('button', { name: '第 2 讲 注意力', exact: true }).waitFor()
+    await list.getByText('lecture-notes.md', { exact: true }).waitFor()
+
+    await list.getByRole('button', { name: '改 第 2 讲 注意力 的标题', exact: true }).click()
+    const box = list.getByRole('textbox', { name: '材料标题', exact: true })
+    expect(await box.inputValue()).toBe('第 2 讲 注意力')
+    await box.fill('注意力机制')
+    await list.getByRole('button', { name: '取消', exact: true }).click()
+    await list.getByRole('button', { name: '第 2 讲 注意力', exact: true }).waitFor()
+
+    await list.getByRole('button', { name: '改 第 2 讲 注意力 的标题', exact: true }).click()
+    await list.getByRole('textbox', { name: '材料标题', exact: true }).fill('注意力机制')
+    await list.getByRole('button', { name: '保存', exact: true }).click()
+    await list.getByRole('button', { name: '注意力机制', exact: true }).waitFor()
+    await list.getByText('lecture-notes.md', { exact: true }).waitFor()
+    await page.reload()
+    await list.getByRole('button', { name: '注意力机制', exact: true }).waitFor()
+    expect(await list.getByRole('button', { name: '第 2 讲 注意力', exact: true }).count()).toBe(0)
   }, 60_000)
 
   /** Moves through a plan until `target` shows, with the buttons a person has. */
@@ -403,7 +435,7 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await page.getByText('回答已停止，写了一半的内容没有保存。你的问题已保留。').waitFor()
     expect(await page.locator('.pending-answer').count()).toBe(0)
     await page.locator('.failed').getByRole('button', { name: '重试', exact: true }).click()
-    await page.getByRole('button', { name: /查看引用 1：编码笔记\.md/ }).waitFor()
+    await page.getByRole('button', { name: /查看引用 1：编码笔记/ }).waitFor()
   })
 
   it('marks the words an agent relayed, from the conversation to what the person holds', async () => {

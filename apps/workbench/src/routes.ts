@@ -62,7 +62,7 @@ import {
   saveOutline,
 } from './outline.js'
 import type { ModelSettings } from './model-settings.js'
-import { MAX_MATERIAL_BYTES, MaterialRefusal, parseMaterial } from './parse.js'
+import { MAX_MATERIAL_BYTES, MaterialRefusal, materialTitle, parseMaterial } from './parse.js'
 import { sharingRoutes } from './sharing.js'
 import { sseResponse } from './sse.js'
 import { chaptersOf } from './chunk.js'
@@ -912,7 +912,8 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
         const { material, duplicate } = await store.add({
           owner: writes.actor,
           space: space.id,
-          title: fileName,
+          title: materialTitle(fileName, parsed),
+          fileName,
           parsed,
           at: now(),
         })
@@ -937,6 +938,15 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
       },
       MAX_UPLOAD_BODY,
     ),
+    // The person names their material as they like; the file it came from stays beside it. Not named in profile.ts,
+    // so an agent's credential cannot rename one.
+    route('POST', '/materials/rename', async ({ writes, body }) => {
+      const title = text(body, 'title', MAX_NAME).trim().replace(/\s+/gu, ' ')
+      const store = await materialsOf(writes)
+      const material = await store.rename(writes.actor, text(body, 'id'), title)
+      if (material === undefined) refuse('unknown_material', '这份材料不存在或已被删除。')
+      return { id: material.id, title: material.title }
+    }),
     route('POST', '/materials/delete', async ({ writes, body }) => {
       const store = await materialsOf(writes)
       if (!(await store.remove(writes.actor, text(body, 'id')))) {

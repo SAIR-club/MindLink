@@ -92,17 +92,17 @@ describe.skipIf(browser === undefined)('cross-space all materials in classic wor
     await page.getByRole('button', { name: '所有材料', exact: true }).click()
     await page.waitForURL(/#\/materials/)
     await page.getByRole('heading', { name: '所有材料' }).waitFor()
-    await page.getByRole('button', { name: '编码笔记.md' }).waitFor()
-    await page.getByRole('button', { name: '矩阵分解.md' }).waitFor()
+    await page.getByRole('button', { name: '位置编码', exact: true }).waitFor()
+    await page.getByRole('button', { name: '特征分解', exact: true }).waitFor()
 
     await page.getByLabel('按空间筛选').selectOption(la.id)
-    expect(await page.getByRole('button', { name: '编码笔记.md' }).count()).toBe(0)
-    await page.getByRole('button', { name: '矩阵分解.md' }).waitFor()
+    expect(await page.getByRole('button', { name: '位置编码', exact: true }).count()).toBe(0)
+    await page.getByRole('button', { name: '特征分解', exact: true }).waitFor()
 
     await page.getByLabel('按空间筛选').selectOption('')
     await page.getByLabel('按名称或空间搜索材料').fill('编码')
-    expect(await page.getByRole('button', { name: '矩阵分解.md' }).count()).toBe(0)
-    await page.getByRole('button', { name: '编码笔记.md' }).click()
+    expect(await page.getByRole('button', { name: '特征分解', exact: true }).count()).toBe(0)
+    await page.getByRole('button', { name: '位置编码', exact: true }).click()
 
     await page.waitForURL(new RegExp(`#/spaces/${ml.id}/materials$`))
     expect(page.url()).toContain('material=')

@@ -171,7 +171,7 @@ it('exports only the person’s own confirmed items in the space, with their sta
     const notes = all.text.split('\n').filter((line) => line !== '' && !line.startsWith('#'))
     expect(notes.find((line) => line.startsWith('注意力'))).toMatch(
       // The back is the blank's sentence, not the whole passage from its heading.
-      /^注意力[^\t]+\t答案：[^\t]+<br><br>注意力用查询和键的点积决定权重。<br>—— 《笔记\.md》\t期末复习 shaky$/u,
+      /^注意力[^\t]+\t答案：[^\t]+<br><br>注意力用查询和键的点积决定权重。<br>—— 《笔记》\t期末复习 shaky$/u,
     )
     expect(notes.find((line) => line.startsWith('训练'))).toMatch(/\t期末复习 untested$/u)
     expect(all.text).not.toMatch(/等待确认|别人发布/u)
@@ -233,7 +233,7 @@ it('gives an item that quotes nothing the passage its quiz asks from, with no mo
     const [front, back] = note!.split('\t')
     // The same blank the quiz asked, with its answer and where it is in the material: not an empty back.
     expect(front).toBe(`Adam算法用偏差校正调整启动速度<br><br>${prompt}`)
-    expect(back).toMatch(/^答案：[^<]+<br><br>.*偏差校正.*<br>—— 《笔记\.md》/u)
+    expect(back).toMatch(/^答案：[^<]+<br><br>.*偏差校正.*<br>—— 《优化》/u)
     expect(back).not.toContain('没有引用材料原文')
   } finally {
     await service.close()

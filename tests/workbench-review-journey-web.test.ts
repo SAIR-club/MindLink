@@ -59,19 +59,21 @@ describe.skipIf(browser === undefined)('reviewing for finals in a browser', () =
     await page.locator('.folder-upload input').setInputFiles(VAULT)
     const materials = page.locator('.material-list')
     // The list reads again once the last file is in.
-    await materials.getByRole('button', { name: '训练/小型GPT训练循环.md', exact: true }).waitFor()
+    await materials.getByRole('button', { name: '小型 GPT 的训练循环', exact: true }).waitFor()
     // The settings folder and the trash never become material; the copy of a note goes in as a duplicate.
     const steps = page.getByRole('list', { name: '上传进度' }).getByRole('listitem')
     expect(await steps.count()).toBe(4)
     expect(await page.locator('.upload-steps li[data-state="duplicate"]').count()).toBe(1)
     expect((await materials.locator('.material-title').allTextContents()).sort()).toEqual([
-      '基础/分词.md',
-      '基础/注意力.md',
-      '训练/小型GPT训练循环.md',
+      '分词',
+      '小型 GPT 的训练循环',
+      '注意力',
     ])
+    // Each note is titled by its heading, with the file it came from beside it.
+    await materials.getByText('训练/小型GPT训练循环.md', { exact: false }).waitFor()
 
     // Obsidian's links read as their words; embeds and comments are gone.
-    await materials.getByRole('button', { name: '基础/注意力.md', exact: true }).click()
+    await materials.getByRole('button', { name: '注意力', exact: true }).click()
     const side = page.locator('.side')
     await side.getByText('见 缩放的理由 和 分词。').waitFor()
     for (const left of ['[[注意力', '![[', '%%']) {

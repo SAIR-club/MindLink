@@ -42,7 +42,11 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
       mimeType: 'text/plain',
       buffer: Buffer.from(NOTES),
     })
-    await page.locator('.material-list').getByRole('button', { name, exact: true }).waitFor()
+    // Notes with several top headings are titled by their file's name.
+    await page
+      .locator('.material-list')
+      .getByRole('button', { name: name.replace(/\.md$/u, ''), exact: true })
+      .waitFor()
     await page.getByRole('button', { name: '学习', exact: true }).click()
   }
 
@@ -245,7 +249,7 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
     await upload('编码笔记.md')
     await ask('位置编码有什么用')
 
-    await page.getByRole('button', { name: /查看引用 1：编码笔记\.md/ }).click()
+    await page.getByRole('button', { name: /查看引用 1：编码笔记/ }).click()
     await expect.poll(() => page.locator('mark').textContent()).toContain('位置编码把序列的顺序')
     expect(page.url()).toContain('material=')
     // The words of a citation stay out of the address.
@@ -287,7 +291,7 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
       mimeType: 'text/plain',
       buffer: Buffer.from(NOTES),
     })
-    const title = main().getByRole('button', { name: '编码笔记.md', exact: true })
+    const title = main().getByRole('button', { name: '编码笔记', exact: true })
     await title.waitFor()
     await main()
       .getByText(/^Markdown，\d+ 字，\d+ 段，/)
@@ -302,7 +306,7 @@ describe.skipIf(browser === undefined)('addresses in a browser', () => {
       'page',
     )
     // The shelf keeps only the way to learning, not a second list of files.
-    expect(await page.locator('.shelf').getByText('编码笔记.md').count()).toBe(0)
+    expect(await page.locator('.shelf').getByText('编码笔记').count()).toBe(0)
   }, 60_000)
 
   it('says how to connect an agent, with an address that answers MCP', async () => {
