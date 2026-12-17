@@ -1,16 +1,24 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { CognitiveSession } from '@episteme/application'
+import { startService, type EpistemeService } from '@episteme/service'
 import {
   excerptOf,
   lectureAsked,
   MaterialStore,
+  ModelSettings,
   pageAsked,
   passagesFor,
   proseSentences,
   titleNumbers,
+  workbenchProfile,
   workbenchScene,
   type PageSpan,
+  type Space,
 } from '@mindlink/workbench'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { pageBody } from './rest.js'
 
 /**
  * Reviewing lecture slides for an exam: a page per slide, a title on each, short points, a formula or a figure on a
@@ -137,5 +145,66 @@ describe('a page a question names', () => {
     expect(
       passagesFor(store, 'me', 's', '第 9 讲里的加性注意力').map((hit) => hit.chunk.start),
     ).toEqual(passagesFor(store, 'me', 's', '加性注意力').map((hit) => hit.chunk.start))
+  })
+})
+
+describe('a point picked off a slide', () => {
+  const scene = '/scene/workbench'
+  let directory: string
+  let service: EpistemeService
+  const call = <T>(path: string, body?: unknown) => pageBody<T>(service, path, body)
+
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), 'mindlink-slides-'))
+    const settings = await ModelSettings.open(join(directory, 'model.json'))
+    service = await startService({
+      graph: join(directory, 'graph.db'),
+      port: 0,
+      profile: workbenchProfile({ model: settings, modelSettings: settings }),
+    })
+  })
+
+  afterEach(async () => {
+    await service.close()
+    await rm(directory, { recursive: true, force: true, maxRetries: 5 })
+  })
+
+  it('is quizzed from the rest of its slide when the person already wrote all of it', async () => {
+    const { space } = await call<{ space: Space }>(`${scene}/spaces`, { name: '期末' })
+    const notes = [
+      '# 注意力',
+      '',
+      '## 多头注意力',
+      '',
+      ...ATTENTION[5]!.split('\n').slice(1),
+      '',
+    ].join('\n')
+    const added = await call<{ id: string }>(`${scene}/materials`, {
+      space: space.id,
+      fileName: '多头注意力.md',
+      contentBase64: Buffer.from(notes).toString('base64'),
+    })
+    const picked = '这种设计被称为多头注意力（multihead attention）。'
+    const start = notes.indexOf(picked)
+    const offered = await call<{ suggestions: readonly { id: string }[] }>(
+      `${scene}/candidates/passage`,
+      {
+        space: space.id,
+        material: added.id,
+        version: 1,
+        start,
+        end: start + picked.length,
+        label: '这种设计被称为多头注意力，英文 multihead attention',
+      },
+    )
+    await call('/suggestions/decide', { id: offered.suggestions[0]!.id, action: 'accept' })
+    const round = await call<{
+      questions: readonly { question: { kind: string; prompt: string } }[]
+      skipped: readonly unknown[]
+    }>(`${scene}/quiz/start`, { space: space.id })
+    expect(round.skipped).toEqual([])
+    expect(round.questions).toHaveLength(1)
+    expect(round.questions[0]!.question.kind).toBe('cloze')
+    expect(round.questions[0]!.question.prompt).not.toContain('multihead')
   })
 })
