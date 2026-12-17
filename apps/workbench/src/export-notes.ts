@@ -1,4 +1,5 @@
 import { EDGE } from '@episteme/domain-learn'
+import { plainMarkup } from './excerpt.js'
 import type { HeldNode, Topic } from './understanding.js'
 
 export type NotesExport = {
@@ -19,6 +20,36 @@ interface ExportInput {
 const iso = (at: number): string => new Date(at).toISOString()
 const day = (at: number): string => iso(at).slice(0, 10)
 const topicTitle = (topic: Topic): string => topic.section ?? topic.title
+
+/** Headings every chapter repeats. As topics they say nothing, so what is under them goes to the material's topic. */
+const BOILERPLATE =
+  /^(?:小结|总结|本章小结|本节小结|练习|习题|讨论|summary|exercises?|discussions?)(?:\s*[(（]?\d+[)）]?)?$/iu
+
+/**
+ * A topic as the export names it: the heading's words without the source's markup (`[**缩放点积注意力**]`, an
+ * `{#anchor}`), and a boilerplate section folded into its material, so no item under it is lost.
+ */
+function cleanTopic(topic: Topic): Topic {
+  const title = plainMarkup(topic.title) || topic.title
+  const section =
+    topic.section === undefined
+      ? ''
+      : plainMarkup(topic.section.replace(/\s*\{#[^}]*\}\s*$/u, '')).replace(/[：:]$/u, '')
+  return section === '' || BOILERPLATE.test(section)
+    ? { materialId: topic.materialId, title }
+    : { materialId: topic.materialId, title, section }
+}
+
+/** A note's topics, cleaned, each once. */
+function topicsOf(node: HeldNode): Topic[] {
+  const seen = new Set<string>()
+  return node.topics.map(cleanTopic).filter((topic) => {
+    const key = JSON.stringify([topic.materialId, topic.section ?? null])
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
 const nameKey = (name: string): string => name.normalize('NFC').toLowerCase()
 
 /** Truncate by Unicode code point, and keep filenames that Windows can extract. */
@@ -98,8 +129,8 @@ export function buildExportNotes(input: ExportInput): NotesExport {
   const topics = new Map<string, { topic: Topic; title: string; notes: Set<string> }>()
   for (const { node, title } of notes) {
     if (node.author !== actor) continue
-    for (const topic of node.topics) {
-      const key = JSON.stringify([topic.materialId, topic.section])
+    for (const topic of topicsOf(node)) {
+      const key = JSON.stringify([topic.materialId, topic.section ?? null])
       let hub = topics.get(key)
       if (hub === undefined) {
         hub = {
@@ -136,7 +167,7 @@ export function buildExportNotes(input: ExportInput): NotesExport {
   for (const { node, title } of notes) {
     const at = confirmation(node)
     const own = node.author === actor
-    const noteTopics = own ? node.topics : []
+    const noteTopics = own ? topicsOf(node) : []
     const source = [...new Set(noteTopics.map((topic) => topic.title))]
     const frontmatter = [
       '---',

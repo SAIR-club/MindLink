@@ -1,5 +1,6 @@
 import { citationsOf, type Answer, type Citation, checkReply, relevant } from './answer.js'
 import type { QuestionKind } from './blocks.js'
+import { clozeCues, excerptOf, type Cues, type Excerpt } from './excerpt.js'
 import type { SearchHit } from './materials.js'
 import type { ModelClient } from './model.js'
 import { glossaryIn, spellingsOf } from './terms.js'
@@ -364,18 +365,43 @@ export function checkAnswer(question: Question, response: string): boolean | und
   return [answer, ...spellingsOf(answer)].some((spelling) => answerKey(spelling) === given)
 }
 
+const rightAnswer = (question: Question): string =>
+  question.kind === 'choice'
+    ? (question.options?.[question.answer as number] ?? '')
+    : question.answer === undefined
+      ? ''
+      : String(question.answer)
+
+/** What a question's passage is read back for: the sentence its blank was cut from, or the one nearest its answer. */
+export function questionCues(question: Question): Cues {
+  const right = rightAnswer(question)
+  if (question.kind === 'cloze' && right !== '') return clozeCues(question.prompt, right, '')
+  return { about: `${question.prompt} ${right}`, ...(right === '' ? {} : { answer: right }) }
+}
+
+/** The part of a question's passage to read again: the sentence that matters, with a short lead-in at most. */
+export function readAgain(question: Question): Excerpt | undefined {
+  return excerptOf(question.citation.quote, questionCues(question), {
+    math: 'text',
+    neighbours: 'lead',
+  })
+}
+
 /** The verdict and the passage it rests on, for a question checked mechanically. No model is involved. */
 export function mechanicalFeedback(
   question: Question,
   correct: boolean,
   model: ModelClient,
 ): { readonly verdict: string; readonly answer: Answer } {
-  const right =
-    question.kind === 'choice'
-      ? (question.options?.[question.answer as number] ?? '')
-      : String(question.answer)
+  const right = rightAnswer(question)
+  // The sentence the question was cut from, its markup off; a passage of only code falls back to the nearest line.
+  const focused = excerptOf(question.citation.quote, questionCues(question), {
+    math: 'tex',
+    neighbours: 'none',
+  })?.text
   const sentences = question.citation.quote.match(SENTENCE) ?? []
   const closest =
+    focused ??
     [...sentences]
       .filter((sentence) => !sentence.trim().startsWith('#'))
       .sort(
@@ -383,7 +409,8 @@ export function mechanicalFeedback(
           coverage(`${question.prompt}${right}`, right_) -
           coverage(`${question.prompt}${right}`, left),
       )[0]
-      ?.trim() ?? question.citation.quote
+      ?.trim() ??
+    question.citation.quote
   return {
     verdict: correct ? '答对了。' : `没答对。正确答案是“${right}”。`,
     answer: checkReply(`${closest}[${question.citation.n}]`, [question.citation], model),
