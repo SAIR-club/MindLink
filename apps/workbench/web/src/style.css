@@ -989,6 +989,11 @@ button:disabled {
   color: var(--red);
 }
 
+/* No model set: expected, so it reads like a hint, not an error. */
+.failed[data-expected="true"] {
+  color: var(--ink-soft);
+}
+
 /* The one raised thing on the page: where the next words are written. */
 .composer {
   display: flex;

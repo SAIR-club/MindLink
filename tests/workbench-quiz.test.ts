@@ -404,4 +404,31 @@ describe('a quiz through the API', () => {
     })
     expect(disputed.body.standing.status).toBe('untested')
   })
+
+  it('counts a quiz round in the status counts, and leaves out what the person disputed', async () => {
+    const { space } = (await call<{ space: Space }>(`${scene}/spaces`, { name: '期末复习' })).body
+    await call(`${scene}/materials`, {
+      space: space.id,
+      fileName: '大模型入门.md',
+      contentBase64: Buffer.from(NOTES).toString('base64'),
+    })
+    await hold(space, '注意力用查询和键的点积决定权重')
+    await hold(space, '训练循环要算交叉熵损失再反向传播')
+    const round = await call<Round>(`${scene}/quiz/start`, { space: space.id })
+    const [right, wrong] = round.body.questions
+    if (right === undefined || wrong === undefined) throw new Error('two questions expected')
+    await call(`${scene}/quiz/answer`, {
+      attempt: right.attempt,
+      response: keyOf(right.question.prompt),
+    })
+    await call(`${scene}/quiz/answer`, { attempt: wrong.attempt, response: '完全不对的词' })
+    interface Counted {
+      checked: { correct: number; total: number }
+      disputed: number
+    }
+    const status = async () => (await call<Counted>(`${scene}/status?space=${space.id}`)).body
+    expect(await status()).toMatchObject({ checked: { correct: 1, total: 2 }, disputed: 0 })
+    await call(`${scene}/quiz/dispute`, { attempt: wrong.attempt })
+    expect(await status()).toMatchObject({ checked: { correct: 1, total: 1 }, disputed: 1 })
+  })
 })

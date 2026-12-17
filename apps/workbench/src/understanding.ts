@@ -456,8 +456,34 @@ function pickedAgain(
   return sameThought(dismissed.quote, pick.quote)
 }
 
-/** A question is something the person wants to know, which is not yet something they understand. */
-const isQuestion = (label: string): boolean => /[?？]\s*$/u.test(label)
+/** Words that ask: a question word, or a closing particle that makes a sentence a question. */
+const ASKING =
+  /为什么|为何|怎么|怎样|如何|什么|哪|是否|是不是|有没有|能不能|会不会|要不要|多少|[吗呢么][。.!！~～]*$|^(why|how|what|when|where|which|who|whom|whose|is|are|was|were|do|does|did|can|could|should|would|will)\b/iu
+/**
+ * Words that say something back: a sentence holding one of these states a view, or says where the person stands
+ * ("如何判断过拟合是我接下来想弄懂的事"), whatever else it asks. Without a question mark, a doubt is not a question.
+ */
+const CLAIMING =
+  /因为|所以|因此|我|意思是|也就是|就是说|是指|指的是|等于|\b(because|so|therefore|i|means)\b/iu
+
+/**
+ * A question is something the person wants to know, which is not yet something they understand. Words are a bare
+ * question when every sentence in them asks and none states a view: "多头注意力为什么要用多个头" is one, with or without
+ * its question mark; "注意力是加权平均。那为什么要缩放？" says something, so it can still be kept.
+ */
+export function isQuestion(words: string): boolean {
+  const sentences = words
+    .trim()
+    .split(/(?<=[。！？!?；;\n]|\.(?=\s|$))/u)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence !== '')
+  return (
+    sentences.length > 0 &&
+    sentences.every(
+      (sentence) => /[?？]$/u.test(sentence) || (ASKING.test(sentence) && !CLAIMING.test(sentence)),
+    )
+  )
+}
 
 /** One conversation as material, with where each turn lies, so that a quote is traced to who said it. */
 function dialogue(turns: readonly Turn[]) {
@@ -1120,6 +1146,13 @@ export function understandingRoutes(options: UnderstandingOptions): readonly Sce
     }
     const { material, lines, ranges } = dialogue([turn])
     const words = lines[0]?.words ?? ''
+    // Checked here, not only in the page, so an agent offering the turn is told the same.
+    if (isQuestion(words)) {
+      refuse(
+        'question_not_understanding',
+        '这句话是一个问题，还不是一条理解。等你有了自己的说法，写下来再把那句记成理解。',
+      )
+    }
     const submission = submissionOf(threadId, turn)
     if (
       view.submittedRefs(REQUESTED_BY, submission) === undefined &&

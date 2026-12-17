@@ -2621,7 +2621,12 @@ function Conversation(props: {
           </div>
         )}
         {failed !== undefined && (
-          <div className="failed" role="alert">
+          // No model set is an expected state, not an error: it reads as a note, not in red.
+          <div
+            className="failed"
+            data-expected={failed.failure.code === 'no_model'}
+            role={failed.failure.code === 'no_model' ? 'status' : 'alert'}
+          >
             <p>{failed.failure.message}你的问题已保留。</p>
             {failed.failure.code === 'material_elsewhere' && (
               <button type="button" onClick={props.onAllMaterials}>

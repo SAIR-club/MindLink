@@ -221,6 +221,38 @@ describe('candidates', () => {
     expect(node?.understanding).toEqual([])
   })
 
+  it('does not offer a bare question as an understanding, with or without its question mark', async () => {
+    await start()
+    const space = await spaceWithNotes()
+    const offer = async (words: string) => {
+      const asked = await ask(space, words)
+      return call<Submitted>(`${scene}/candidates/turn`, {
+        space: space.id,
+        thread: asked.thread,
+        turn: asked.turn,
+      })
+    }
+    for (const question of [
+      '多头注意力为什么要用多个头',
+      '位置编码可以省略吗？',
+      '什么是缩放点积注意力',
+      'Why scale the dot product?',
+    ]) {
+      const refused = await offer(question)
+      expect(refused.status, question).toBe(422)
+      expect(refused.body.code).toBe('question_not_understanding')
+      expect(String(refused.body.error)).toContain('还不是一条理解')
+    }
+    expect((await held(space)).pending).toEqual([])
+    // Words that say something stay the person's to keep, even when they go on to ask.
+    for (const claim of [
+      '位置编码是加权平均之外的顺序信息。那为什么要缩放？',
+      '我还想了解正则化怎么约束参数',
+    ]) {
+      expect((await offer(claim)).body.suggestions, claim).toHaveLength(1)
+    }
+  })
+
   it('refuses a model turn offered as the person words, and says when it is known already', async () => {
     await start()
     const space = await spaceWithNotes()
