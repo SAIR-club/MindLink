@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
-import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +15,7 @@ import {
   type AgentPluginManifest,
   type PluginProblem,
 } from './agent-plugins.js'
+import { replaceFile } from './replace-file.js'
 
 /**
  * The agents on this computer and their connection to the workbench.
@@ -660,7 +661,7 @@ async function writeEntry(
   if (text !== undefined && !existsSync(kept)) await copyFile(target.file, kept)
   const temporary = `${target.file}.episteme-${process.pid}.tmp`
   await writeFile(temporary, after.endsWith('\n') ? after : `${after}\n`)
-  await rename(temporary, target.file)
+  await replaceFile(temporary, target.file)
 }
 
 function onPath(command: string, env: AgentEnvironment): boolean {
@@ -1277,7 +1278,7 @@ export class Agents {
       await mkdir(dirname(this.#file), { recursive: true })
       const temporary = `${this.#file}.${process.pid}.tmp`
       await writeFile(temporary, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 })
-      await rename(temporary, this.#file)
+      await replaceFile(temporary, this.#file)
     })
   }
 }

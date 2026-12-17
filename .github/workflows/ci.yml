@@ -64,3 +64,64 @@ jobs:
       - name: Run learner verification
         working-directory: learner
         run: pnpm check
+
+  # The owner runs MindLink on Windows. Paths, line endings, file locking and process signals behave differently
+  # there, so the unit and service tests run on Windows too, once, on the Node.js the desktop app ships. The browser
+  # suites (`*-web.test.ts`) are left to the Linux job above.
+  windows:
+    name: Test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      # Episteme has no .gitattributes; keep it byte for byte as committed, as setup-episteme and desktop.yml do.
+      - name: Keep line endings as committed
+        run: git config --global core.autocrlf false
+
+      - name: Checkout MindLink
+        uses: actions/checkout@v7
+        with:
+          path: learner
+
+      - name: Read the pinned Episteme commit
+        id: episteme
+        shell: bash
+        run: echo "ref=$(cat learner/episteme.ref)" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Episteme at the pinned commit
+        uses: actions/checkout@v7
+        with:
+          repository: SAIR-club/Episteme
+          ref: ${{ steps.episteme.outputs.ref }}
+          path: Episteme
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11.5.0
+          standalone: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: 'pnpm'
+          cache-dependency-path: learner/pnpm-lock.yaml
+
+      - name: Build Episteme substrate
+        working-directory: Episteme
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Install learner dependencies
+        working-directory: learner
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        working-directory: learner
+        run: pnpm build
+
+      - name: Unit and service tests
+        working-directory: learner
+        run: pnpm exec vitest run --exclude "tests/**/*-web.test.ts"
