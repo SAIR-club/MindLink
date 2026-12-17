@@ -89,6 +89,14 @@ export interface MaterialText {
   readonly title: string
   readonly text: string
   readonly version: number
+  /** How the text was read: a Markdown note renders as Markdown, the rest as written. */
+  readonly kind?: 'text' | 'markdown' | 'pdf'
+  /** Where each page of a PDF starts and ends in the text. */
+  readonly pages?: readonly {
+    readonly page: number
+    readonly start: number
+    readonly end: number
+  }[]
 }
 
 export interface Failure {

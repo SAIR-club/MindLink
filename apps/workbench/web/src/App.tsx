@@ -27,7 +27,6 @@ import {
   type Failure,
   type LayerInfo,
   type MaterialSummary,
-  type MaterialText,
   type Me,
   type ModelImage,
   type ModelInfo,
@@ -63,6 +62,7 @@ import {
 import { Links, messageOf } from './turnLinks.js'
 import { keep, kept } from './storage.js'
 import { storedZip } from './zip.js'
+import type { SourceRequest } from './SourceView.js'
 
 /**
  * Each page's code loads when the page is first opened, so the first page a person sees does not wait for the
@@ -81,6 +81,8 @@ const PAGES = {
   outcomes: () => import('./Outcomes.js'),
   pending: () => import('./Pending.js'),
   rail: () => import('./Rail.js'),
+  /** The source column renders a Markdown material, so it brings the Markdown renderer too. */
+  source: () => import('./SourceView.js'),
   /** A conversation's turns bring the Markdown renderer. */
   turns: () => import('./Turns.js'),
   understanding: () => import('./Understanding.js'),
@@ -104,6 +106,7 @@ const ModelPage = lazy(() => PAGES.model().then((m) => ({ default: m.ModelPage }
 const Outcomes = lazy(() => PAGES.outcomes().then((m) => ({ default: m.Outcomes })))
 const PendingList = lazy(() => PAGES.pending().then((m) => ({ default: m.PendingList })))
 const PlanView = lazy(() => PAGES.learning().then((m) => ({ default: m.PlanView })))
+const SourceView = lazy(() => PAGES.source().then((m) => ({ default: m.SourceView })))
 const Rail = lazy(() => PAGES.rail().then((m) => ({ default: m.Rail })))
 const UnderstandingPanel = lazy(() =>
   PAGES.understanding().then((m) => ({ default: m.UnderstandingPanel })),
@@ -175,15 +178,6 @@ const NO_UNDERSTANDING: Understanding = { nodes: [], pending: [], challenges: []
 const NO_TURNS: readonly Turn[] = []
 /** A jump to a turn waits for the conversation it lies in to load, up to this many tries, 100 ms apart. */
 const FOCUS_TRIES = 30
-
-/** What the source panel shows: a material, and the passage a citation points at, if any. */
-interface SourceRequest {
-  readonly materialId: string
-  readonly title: string
-  readonly citation?: Citation
-  /** The closest sentence inside the cited passage, when the answer found one. */
-  readonly evidence?: Evidence
-}
 
 /** The passage a citation points at, kept in its history entry so a refresh or going back marks it again. */
 interface Cited {
@@ -2926,104 +2920,20 @@ function Side(props: { source: SourceRequest | undefined; onClose: () => void })
         )}
       </div>
       <div className="side-body">
-        <SourceView request={props.source} />
+        {props.source === undefined ? (
+          <p className="hint">点回答里的角标，或左边的材料名，原文会在这里打开。</p>
+        ) : (
+          <Suspense
+            fallback={
+              <p className="working" role="status">
+                正在打开原文…
+              </p>
+            }
+          >
+            <SourceView request={props.source} />
+          </Suspense>
+        )}
       </div>
     </aside>
-  )
-}
-
-function SourceView({ request }: { request: SourceRequest | undefined }) {
-  const [material, setMaterial] = useState<MaterialText>()
-  const [missing, setMissing] = useState(false)
-  const mark = useRef<HTMLElement>(null)
-
-  useEffect(() => {
-    setMaterial(undefined)
-    setMissing(false)
-    if (request === undefined) return undefined
-    let current = true
-    api
-      .material(request.materialId)
-      .then((reply) => {
-        if (current) setMaterial(reply.material)
-      })
-      .catch(() => {
-        if (current) setMissing(true)
-      })
-    return () => {
-      current = false
-    }
-  }, [request])
-
-  useEffect(() => {
-    mark.current?.scrollIntoView?.({ block: 'center' })
-  }, [material])
-
-  if (request === undefined) {
-    return <p className="hint">点回答里的角标，或左边的材料名，原文会在这里打开。</p>
-  }
-  const { citation } = request
-  const marked = request.evidence ?? citation
-  const where =
-    citation === undefined
-      ? undefined
-      : [
-          citation.page === undefined ? `第 ${citation.line} 行` : `第 ${citation.page} 页`,
-          citation.section,
-        ]
-          .filter((part) => part !== undefined)
-          .join('，')
-  const header = (
-    <header className="source-head">
-      <h3>{request.title}</h3>
-      {where !== undefined && <p className="hint">{where}</p>}
-    </header>
-  )
-  if (missing) {
-    return (
-      <>
-        {header}
-        <p className="hint">这份材料已被删除。下面是回答时引用的片段。</p>
-        {citation !== undefined && <blockquote className="kept-quote">{citation.quote}</blockquote>}
-      </>
-    )
-  }
-  if (material === undefined) {
-    return (
-      <>
-        {header}
-        <p className="working" role="status">
-          正在打开原文…
-        </p>
-      </>
-    )
-  }
-  // A newer version has different offsets, so the passage is shown as it was cited rather than marked at the
-  // wrong place.
-  if (citation !== undefined && material.version !== citation.materialVersion) {
-    return (
-      <>
-        {header}
-        <p className="hint">材料在回答之后更新过。回答引用的是旧版本里的这段话：</p>
-        <blockquote className="kept-quote">{citation.quote}</blockquote>
-        <pre className="source-text">{material.text}</pre>
-      </>
-    )
-  }
-  return (
-    <>
-      {header}
-      <pre className="source-text">
-        {marked === undefined ? (
-          material.text
-        ) : (
-          <>
-            {material.text.slice(0, marked.start)}
-            <mark ref={mark}>{material.text.slice(marked.start, marked.end)}</mark>
-            {material.text.slice(marked.end)}
-          </>
-        )}
-      </pre>
-    </>
   )
 }

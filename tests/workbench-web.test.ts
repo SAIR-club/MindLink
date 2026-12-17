@@ -122,6 +122,11 @@ describe.skipIf(browser === undefined)('the workbench in a browser', () => {
     await cite.click()
     await expect.poll(() => page.locator('mark').textContent()).toContain('位置编码把序列的顺序')
     expect(await page.locator('mark').textContent()).not.toContain('注意力机制')
+    // A Markdown note reads as Markdown: its headings are headings, not lines starting with #.
+    await page
+      .getByRole('complementary', { name: '原文' })
+      .getByRole('heading', { name: '注意力', exact: true })
+      .waitFor()
 
     // Nothing is understanding until the person says so.
     await page.getByRole('button', { name: '我的理解 0' }).waitFor()

@@ -1,0 +1,212 @@
+import { createRequire } from 'node:module'
+import { performance } from 'node:perf_hooks'
+import { pathToFileURL } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import {
+  markQuote,
+  pageParts,
+  quoteIn,
+  readingPieces,
+  splitBlocks,
+  type Span,
+} from '../apps/workbench/web/src/materialReading.js'
+
+/** The page's own React and Markdown renderer, found from its folder, so the marks are tested as the page renders. */
+const web = createRequire(new URL('../apps/workbench/web/package.json', import.meta.url))
+const load = async <T>(name: string): Promise<T> =>
+  (await import(pathToFileURL(web.resolve(name)).href)) as T
+const { createElement } = await load<{
+  createElement: (type: unknown, props: unknown, ...children: unknown[]) => unknown
+}>('react')
+const { renderToStaticMarkup } = await load<{ renderToStaticMarkup: (node: unknown) => string }>(
+  'react-dom/server',
+)
+const ReactMarkdown = (await load<{ default: unknown }>('react-markdown')).default
+const remarkGfm = (await load<{ default: unknown }>('remark-gfm')).default
+const remarkMath = (await load<{ default: unknown }>('remark-math')).default
+
+const render = (source: string, quote: Span): string =>
+  renderToStaticMarkup(
+    createElement(
+      ReactMarkdown,
+      { remarkPlugins: [remarkGfm, remarkMath], rehypePlugins: [markQuote(source, quote)] },
+      source,
+    ),
+  )
+
+/** The quote of `words` in `source`, as a citation's offsets. */
+const at = (source: string, words: string): Span => {
+  const start = source.indexOf(words)
+  expect(start).toBeGreaterThanOrEqual(0)
+  return { start, end: start + words.length }
+}
+
+const marks = (html: string): string[] =>
+  [...html.matchAll(/<mark>([\s\S]*?)<\/mark>/g)].map((match) => match[1] ?? '')
+
+const blockTexts = (text: string): string[] =>
+  splitBlocks(text).map((block) => text.slice(block.start, block.end))
+
+describe('cutting a note into blocks', () => {
+  it('cuts at blank lines and covers the text end to end', () => {
+    const text = '# 标题\n\n第一段。\n第一段的第二行。\n\n\n- 一\n- 二\n'
+    expect(blockTexts(text)).toEqual([
+      '# 标题\n\n',
+      '第一段。\n第一段的第二行。\n\n\n',
+      '- 一\n- 二\n',
+    ])
+    expect(blockTexts(text).join('')).toBe(text)
+  })
+
+  it('keeps a fenced code block whole across its blank lines', () => {
+    const text = '前文\n\n```python\ndef f():\n\n    return 1\n```\n\n后文'
+    expect(blockTexts(text)).toEqual([
+      '前文\n\n',
+      '```python\ndef f():\n\n    return 1\n```\n\n',
+      '后文',
+    ])
+  })
+
+  it('keeps a display formula whole across its blank lines', () => {
+    const text = '公式：\n\n$$\na = b\n\nc = d\n$$\n\n完。'
+    expect(blockTexts(text)).toEqual(['公式：\n\n', '$$\na = b\n\nc = d\n$$\n\n', '完。'])
+    expect(blockTexts('$$a=b$$\n\n后')).toEqual(['$$a=b$$\n\n', '后'])
+  })
+
+  it('keeps an indented run with the block above it', () => {
+    const text = '- 第一项\n\n  第一项的第二段\n\n普通段落'
+    expect(blockTexts(text)).toEqual(['- 第一项\n\n  第一项的第二段\n\n', '普通段落'])
+  })
+
+  it('keeps leading blank lines with the first block', () => {
+    expect(blockTexts('\n\n正文')).toEqual(['\n\n正文'])
+    expect(splitBlocks('')).toEqual([])
+  })
+
+  it('makes pieces of at least the size asked, cut only at block starts', () => {
+    const text = Array.from({ length: 50 }, (_, n) => `段落 ${n}。`.repeat(20)).join('\n\n')
+    const pieces = readingPieces(text, 1000)
+    expect(pieces.length).toBeGreaterThan(1)
+    expect(pieces.map((piece) => text.slice(piece.start, piece.end)).join('')).toBe(text)
+    const starts = new Set(splitBlocks(text).map((block) => block.start))
+    for (const piece of pieces.slice(0, -1)) {
+      expect(piece.end - piece.start).toBeGreaterThanOrEqual(1000)
+      expect(starts.has(piece.end)).toBe(true)
+    }
+    expect(readingPieces('')).toEqual([{ start: 0, end: 0 }])
+  })
+
+  it('finds the part of a quote inside a piece, and none for blank space alone', () => {
+    const text = 'aaaa\n\nbbbb'
+    expect(quoteIn(text, { start: 6, end: 10 }, { start: 2, end: 8 })).toEqual({ start: 0, end: 2 })
+    expect(quoteIn(text, { start: 0, end: 6 }, { start: 4, end: 8 })).toBeUndefined()
+    expect(quoteIn(text, { start: 0, end: 6 }, undefined)).toBeUndefined()
+  })
+})
+
+describe('marking the quote in a rendered note', () => {
+  it('marks exactly the quoted words inside a paragraph, CJK included', () => {
+    const source = '# 位置编码\n\n位置编码把序列的顺序告诉模型。注意力机制让词元彼此关联。\n'
+    const html = render(source, at(source, '序列的顺序告诉模型。'))
+    expect(marks(html)).toEqual(['序列的顺序告诉模型。'])
+    expect(html).toContain('<p class="cited">位置编码把<mark>')
+    expect(html).toContain('<h1>位置编码</h1>')
+  })
+
+  it('marks a quote at the very start and the very end of a block', () => {
+    const source = '第一句。第二句。\n\n下一段。'
+    expect(marks(render(source, at(source, '第一句。')))).toEqual(['第一句。'])
+    expect(marks(render(source, at(source, '第二句。')))).toEqual(['第二句。'])
+  })
+
+  it('marks a quote across two blocks in each, and both blocks', () => {
+    const source = '# 位置编码\n\n位置编码把序列的顺序告诉模型。\n\n# 注意力\n'
+    const html = render(source, at(source, '位置编码\n\n位置编码把'))
+    expect(marks(html)).toEqual(['位置编码', '位置编码把'])
+    expect(html).toContain('<h1 class="cited">')
+    expect(html).toContain('<p class="cited">')
+    expect(html).not.toContain('<h1 class="cited">注意力')
+  })
+
+  it('marks the words of a quote around emphasis, each text run on its own', () => {
+    const source = '先说 **关键点** 再说后面'
+    expect(marks(render(source, at(source, '说 **关键点** 再')))).toEqual(['说 ', '关键点', ' 再'])
+  })
+
+  it('marks words inside a fenced code block', () => {
+    const source = '前文\n\n```js\nconst x = 1\nconst y = 2\n```\n'
+    const html = render(source, at(source, 'y = 2'))
+    expect(marks(html)).toEqual(['y = 2'])
+    expect(html).toContain('<pre class="cited">')
+  })
+
+  it('marks an inline formula whole and a display formula through its block, keeping the TeX', () => {
+    const source = '能量 $E=mc^2$ 守恒。\n\n$$\n\\int_0^1 x\\,dx\n$$\n'
+    const inline = render(source, at(source, 'mc^2'))
+    expect(inline).toMatch(/<mark><code class="language-math math-inline">E=mc\^2<\/code><\/mark>/)
+    const display = render(source, at(source, '\\int_0^1'))
+    expect(display).toContain('<pre class="cited"><code class="language-math math-display">')
+    expect(display).toContain('\\int_0^1 x\\,dx')
+  })
+
+  it('marks a text run whole when its source has an escape', () => {
+    const source = '价格是 5\\* 元'
+    expect(marks(render(source, at(source, '5\\*')))).toEqual(['价格是 5* 元'])
+  })
+
+  it('marks the nearest block when the quote is only blank space between blocks', () => {
+    const source = '甲\n\n\n\n乙'
+    const html = render(source, { start: 2, end: 4 })
+    expect(html).toContain('class="cited"')
+  })
+
+  it('renders the pieces of a 200 KB note in bounded time', () => {
+    const unit =
+      '## 一节\n\n一段中文笔记，带 **加粗**、`代码` 和公式 $E=mc^2$。\n\n- 列表\n- 列表\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js\nconst x = 1\n```\n\n'
+    const text = unit.repeat(Math.ceil(200_000 / unit.length))
+    const pieces = readingPieces(text)
+    const quote = at(text, 'const x = 1')
+    const began = performance.now()
+    // Near the quote only: what the side column renders at once for a long note.
+    const near = pieces.filter(
+      (piece) => piece.end > quote.start - 8000 && piece.start < quote.end + 8000,
+    )
+    for (const piece of near) {
+      const source = text.slice(piece.start, piece.end)
+      render(source, quoteIn(text, piece, quote) ?? { start: 0, end: 0 })
+    }
+    expect(near.length).toBeLessThan(8)
+    expect(performance.now() - began).toBeLessThan(2000)
+  })
+})
+
+describe('the pages of a PDF', () => {
+  it('starts a part at each page so a page line can stand before it', () => {
+    const pages = [
+      { page: 1, start: 0, end: 4 },
+      { page: 2, start: 6, end: 10 },
+    ]
+    expect(pageParts(10, pages)).toEqual([
+      { start: 0, end: 6, page: 1 },
+      { start: 6, end: 10, page: 2 },
+    ])
+  })
+
+  it('shows no page line for one page or none', () => {
+    expect(pageParts(5, undefined)).toEqual([{ start: 0, end: 5 }])
+    expect(pageParts(5, [{ page: 1, start: 0, end: 5 }])).toEqual([{ start: 0, end: 5 }])
+  })
+
+  it('keeps text before the first known page, after a blank page was left out', () => {
+    expect(
+      pageParts(12, [
+        { page: 2, start: 3, end: 6 },
+        { page: 3, start: 8, end: 12 },
+      ]),
+    ).toEqual([
+      { start: 0, end: 3 },
+      { start: 3, end: 8, page: 2 },
+      { start: 8, end: 12, page: 3 },
+    ])
+  })
+})
