@@ -298,6 +298,16 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     return opened
   }
 
+  /** Indexes the caller's spaces they can still ask in, in the background. */
+  const warmFor = (view: SceneView, writes: SceneWrites, store: MaterialStore): Promise<void> => {
+    const open = view.records
+      .list(SPACE_PREFIX)
+      .map((record) => record.value as Space)
+      .filter((space) => !space.archived)
+      .map((space) => space.id)
+    return store.warm(writes.actor, open).catch(() => undefined)
+  }
+
   /** Turns hidden by a rewind stay in the record, but no page or answer reads them again. */
   const visibleTurns = async (
     writes: SceneWrites,
@@ -681,7 +691,16 @@ export function workbenchRoutes(options: WorkbenchRouteOptions): readonly SceneR
     route('GET', '/materials', async ({ view, writes, query }) => {
       const space = spaceOf(view, required(query, 'space'))
       const store = await materialsOf(writes)
+      // Someone looking at their material may ask next, so their indexes are made ready in the background.
+      void warmFor(view, writes, store)
       return { materials: store.list(writes.actor, space.id) }
+    }),
+    // Asked once the service is up, so the first question after a restart need not index the space first. Only the
+    // caller's own open spaces, in the background; it answers at once.
+    route('GET', '/materials/warm', async ({ view, writes }) => {
+      const store = await materialsOf(writes)
+      void warmFor(view, writes, store)
+      return { warming: store.warming }
     }),
     route('GET', '/material', async ({ writes, query }) => {
       const store = await materialsOf(writes)
