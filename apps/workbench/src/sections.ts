@@ -34,7 +34,7 @@ const ASKED_FOR: Readonly<Record<SectionKind, RegExp>> = {
   summary: /小结|总结|概括|summary|summari[sz]e|recap|takeaway/iu,
   references: /参考文献|参考资料|文献|论文|出处|引用|reference|bibliograph|citation|\bcite|paper/iu,
   outline:
-    /目录|大纲|提纲|哪几部分|哪些部分|讲了(?:哪些|什么)|(?:讲|章|节|课)(?:的|里|中)?(?:主要)?(?:内容|结构)|outline|agenda|syllabus|overview|table of contents|(?:what|which)\b.*\b(?:in|cover(?:s|ed)?)\b.*\b(?:lecture|chapter|course)\b/iu,
+    /目录|大纲|提纲|哪几部分|哪些部分|讲了(?:哪些|什么)|(?:讲|章|节|课)(?:的|里|中)?(?:主要)?(?:内容|结构)|outline|agenda|syllabus|overview|table of contents/iu,
 }
 
 /** The kind of section a heading opens, once its markup (`**练习**`, `{#sec-exercises}`, a closing colon) is set aside. */
@@ -50,7 +50,31 @@ export function sectionKind(heading: string): SectionKind | undefined {
 
 /** Whether a question asks for a section of this kind itself: an exercise by number, the summary, the references. */
 export function asksFor(question: string, kind: SectionKind): boolean {
-  return ASKED_FOR[kind].test(question)
+  return ASKED_FOR[kind].test(question) || (kind === 'outline' && asksWhatIsCovered(question))
+}
+
+/**
+ * `What is covered in lecture 3`, `which topics are in this chapter`: on one line, `what` or `which`, then `in` or
+ * `cover`, then `lecture`, `chapter` or `course`. Read word by word, each found after the one before, so a long
+ * question costs one pass however often it repeats them; one regular expression with a wildcard between each took
+ * seconds on a question of a few thousand characters, and runs for every passage a search weighs.
+ */
+function asksWhatIsCovered(question: string): boolean {
+  const steps = [
+    /(?:what|which)\b/giu,
+    /\b(?:in|cover(?:s|ed)?)\b/giu,
+    /\b(?:lecture|chapter|course)\b/giu,
+  ]
+  return question.split('\n').some((line) => {
+    let from = 0
+    for (const step of steps) {
+      step.lastIndex = from
+      const found = step.exec(line)
+      if (found === null) return false
+      from = found.index + found[0].length
+    }
+    return true
+  })
 }
 
 /**

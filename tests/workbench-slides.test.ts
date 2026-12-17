@@ -262,6 +262,16 @@ describe('a page that only finds the way', () => {
     expect(asksFor('这门课的大纲是什么', 'outline')).toBe(true)
     expect(asksFor('What is in lecture 3?', 'outline')).toBe(true)
     expect(asksFor('多头注意力是什么', 'outline')).toBe(false)
+    expect(asksFor('Which slides cover the course', 'outline')).toBe(true)
+    expect(asksFor('Which topics are covered\nin the chapter', 'outline')).toBe(false)
+  })
+
+  it('is told from a long question in one pass, not a time that grows with its square', () => {
+    // A search weighs every passage of an outline page by it; a question may run to 4000 characters.
+    const long = 'what in '.repeat(500)
+    const started = performance.now()
+    for (let round = 0; round < 5; round += 1) expect(asksFor(long, 'outline')).toBe(false)
+    expect(performance.now() - started).toBeLessThan(250)
   })
 
   let session: CognitiveSession
