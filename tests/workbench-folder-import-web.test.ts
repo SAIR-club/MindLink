@@ -71,4 +71,30 @@ describe.skipIf(browser === undefined)('picking several files at once', () => {
     expect(errors).toEqual([])
     await page.context().close()
   }, 120_000)
+  it('shows one line of counts instead of a dot per file for many files', async () => {
+    const space = (
+      await pageRest<{ space: Space }>(service, '/scene/workbench/spaces', { name: '整门课' })
+    ).body.space
+    const page = await (await browser!.newContext()).newPage()
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.goto(`${service.workspaceUrl ?? ''}#/spaces/${space.id}/materials`)
+    await page.locator('.upload input').setInputFiles(
+      Array.from({ length: 30 }, (_, index) => ({
+        name: `第${index + 1}讲.md`,
+        mimeType: 'text/markdown',
+        // The 20th and the 30th repeat the 10th word for word.
+        buffer: Buffer.from(`第${index === 19 || index === 29 ? 10 : index + 1}讲的内容。`),
+      })),
+    )
+    const line = page.getByRole('status', { name: '上传进度' })
+    await line.getByText('已加入 28 / 30，重复 2').waitFor()
+    expect(await page.locator('.upload-steps').count()).toBe(0)
+    await page
+      .locator('.material-list')
+      .getByRole('button', { name: '第1讲.md', exact: true })
+      .waitFor()
+    expect(errors).toEqual([])
+    await page.context().close()
+  }, 120_000)
 })

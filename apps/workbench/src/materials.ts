@@ -63,8 +63,14 @@ interface IndexedChunk {
 export class MaterialStore {
   readonly #log: SceneLog
   readonly #materials = new Map<string, Material>()
-  /** Built on the first search of a space and dropped whenever its material changes. */
+  /**
+   * Built on the first search of a space or the first material added to it, then kept current as material arrives,
+   * so a folder of hundreds of files is not indexed again for every file. Replacing or removing a material drops it.
+   * Only ever in memory: the log is the one copy on disk, so a removed material leaves no words behind in the file.
+   */
   readonly #indexes = new Map<string, MiniSearch<IndexedChunk>>()
+  /** How many passages each material has, counted once: a list of hundreds would cut every file again each time. */
+  readonly #chunkCounts = new WeakMap<Material, number>()
   #tail: Promise<unknown> = Promise.resolve()
 
   private constructor(log: SceneLog) {
@@ -91,11 +97,10 @@ export class MaterialStore {
   }
 
   list(owner: string, space: string): readonly MaterialSummary[] {
-    return this.#of(owner, space).map(({ text, pages, owner: _owner, ...summary }) => ({
-      ...summary,
-      characters: text.length,
-      chunks: chunkText(text, pages).length,
-    }))
+    return this.#of(owner, space).map((material) => {
+      const { text, pages: _pages, owner: _owner, ...summary } = material
+      return { ...summary, characters: text.length, chunks: this.#chunkCount(material) }
+    })
   }
 
   /** A material of this person's, or `undefined` for any other. */
@@ -138,7 +143,7 @@ export class MaterialStore {
       }
       await this.#log.append(this.#line(material))
       this.#materials.set(material.id, material)
-      this.#indexes.delete(this.#spaceKey(material))
+      this.#indexAdded(material)
       return { material, duplicate: false }
     })
   }
@@ -235,6 +240,44 @@ export class MaterialStore {
     return JSON.stringify([material.owner, material.space])
   }
 
+  #chunkCount(material: Material): number {
+    let count = this.#chunkCounts.get(material)
+    if (count === undefined) {
+      count = chunkText(material.text, material.pages).length
+      this.#chunkCounts.set(material, count)
+    }
+    return count
+  }
+
+  #documentsOf(material: Material): IndexedChunk[] {
+    const chunks = chunkText(material.text, material.pages)
+    this.#chunkCounts.set(material, chunks.length)
+    return chunks.map((chunk) => ({
+      id: `${material.id}:${chunk.index}`,
+      text: chunk.text,
+      terms: chunk.text,
+      title: material.title,
+      material: material.id,
+      chunk: chunk.index,
+    }))
+  }
+
+  /**
+   * Adds a material just kept to its space's index. Materials go in in the order they were kept, as a fresh build
+   * would add them, so a search scores and orders exactly as it would on an index built from the whole log.
+   */
+  #indexAdded(material: Material): void {
+    const key = this.#spaceKey(material)
+    try {
+      const index = this.#indexes.get(key)
+      if (index === undefined) this.#indexOf(material.owner, material.space)
+      else index.addAll(this.#documentsOf(material))
+    } catch {
+      // The material is kept already. Half an index answers wrongly, so none: the next search builds it again.
+      this.#indexes.delete(key)
+    }
+  }
+
   #indexOf(owner: string, space: string): MiniSearch<IndexedChunk> {
     const key = this.#spaceKey({ owner, space })
     const existing = this.#indexes.get(key)
@@ -248,18 +291,7 @@ export class MaterialStore {
       // `tokenize` has already lowercased and normalized.
       processTerm: (term) => term,
     })
-    for (const material of this.#of(owner, space)) {
-      index.addAll(
-        chunkText(material.text, material.pages).map((chunk) => ({
-          id: `${material.id}:${chunk.index}`,
-          text: chunk.text,
-          terms: chunk.text,
-          title: material.title,
-          material: material.id,
-          chunk: chunk.index,
-        })),
-      )
-    }
+    for (const material of this.#of(owner, space)) index.addAll(this.#documentsOf(material))
     this.#indexes.set(key, index)
     return index
   }
